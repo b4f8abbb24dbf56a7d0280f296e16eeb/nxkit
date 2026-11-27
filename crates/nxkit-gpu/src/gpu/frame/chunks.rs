@@ -79,19 +79,52 @@ pub(super) fn run_chunk_inner(
         p.chunk_start(range.start);
     }
     let mut cs = crate::encode::ChunkScratch::default();
-    for index in range {
+    let mut index = range.start;
+    while index < range.end {
         let Some(pass) = sh.plan.passes.get(index) else {
+            index += 1;
             continue;
         };
         match pass.kind {
             PassKind::Render => {
-                render_pass(sh, cb, &tables, scratch, &mut cs, index, pass, &mut stats)
+                render_pass(sh, cb, &tables, scratch, &mut cs, index, pass, &mut stats);
+                index += 1;
             }
-            PassKind::Compute | PassKind::Copy => {
-                compute_pass(sh, cb, &tables, scratch, index, pass, &mut stats)
+            PassKind::Compute => {
+                let mut end = index + 1;
+                if !crate::nanscan::active() {
+                    while end < range.end {
+                        let Some(prev) = sh.plan.passes.get(end - 1) else {
+                            break;
+                        };
+                        if crate::passes::has_native_anchor(sh, prev) {
+                            break;
+                        }
+                        let Some(next) = sh.plan.passes.get(end) else {
+                            break;
+                        };
+                        if next.kind != PassKind::Compute {
+                            break;
+                        }
+                        end += 1;
+                    }
+                }
+                if end - index >= 2 {
+                    crate::passes::compute_run(sh, cb, &tables, scratch, index..end, &mut stats);
+                } else {
+                    compute_pass(sh, cb, &tables, scratch, index, pass, &mut stats);
+                }
+                index = end;
             }
-            PassKind::CpuRead => copied.extend(cpu_read(sh, cb, scratch, index, pass, &mut stats)),
-            PassKind::Sync | PassKind::Present => {}
+            PassKind::Copy => {
+                compute_pass(sh, cb, &tables, scratch, index, pass, &mut stats);
+                index += 1;
+            }
+            PassKind::CpuRead => {
+                copied.extend(cpu_read(sh, cb, scratch, index, pass, &mut stats));
+                index += 1;
+            }
+            PassKind::Sync | PassKind::Present => index += 1,
         }
     }
     (stats, copied)

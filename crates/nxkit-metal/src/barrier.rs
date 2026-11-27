@@ -49,6 +49,11 @@ impl Stages {
         s
     }
 
+    /// True if all stages of `other` are present in `self`.
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
     fn only(self, allowed: Self) -> bool {
         self.0 != 0 && self.0 & !allowed.0 == 0
     }

@@ -337,19 +337,18 @@ impl GmemLogs {
             .swap(0, Ordering::AcqRel)
             .min(LOGS_PER_BATCH);
         let table = self.tables.lock().unwrap_or_else(PoisonError::into_inner)[region].take();
-        let mut seen = vec![0u32; ENTRIES / 32];
+        if used == 0 {
+            return Vec::new();
+        }
+        let mut seen = [0u32; ENTRIES / 32];
         let base = region as u64 * u64::from(LOGS_PER_BATCH) * LOG_BYTES;
-        let mut log = vec![0u8; LOG_BYTES as usize];
-        let zero = vec![0u8; LOG_BYTES as usize];
-        for i in 0..u64::from(used) {
-            let at = base + i * LOG_BYTES;
-            if self.buffer.read(at, &mut log).is_err() {
-                break;
-            }
-            for (w, c) in seen.iter_mut().zip(log.as_chunks::<4>().0) {
-                *w |= u32::from_le_bytes(*c);
-            }
-            let _ = self.buffer.write(at, &zero);
+        if self
+            .buffer
+            .drain_or_u32_blocks(base, used as usize, &mut seen)
+            .is_err()
+            || seen.iter().all(|&w| w == 0)
+        {
+            return Vec::new();
         }
         decode(&seen, table.as_deref().map_or(&[][..], Vec::as_slice))
     }

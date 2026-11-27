@@ -27,11 +27,12 @@ use crate::encode::Tables;
 use crate::skip::Skip;
 use crate::stats::EncodeStats;
 
-fn dispatch(
-    sh: &EncodeCtx<'_>,
+fn dispatch<'a>(
+    sh: &EncodeCtx<'a>,
     cp: &mut ComputePass<'_>,
     scratch: &Scratch,
     n: u32,
+    last_program: &mut Option<&'a str>,
 ) -> Result<(), Skip> {
     // A dispatch of a run that a native plan replaces: the plan is encoded after the pass of the last one.
     if sh.native.is_some_and(|p| p.skips(n)) {
@@ -64,9 +65,13 @@ fn dispatch(
     )?;
     let enc = |cp: &mut ComputePass<'_>, c| cp.encode(&c).map_err(|_| Skip::Encode);
     if let Some(indirect) = dd.indirect {
+        *last_program = None;
         return indirect_dispatch::encode(sh, cp, scratch, &p, pipeline, args, indirect);
     }
-    enc(cp, ComputeCommand::SetPipeline(pipeline))?;
+    if *last_program != Some(dd.program.as_str()) {
+        enc(cp, ComputeCommand::SetPipeline(pipeline))?;
+        *last_program = Some(dd.program.as_str());
+    }
     enc(
         cp,
         ComputeCommand::SetBuffer {
@@ -81,6 +86,183 @@ fn dispatch(
             threads: p.threadgroup,
         },
     )
+}
+
+/// True if `pass` contains an active native-plan anchor dispatch.
+pub(crate) fn has_native_anchor(sh: &EncodeCtx<'_>, pass: &Pass) -> bool {
+    let Some(p) = sh.native else {
+        return false;
+    };
+    pass.cmds.clone().any(|i| {
+        !sh.frame.skips(i)
+            && matches!(sh.frame.cmds.get(i as usize), Some(Cmd::Dispatch { .. }))
+            && sh
+                .ordinals
+                .get(i as usize)
+                .is_some_and(|o| p.is_anchor(o.dispatch))
+    })
+}
+
+fn encode_pass_cmds<'a>(
+    sh: &EncodeCtx<'a>,
+    cp: &mut ComputePass<'_>,
+    scratch: &Scratch,
+    index: usize,
+    pass: &Pass,
+    stats: &mut EncodeStats,
+    last_program: &mut Option<&'a str>,
+) -> Option<&'a crate::native::Prepared> {
+    let mut native_here = None;
+    for i in pass.cmds.clone() {
+        let Some(cmd) = sh.frame.cmds.get(i as usize).copied() else {
+            continue;
+        };
+        let ord = sh.ordinals.get(i as usize).copied().unwrap_or_default();
+        if sh.frame.skips(i) {
+            stats.render_cond_other += 1;
+            continue;
+        }
+        if let (PassKind::Compute, Cmd::Dispatch { .. }, Some(p)) = (pass.kind, cmd, sh.native)
+            && p.is_anchor(ord.dispatch)
+        {
+            native_here = Some(p);
+        }
+        let r = match (pass.kind, cmd) {
+            (PassKind::Compute, Cmd::Dispatch { .. }) => {
+                dispatch(sh, cp, scratch, ord.dispatch, last_program)
+            }
+            (PassKind::Copy, Cmd::Copy { .. } | Cmd::BufferCopy | Cmd::Downsample { .. }) => {
+                copy(sh, cp, scratch, cmd, ord.copy)
+            }
+            _ => Ok(()),
+        };
+        if crate::diag("comp")
+            && crate::diag::sampled()
+            && let (PassKind::Compute, Some(dd)) =
+                (pass.kind, sh.detail.dispatches.get(ord.dispatch as usize))
+        {
+            let images: Vec<String> = dd
+                .images
+                .iter()
+                .filter(|t| t.handle != 0)
+                .map(|t| {
+                    let id = crate::diag::texture_of(t.handle);
+                    let shape = id.and_then(|id| sh.textures.get(&id)).map(|r| {
+                        let d = r.tex.desc();
+                        format!("{}x{}x{} {:?}", d.width, d.height, d.depth, d.format)
+                    });
+                    format!(
+                        "{}:{id:?}:{}",
+                        t.slot,
+                        shape.as_deref().unwrap_or("unknown")
+                    )
+                })
+                .collect();
+            eprintln!(
+                "DIAG comp pass {index} cmd {i} program {:?} groups {:?}{} textures {} sbufs {} images [{}] result {:?}",
+                dd.program,
+                dd.groups,
+                dd.indirect
+                    .map_or_else(String::new, |a| format!(" indirect {a:#x}")),
+                dd.textures.len(),
+                dd.sbufs.len(),
+                images.join(", "),
+                r
+            );
+        }
+        if crate::diag("ubodump")
+            && crate::diag::sampled()
+            && let (PassKind::Compute, Some(dd)) =
+                (pass.kind, sh.detail.dispatches.get(ord.dispatch as usize))
+            && (crate::diag::fs_programs().contains(&dd.program) || crate::knob("ubodumpall"))
+        {
+            ubo_dump(sh, index, i, dd);
+        }
+        if let Err(why) = r {
+            stats.skip(why);
+        }
+    }
+    native_here
+}
+
+/// Encodes a run of consecutive compute passes (`passes`) in one shared compute command encoder.
+pub(crate) fn compute_run<'a>(
+    sh: &EncodeCtx<'a>,
+    cb: &mut CommandBuffer,
+    tables: &Tables,
+    scratch: &Scratch,
+    passes: std::ops::Range<usize>,
+    stats: &mut EncodeStats,
+) {
+    let (run_start, run_end) = (passes.start, passes.end);
+    let Ok(mut cp) = cb.begin_compute_pass(&tables.vertex) else {
+        for idx in passes {
+            if let Some(p) = sh.plan.passes.get(idx) {
+                stats.skipped[Skip::Encode as usize] += p.cmds.len() as u32;
+            }
+        }
+        return;
+    };
+    stats.compute_passes += 1;
+    if crate::diag::gpu_labels() {
+        cp.set_label(&format!("c{run_start}..{run_end}"));
+    }
+    let mut waited_order = false;
+    let mut waited_device = false;
+    let mut last_program: Option<&'a str> = None;
+    let mut native_here = None;
+    for index in run_start..run_end {
+        let Some(pass) = sh.plan.passes.get(index) else {
+            continue;
+        };
+        if let Some(dep) = sh.barriers.before.get(index).copied().flatten() {
+            if index == run_start {
+                if cp.encode(&ComputeCommand::Depend(dep)).is_err() {
+                    stats.skip(Skip::Encode);
+                }
+                if dep.after.contains(Stages::DISPATCH) {
+                    waited_order = true;
+                    waited_device |= dep.visibility == Visibility::Device;
+                }
+            } else {
+                let need_earlier = dep.after != Stages::DISPATCH
+                    || !waited_order
+                    || (dep.visibility == Visibility::Device && !waited_device);
+                if need_earlier {
+                    if cp.encode(&ComputeCommand::Depend(dep)).is_err() {
+                        stats.skip(Skip::Encode);
+                    }
+                    if dep.after.contains(Stages::DISPATCH) {
+                        waited_order = true;
+                        waited_device |= dep.visibility == Visibility::Device;
+                    }
+                }
+                if dep.after.contains(Stages::DISPATCH) {
+                    let within = Dependency {
+                        scope: Scope::WithinPass,
+                        after: Stages::DISPATCH,
+                        before: Stages::DISPATCH,
+                        visibility: dep.visibility,
+                    };
+                    if cp.encode(&ComputeCommand::Depend(within)).is_err() {
+                        stats.skip(Skip::Encode);
+                    }
+                }
+            }
+        }
+        if let Some(n) =
+            encode_pass_cmds(sh, &mut cp, scratch, index, pass, stats, &mut last_program)
+        {
+            native_here = Some((index, n));
+        }
+        if let Some(p) = sh.prof {
+            p.end_pass_compute(&mut cp, index);
+        }
+    }
+    cp.end();
+    if let Some((index, p)) = native_here {
+        crate::native::encode(sh, cb, scratch, index, p, stats);
+    }
 }
 
 /// Encodes a compute pass (dispatches) or a copy pass (copies and downsamples).
@@ -134,76 +316,8 @@ pub(crate) fn compute_pass(
             stats.skip(Skip::Encode);
         }
     }
-    let mut native_here = None;
-    for i in pass.cmds.clone() {
-        let Some(cmd) = sh.frame.cmds.get(i as usize).copied() else {
-            continue;
-        };
-        let ord = sh.ordinals.get(i as usize).copied().unwrap_or_default();
-        if sh.frame.skips(i) {
-            stats.render_cond_other += 1;
-            continue;
-        }
-        if let (PassKind::Compute, Cmd::Dispatch { .. }, Some(p)) = (pass.kind, cmd, sh.native)
-            && p.is_anchor(ord.dispatch)
-        {
-            native_here = Some(p);
-        }
-        let r = match (pass.kind, cmd) {
-            (PassKind::Compute, Cmd::Dispatch { .. }) => {
-                dispatch(sh, &mut cp, scratch, ord.dispatch)
-            }
-            (PassKind::Copy, Cmd::Copy { .. } | Cmd::BufferCopy | Cmd::Downsample { .. }) => {
-                copy(sh, &mut cp, scratch, cmd, ord.copy)
-            }
-            _ => Ok(()),
-        };
-        if crate::diag("comp")
-            && crate::diag::sampled()
-            && let (PassKind::Compute, Some(dd)) =
-                (pass.kind, sh.detail.dispatches.get(ord.dispatch as usize))
-        {
-            let images: Vec<String> = dd
-                .images
-                .iter()
-                .filter(|t| t.handle != 0)
-                .map(|t| {
-                    let id = crate::diag::texture_of(t.handle);
-                    let shape = id.and_then(|id| sh.textures.get(&id)).map(|r| {
-                        let d = r.tex.desc();
-                        format!("{}x{}x{} {:?}", d.width, d.height, d.depth, d.format)
-                    });
-                    format!(
-                        "{}:{id:?}:{}",
-                        t.slot,
-                        shape.as_deref().unwrap_or("unknown")
-                    )
-                })
-                .collect();
-            eprintln!(
-                "DIAG comp pass {index} cmd {i} program {:?} groups {:?}{} textures {} sbufs {} images [{}] result {:?}",
-                dd.program,
-                dd.groups,
-                dd.indirect
-                    .map_or_else(String::new, |a| format!(" indirect {a:#x}")),
-                dd.textures.len(),
-                dd.sbufs.len(),
-                images.join(", "),
-                r
-            );
-        }
-        if crate::diag("ubodump")
-            && crate::diag::sampled()
-            && let (PassKind::Compute, Some(dd)) =
-                (pass.kind, sh.detail.dispatches.get(ord.dispatch as usize))
-            && (crate::diag::fs_programs().contains(&dd.program) || crate::knob("ubodumpall"))
-        {
-            ubo_dump(sh, index, i, dd);
-        }
-        if let Err(why) = r {
-            stats.skip(why);
-        }
-    }
+    let mut last_program = None;
+    let native_here = encode_pass_cmds(sh, &mut cp, scratch, index, pass, stats, &mut last_program);
     if let Some(p) = sh.prof {
         p.end_pass_compute(&mut cp, index);
     }

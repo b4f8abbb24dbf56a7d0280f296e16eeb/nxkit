@@ -157,11 +157,77 @@ impl DataBuffer {
             )
         })
     }
+
+    /// Bitwise-ORs `blocks` contiguous blocks of `acc.len()` little-endian `u32` words starting at `offset` into `acc`,
+    /// then zeroes those bytes in place.
+    pub fn drain_or_u32_blocks(&self, offset: u64, blocks: usize, acc: &mut [u32]) -> Result<()> {
+        if blocks == 0 || acc.is_empty() {
+            return Ok(());
+        }
+        if !offset.is_multiple_of(4) {
+            return Err(MetalError::Invalid("u32 block drain needs a 4 byte offset"));
+        }
+        let block_bytes = acc
+            .len()
+            .checked_mul(4)
+            .ok_or(MetalError::Invalid("u32 block size overflow"))?;
+        let total_bytes = blocks
+            .checked_mul(block_bytes)
+            .ok_or(MetalError::Invalid("u32 total drain overflow"))?;
+        offset
+            .checked_add(total_bytes as u64)
+            .filter(|e| *e <= self.len)
+            .ok_or(MetalError::OutOfRange {
+                addr: offset,
+                len: total_bytes as u64,
+            })?;
+        // SAFETY: `[offset, offset + total_bytes)` is within `self.raw`, 4-byte aligned, and exclusively accessed.
+        unsafe {
+            let base = self.raw.contents().cast::<u8>().add(offset as usize);
+            let words = std::slice::from_raw_parts(base.cast::<u32>(), blocks * acc.len());
+            for chunk in words.chunks_exact(acc.len()) {
+                for (dst, &src) in acc.iter_mut().zip(chunk) {
+                    *dst |= u32::from_le(src);
+                }
+            }
+            std::ptr::write_bytes(base, 0, total_bytes);
+        }
+        Ok(())
+    }
 }
 
 impl Drop for DataBuffer {
     fn drop(&mut self) {
         self.ctx
             .remove_allocation(ProtocolObject::from_ref(&*self.raw));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_or_u32_blocks_accumulates_zeroes_and_checks_bounds() {
+        let Ok(ctx) = Context::system_default() else {
+            return;
+        };
+        let buf = DataBuffer::new(&ctx, 64).unwrap();
+        buf.write(16, &0b0101u32.to_le_bytes()).unwrap();
+        buf.write(36, &0b1010u32.to_le_bytes()).unwrap();
+        let mut acc = [0u32; 4];
+        buf.drain_or_u32_blocks(16, 2, &mut acc).unwrap();
+        assert_eq!(acc, [0b0101, 0b1010, 0, 0]);
+        let mut zeroed = [0u8; 32];
+        buf.read(16, &mut zeroed).unwrap();
+        assert!(zeroed.iter().all(|&b| b == 0));
+        assert!(matches!(
+            buf.drain_or_u32_blocks(2, 1, &mut acc),
+            Err(MetalError::Invalid(_))
+        ));
+        assert!(matches!(
+            buf.drain_or_u32_blocks(48, 2, &mut acc),
+            Err(MetalError::OutOfRange { .. })
+        ));
     }
 }
