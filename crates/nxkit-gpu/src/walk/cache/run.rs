@@ -44,8 +44,8 @@ impl Walker {
     pub(in crate::walk) fn drain_invalidations(&mut self) {
         let mut ranges = std::mem::take(&mut self.scratch_ranges);
         self.invalidations.drain(&mut ranges);
-        if !ranges.is_empty() {
-            self.prewalked.clear();
+        if !ranges.is_empty() && !self.prewalked.is_empty() {
+            self.prewalked.retain(|_, pw| !pw.overlaps_any(&ranges));
         }
         for (start, end) in ranges.drain(..) {
             self.cache.invalidate(start, end);

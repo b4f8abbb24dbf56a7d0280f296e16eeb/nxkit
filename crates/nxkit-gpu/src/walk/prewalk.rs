@@ -17,11 +17,29 @@ pub(super) struct PreWalked {
     prog_epoch: u64,
     updated_epoch: u64,
     needs_snaps: bool,
+    spans: Vec<(u64, u64)>,
     detail: FrameDetail,
     records: u32,
 }
 
+impl PreWalked {
+    pub(super) fn overlaps_any(&self, ranges: &[(u64, u64)]) -> bool {
+        self.spans
+            .iter()
+            .any(|(ps, pe)| ranges.iter().any(|(s, e)| s < pe && ps < e))
+    }
+}
+
 impl Walker {
+    pub(super) fn note_prewalk_span(&mut self, start: u64, end: u64) {
+        match self.prewalk_spans.last_mut() {
+            Some((s, e)) if start <= *e && *s <= end => {
+                *s = (*s).min(start);
+                *e = (*e).max(end);
+            }
+            _ => self.prewalk_spans.push((start, end)),
+        }
+    }
     /// Speculatively walks `handles` for a held submit on `queue` without mutating guest memory or queue state.
     /// Aborts immediately if a recording mutates memory (`UpdateUniform`) or uses transform feedback.
     pub(crate) fn prewalk<M: GuestMem>(
@@ -48,6 +66,7 @@ impl Walker {
         self.prewalking = true;
         self.prewalk_aborted = false;
         self.prewalk_needs_snaps.set(false);
+        self.prewalk_spans.clear();
         for h in handles {
             st.copy_strides = [0; 2];
             self.walk_top(mem, &mut st, h.0);
@@ -61,6 +80,7 @@ impl Walker {
         self.bypass = saved_bypass;
         self.origin_lower_left = saved_origin;
         self.snaps.get_mut().clear();
+        let spans = std::mem::take(&mut self.prewalk_spans);
         let detail = std::mem::replace(&mut self.out, saved_out);
         let records = (self.counters.records - records_before) as u32;
         self.counters.records = records_before;
@@ -75,6 +95,7 @@ impl Walker {
                     prog_epoch: self.prog_epoch,
                     updated_epoch: self.updated_epoch,
                     needs_snaps: self.prewalk_needs_snaps.get(),
+                    spans,
                     detail,
                     records,
                 },
@@ -233,8 +254,14 @@ mod tests {
 
         w.prewalk(&mut mem, 2, &h, true);
         assert!(w.prewalked.contains_key(&2));
+        // Unrelated invalidation outside the recording's span keeps the speculative walk cached.
+        w.invalidations().push(0x1080, 0x10c0);
+        w.drain_invalidations();
+        assert!(w.prewalked.contains_key(&2));
+        // Overlapping invalidation evicts the cached walk, falling back cleanly to a direct submit.
         w.invalidations().push(0x1000, 0x1040);
         w.submit(&mut mem, 2, &h);
+        assert!(!w.prewalked.contains_key(&2));
         assert_eq!(w.take().draws.len(), 1);
     }
 

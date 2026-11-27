@@ -231,6 +231,8 @@ pub(crate) struct Walker {
     prewalk_aborted: bool,
     /// Set during [`Walker::prewalk`] when a bound UBO overlaps `self.updated` and needs snapshot refresh on apply.
     prewalk_needs_snaps: std::cell::Cell<bool>,
+    /// Merged recording address ranges `(start, end)` read during the current [`Walker::prewalk`].
+    prewalk_spans: Vec<(u64, u64)>,
     /// Cached speculative walk per held queue, consumed by [`Walker::submit`] if all preconditions match.
     prewalked: FastMap<u64, prewalk::PreWalked>,
 }
@@ -270,6 +272,7 @@ impl Walker {
             prewalking: false,
             prewalk_aborted: false,
             prewalk_needs_snaps: std::cell::Cell::new(false),
+            prewalk_spans: Vec::new(),
             prewalked: FastMap::default(),
         }
         .with_knobs()
@@ -467,9 +470,16 @@ impl Walker {
             self.prof.lap(&self.prof.read_ns, t);
             let Ok((rec, size)) = read else {
                 self.track.span(pos, pos + 8);
+                if self.prewalking {
+                    self.note_prewalk_span(pos, pos + 8);
+                }
                 return;
             };
-            self.track.span(pos, pos + u64::from(size));
+            let end = pos + u64::from(size);
+            self.track.span(pos, end);
+            if self.prewalking {
+                self.note_prewalk_span(pos, end);
+            }
             self.counters.records += 1;
             match rec {
                 Record::End => return,

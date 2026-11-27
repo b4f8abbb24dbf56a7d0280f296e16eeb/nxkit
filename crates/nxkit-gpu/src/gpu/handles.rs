@@ -22,13 +22,23 @@ impl Gpu {
             images: FastMap::default(),
         };
         // Each handle is resolved once a frame, also when it fails: a handle that does not resolve is bound by many
-        // draws, and trying it again for each of them cost a millisecond in heavy frames.
+        // draws, and trying it again for each of them cost a millisecond in heavy frames. A direct-mapped stack filter
+        // drops repeated handle lookups in L1 without touching the hash table.
+        let mut quick = [0u64; 1024];
         let mut seen: FastSet<u64> = FastSet::default();
         seen.reserve(512);
         let mut resolve =
             |handle: u64, textures: &mut FastMap<TexId, Res>, stats: &mut EncodeStats| {
                 // Handle 0 is a slot the game left empty. The binding reads it as the null texture.
-                if handle == 0 || !seen.insert(handle) {
+                if handle == 0 {
+                    return;
+                }
+                let slot = ((handle.wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 54) as usize;
+                if quick[slot] == handle {
+                    return;
+                }
+                quick[slot] = handle;
+                if !seen.insert(handle) {
                     return;
                 }
                 match self.resolve_one(view, handle, scale, textures, stats) {
@@ -261,40 +271,29 @@ impl Gpu {
     ) {
         let mut needed: FastSet<(u64, nxkit_metal::TextureKind)> = FastSet::default();
         needed.reserve(64);
-        // Cache declared TextureKind views per shader Arc pointer so repeated draws avoid string lookups.
+        // Cache declared TextureKind views per shader Arc pointer so repeated draws borrow without Arc refcount ops.
         let mut decl_cache: FastMap<(usize, bool), DeclViews> =
             FastMap::with_capacity_and_hasher(128, Default::default());
         let fit_decl = &mut self.fit_decl;
         let programs = &self.programs;
-        let mut check_stage = |key: &str,
-                               ptr: Option<usize>,
-                               vertex: bool,
-                               stage: crate::detail::Stage,
-                               binds: &[crate::detail::TextureBind]| {
-            if binds.is_empty() || key.is_empty() {
-                return;
-            }
-            let views = if let Some(p) = ptr {
-                decl_cache
-                    .entry((p, vertex))
-                    .or_insert_with(|| declared_views(fit_decl, programs, key, vertex))
-                    .clone()
-            } else {
-                declared_views(fit_decl, programs, key, vertex)
-            };
-            for &(reg, k) in views.iter() {
-                let Some(h) = binds
-                    .iter()
-                    .find(|t| t.stage == stage && t.slot == reg)
-                    .map(|t| t.handle)
-                else {
-                    continue;
-                };
-                if h != 0 && handles.map.contains_key(&h) {
+        let mut quick_fit = [(0u64, nxkit_metal::TextureKind::D2); 1024];
+        let note_pair =
+            |h: u64,
+             k: nxkit_metal::TextureKind,
+             quick: &mut [(u64, nxkit_metal::TextureKind); 1024],
+             needed: &mut FastSet<(u64, nxkit_metal::TextureKind)>| {
+                if h == 0 {
+                    return;
+                }
+                let slot = (((h ^ (k as u64)).wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 54) as usize;
+                if quick[slot] == (h, k) {
+                    return;
+                }
+                quick[slot] = (h, k);
+                if handles.map.contains_key(&h) {
                     needed.insert((h, k));
                 }
-            }
-        };
+            };
         let mut prev_ptr = 0usize;
         for d in &detail.draws {
             let ptr = Arc::as_ptr(d) as usize;
@@ -302,49 +301,71 @@ impl Gpu {
                 continue;
             }
             prev_ptr = ptr;
-            check_stage(
-                &d.program.vertex,
-                Some(Arc::as_ptr(&d.program.vertex).cast::<u8>() as usize),
-                true,
-                crate::detail::Stage::Vertex,
-                &d.textures,
-            );
-            if let Some(f) = &d.program.fragment {
-                check_stage(
-                    f,
-                    Some(Arc::as_ptr(f).cast::<u8>() as usize),
-                    false,
-                    crate::detail::Stage::Fragment,
-                    &d.textures,
-                );
+            let key_ptr = |s: &Arc<str>| Arc::as_ptr(s).cast::<u8>() as usize;
+            let vp = (!d.program.vertex.is_empty()).then(|| key_ptr(&d.program.vertex));
+            if let Some(p) = vp {
+                decl_cache
+                    .entry((p, true))
+                    .or_insert_with(|| declared_views(fit_decl, programs, &d.program.vertex, true));
             }
-            if let Some(t) = &d.program.task {
-                check_stage(
-                    t,
-                    Some(Arc::as_ptr(t).cast::<u8>() as usize),
-                    false,
-                    crate::detail::Stage::Task,
-                    &d.textures,
-                );
+            let fp = d.program.fragment.as_ref().map(key_ptr);
+            if let (Some(f), Some(p)) = (&d.program.fragment, fp) {
+                decl_cache
+                    .entry((p, false))
+                    .or_insert_with(|| declared_views(fit_decl, programs, f, false));
             }
-            if let Some(m) = &d.program.mesh {
-                check_stage(
-                    m,
-                    Some(Arc::as_ptr(m).cast::<u8>() as usize),
-                    false,
-                    crate::detail::Stage::Mesh,
-                    &d.textures,
-                );
+            let tp = d.program.task.as_ref().map(key_ptr);
+            if let (Some(t), Some(p)) = (&d.program.task, tp) {
+                decl_cache
+                    .entry((p, false))
+                    .or_insert_with(|| declared_views(fit_decl, programs, t, false));
+            }
+            let mp = d.program.mesh.as_ref().map(key_ptr);
+            if let (Some(m), Some(p)) = (&d.program.mesh, mp) {
+                decl_cache
+                    .entry((p, false))
+                    .or_insert_with(|| declared_views(fit_decl, programs, m, false));
+            }
+            let slice_for =
+                |p: Option<usize>, vertex: bool| -> &[(u32, nxkit_metal::TextureKind)] {
+                    p.and_then(|k| decl_cache.get(&(k, vertex)))
+                        .map_or(&[], |v| &v[..])
+                };
+            let vs = slice_for(vp, true);
+            let fs = slice_for(fp, false);
+            let ts = slice_for(tp, false);
+            let ms = slice_for(mp, false);
+            if vs.is_empty() && fs.is_empty() && ts.is_empty() && ms.is_empty() {
+                continue;
+            }
+            for t in &d.textures {
+                let views = match t.stage {
+                    crate::detail::Stage::Vertex => vs,
+                    crate::detail::Stage::Fragment => fs,
+                    crate::detail::Stage::Task => ts,
+                    crate::detail::Stage::Mesh => ms,
+                    _ => continue,
+                };
+                if let Some(&(_, k)) = views.iter().find(|&&(reg, _)| reg == t.slot) {
+                    note_pair(t.handle, k, &mut quick_fit, &mut needed);
+                }
             }
         }
         for d in &detail.dispatches {
-            check_stage(
-                &d.program,
-                None,
-                false,
-                crate::detail::Stage::Compute,
-                &d.textures,
-            );
+            if d.textures.is_empty() {
+                continue;
+            }
+            let views = declared_views(fit_decl, programs, &d.program, false);
+            if views.is_empty() {
+                continue;
+            }
+            for t in &d.textures {
+                if t.stage == crate::detail::Stage::Compute
+                    && let Some(&(_, k)) = views.iter().find(|&&(reg, _)| reg == t.slot)
+                {
+                    note_pair(t.handle, k, &mut quick_fit, &mut needed);
+                }
+            }
         }
         for (h, k) in needed {
             let Ok((slot, _)) = view.resolve(h) else {
