@@ -2,6 +2,33 @@
 
 use super::*;
 
+/// The levels and layers that the frame wrote, and the last pass that wrote them, for the copy-back.
+#[allow(clippy::too_many_arguments)]
+fn record_write(
+    id: TexId,
+    pass_idx: usize,
+    kind: PassKind,
+    textures: &FastMap<TexId, Res>,
+    copyback_on: bool,
+    first_write: &mut FastMap<TexId, usize>,
+    gpu_wrote: &mut Vec<TexId>,
+    dirty: &mut FastMap<TexId, (Dirty, usize)>,
+) {
+    let memoryless = textures
+        .get(&id)
+        .is_none_or(|r| r.desc.storage == nxkit_metal::Storage::Memoryless);
+    if !memoryless && first_write.insert(id, pass_idx).is_none() {
+        gpu_wrote.push(id);
+    }
+    if !memoryless && copyback_on {
+        let e = dirty.entry(id).or_default();
+        e.1 = pass_idx;
+        if kind != PassKind::Render {
+            e.0 = Dirty::All;
+        }
+    }
+}
+
 /// What `Gpu::track_writes` finds: the first pass that writes each texture, the textures that the GPU wrote, and the
 /// levels and layers that were written with the last pass to write them.
 type Written = (
@@ -66,10 +93,12 @@ impl Gpu {
         textures: &FastMap<TexId, Res>,
         pass_images: &[crate::images::PassImages],
     ) -> Written {
-        let mut first_write: FastMap<TexId, usize> = FastMap::default();
-        let mut gpu_wrote: Vec<TexId> = Vec::new();
+        let mut first_write: FastMap<TexId, usize> =
+            FastMap::with_capacity_and_hasher(textures.len(), Default::default());
+        let mut gpu_wrote: Vec<TexId> = Vec::with_capacity(32);
         // The levels and layers that the frame wrote, and the last pass that wrote them, for the copy-back.
         let mut dirty: FastMap<TexId, (Dirty, usize)> = FastMap::default();
+        let copyback_on = crate::copyback::enabled();
         for (i, p) in plan.passes.iter().enumerate() {
             if !matches!(
                 p.kind,
@@ -77,27 +106,74 @@ impl Gpu {
             ) {
                 continue;
             }
-            let extra = pass_images.get(i).map_or(&[][..], |x| x.writes.as_slice());
-            for id in touch(frame, plan, p)
-                .writes
-                .into_iter()
-                .chain(extra.iter().copied())
-            {
-                let memoryless = textures
-                    .get(&id)
-                    .is_none_or(|r| r.desc.storage == nxkit_metal::Storage::Memoryless);
-                if !memoryless && first_write.insert(id, i).is_none() {
-                    gpu_wrote.push(id);
-                }
-                if !memoryless && crate::copyback::enabled() {
-                    let e = dirty.entry(id).or_default();
-                    e.1 = i;
-                    if p.kind != PassKind::Render {
-                        e.0 = Dirty::All;
-                    }
+            for a in plan.attachments_of(p) {
+                if !a.is_untouched() {
+                    record_write(
+                        a.tex,
+                        i,
+                        p.kind,
+                        textures,
+                        copyback_on,
+                        &mut first_write,
+                        &mut gpu_wrote,
+                        &mut dirty,
+                    );
                 }
             }
-            if p.kind == PassKind::Render {
+            for cmd_idx in p.cmds.clone() {
+                match frame.cmds.get(cmd_idx as usize) {
+                    Some(Cmd::Dispatch { writes, .. }) => {
+                        for &id in frame.list(*writes) {
+                            record_write(
+                                id,
+                                i,
+                                p.kind,
+                                textures,
+                                copyback_on,
+                                &mut first_write,
+                                &mut gpu_wrote,
+                                &mut dirty,
+                            );
+                        }
+                    }
+                    Some(Cmd::Copy { dst: Some(id), .. }) => record_write(
+                        *id,
+                        i,
+                        p.kind,
+                        textures,
+                        copyback_on,
+                        &mut first_write,
+                        &mut gpu_wrote,
+                        &mut dirty,
+                    ),
+                    Some(Cmd::Downsample { dst, .. }) => record_write(
+                        *dst,
+                        i,
+                        p.kind,
+                        textures,
+                        copyback_on,
+                        &mut first_write,
+                        &mut gpu_wrote,
+                        &mut dirty,
+                    ),
+                    _ => {}
+                }
+            }
+            if let Some(extra) = pass_images.get(i) {
+                for &id in &extra.writes {
+                    record_write(
+                        id,
+                        i,
+                        p.kind,
+                        textures,
+                        copyback_on,
+                        &mut first_write,
+                        &mut gpu_wrote,
+                        &mut dirty,
+                    );
+                }
+            }
+            if p.kind == PassKind::Render && copyback_on {
                 for a in plan.attachments_of(p) {
                     if a.is_untouched() {
                         continue;

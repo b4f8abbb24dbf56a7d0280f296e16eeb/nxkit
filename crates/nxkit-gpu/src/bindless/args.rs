@@ -111,6 +111,9 @@ fn support_block(
     handle_of: &dyn Fn(u32) -> Option<u64>,
     image_of: &dyn Fn(u32) -> Option<u64>,
 ) -> bool {
+    if pass_scale == 1.0 && env.scale == 1.0 {
+        return false;
+    }
     let entry = |bind: &crate::programs::Bind| -> Option<(u32, f32)> {
         let i = bind.rscale?;
         match bind.kind {
@@ -152,7 +155,7 @@ fn put_f32(buf: &mut [u8], at: usize, v: f32) {
 
 /// A uniform buffer of a stage as the argument buffer and the driver block see it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct UboWord {
+pub(super) struct UboWord {
     slot: u32,
     /// The address a shader dereferences: a real address, or the scratch copy of a snapshot.
     word: u64,
@@ -238,18 +241,10 @@ fn sbuf_word<B: Backing>(
     }
 }
 
-/// The buffers that [`build_args`] reuses from draw to draw.
-#[derive(Default)]
-struct ArgsScratch {
-    args: Vec<u8>,
-    drv: Vec<u8>,
-    support: Vec<u8>,
-    ubos: Vec<UboWord>,
-}
-
-thread_local! {
-    static ARGS_SCRATCH: std::cell::Cell<ArgsScratch> = std::cell::Cell::new(ArgsScratch::default());
-}
+use super::scratch::{
+    ArgsScratch, IMG_STAMP_SLOTS, SAMP_STAMP_SLOTS, SBUF_STAMP_SLOTS, TEX_STAMP_SLOTS,
+    UBO_STAMP_SLOTS, with_scratch,
+};
 
 /// Builds the argument buffer of one stage and puts it into `sink`, together with the bytes of the uniform buffers
 /// that the guest rewrote in the same frame and the driver block. When the sink keeps an [`ArgsMemo`] and the
@@ -289,10 +284,7 @@ fn build_args(
     pass_scale: f32,
     sink: &mut dyn Sink,
 ) -> Result<u64, Skip> {
-    let mut scratch = ARGS_SCRATCH.take();
-    let r = build_args_in(p, inp, env, pass_scale, sink, &mut scratch);
-    ARGS_SCRATCH.set(scratch);
-    r
+    with_scratch(|scratch| build_args_in(p, inp, env, pass_scale, sink, scratch))
 }
 
 /// The blend word: the zero buffer when the word is 0 (blending off), else a copy of the 4 bytes.
@@ -312,41 +304,102 @@ fn build_args_in(
     sink: &mut dyn Sink,
     scratch: &mut ArgsScratch,
 ) -> Result<u64, Skip> {
-    let ArgsScratch {
-        args,
-        drv,
-        support,
-        ubos,
-    } = scratch;
-    args.clear();
-    args.resize((p.arg_bytes as usize).max(8), 0);
+    let stamp = scratch.next_stamp();
+    scratch.args.clear();
+    scratch.args.resize((p.arg_bytes as usize).max(8), 0);
     ubo_words(
-        ubos,
+        &mut scratch.ubos,
         env.guest_pools,
         inp.stage,
         inp.ubos,
         env.statics.1,
         &mut |bytes| sink.put_shared(bytes),
     )?;
-    let handle_of = |slot: u32| {
-        inp.textures
-            .iter()
-            .find(|t| t.stage == inp.stage && t.slot == slot)
-            .map(|t| t.handle)
+    for u in &scratch.ubos {
+        let s = u.slot as usize;
+        if s < UBO_STAMP_SLOTS {
+            scratch.ubo_stamp[s] = stamp;
+            scratch.ubo_word[s] = u.word;
+        }
+    }
+    for t in inp.textures.iter().filter(|t| t.stage == inp.stage) {
+        let s = t.slot as usize;
+        if s < TEX_STAMP_SLOTS && scratch.tex_stamp[s] != stamp {
+            scratch.tex_stamp[s] = stamp;
+            scratch.tex_handle[s] = t.handle;
+        }
+    }
+    for t in inp.images.iter().filter(|t| t.stage == inp.stage) {
+        let s = t.slot as usize;
+        if s < IMG_STAMP_SLOTS && scratch.img_stamp[s] != stamp {
+            scratch.img_stamp[s] = stamp;
+            scratch.img_handle[s] = t.handle;
+        }
+    }
+    for s in inp.samplers.iter().filter(|s| s.stage == inp.stage) {
+        let slot = s.slot as usize;
+        if slot < SAMP_STAMP_SLOTS
+            && scratch.samp_stamp[slot] != stamp
+            && let Some(&res) = env.samplers.get(&s.id)
+        {
+            scratch.samp_stamp[slot] = stamp;
+            scratch.samp_val[slot] = res;
+        }
+    }
+    for (idx, s) in inp.sbufs.iter().enumerate() {
+        if s.stage == inp.stage {
+            let slot = s.slot as usize;
+            if slot < SBUF_STAMP_SLOTS
+                && scratch.sbuf_stamp[slot] != stamp
+                && let Ok(i) = u16::try_from(idx)
+            {
+                scratch.sbuf_stamp[slot] = stamp;
+                scratch.sbuf_idx[slot] = i;
+            }
+        }
+    }
+    let handle_of = |slot: u32| -> Option<u64> {
+        let s = slot as usize;
+        if s < TEX_STAMP_SLOTS {
+            (scratch.tex_stamp[s] == stamp).then_some(scratch.tex_handle[s])
+        } else {
+            inp.textures
+                .iter()
+                .find(|t| t.stage == inp.stage && t.slot == slot)
+                .map(|t| t.handle)
+        }
     };
-    let image_of = |slot: u32| {
-        inp.images
-            .iter()
-            .find(|t| t.stage == inp.stage && t.slot == slot)
-            .map(|t| t.handle)
+    let image_of = |slot: u32| -> Option<u64> {
+        let s = slot as usize;
+        if s < IMG_STAMP_SLOTS {
+            (scratch.img_stamp[s] == stamp).then_some(scratch.img_handle[s])
+        } else {
+            inp.images
+                .iter()
+                .find(|t| t.stage == inp.stage && t.slot == slot)
+                .map(|t| t.handle)
+        }
+    };
+    let ubo_of = |slot: u32| -> u64 {
+        let s = slot as usize;
+        if s < UBO_STAMP_SLOTS {
+            if scratch.ubo_stamp[s] == stamp {
+                scratch.ubo_word[s]
+            } else {
+                env.statics.1
+            }
+        } else {
+            scratch
+                .ubos
+                .iter()
+                .find(|u| u.slot == slot)
+                .map_or(env.statics.1, |u| u.word)
+        }
     };
     for b in &p.binds {
         let at = 8 * b.arg_id as usize;
         let v = match b.kind {
-            BindKind::Cbuf => ubos
-                .iter()
-                .find(|u| u.slot == b.reg)
-                .map_or(env.statics.1, |u| u.word),
+            BindKind::Cbuf | BindKind::UboPtr => ubo_of(b.reg),
             // A texture buffer the shader fetches from (`SAMPLED_BUFFER`).
             BindKind::Tex if b.img.is_some_and(|i| i.buffer) => handle_of(b.reg).map_or(0, |h| {
                 env.images
@@ -361,13 +414,20 @@ fn build_args_in(
             }),
             // `samp` reads the separate sampler table of the stage. A game that binds no separate sampler there keeps
             // the sampler of the combined handle in the same slot, as before.
-            BindKind::Samp => separate_sampler(inp.samplers, env.samplers, inp.stage, b.reg)
-                .or_else(|| {
+            BindKind::Samp => {
+                let s = b.reg as usize;
+                let sep = if s < SAMP_STAMP_SLOTS {
+                    (scratch.samp_stamp[s] == stamp).then_some(scratch.samp_val[s])
+                } else {
+                    separate_sampler(inp.samplers, env.samplers, inp.stage, b.reg)
+                };
+                sep.or_else(|| {
                     handle_of(b.reg)
                         .and_then(|h| env.handles.get(&h))
                         .map(|r| r.sampler)
                 })
-                .unwrap_or(env.default_sampler),
+                .unwrap_or(env.default_sampler)
+            }
             BindKind::SampTex => handle_of(b.reg)
                 .and_then(|h| env.handles.get(&h))
                 .map_or(env.default_sampler, |r| r.sampler),
@@ -385,16 +445,19 @@ fn build_args_in(
                 None => env.statics.1,
             },
             BindKind::DrvCb => {
-                drv_block(drv, inp, ubos);
-                sink.put(drv)?
+                drv_block(&mut scratch.drv, inp, &scratch.ubos);
+                sink.put(&scratch.drv)?
             }
-            BindKind::UboPtr => ubos
-                .iter()
-                .find(|u| u.slot == b.reg)
-                .map_or(env.statics.1, |u| u.word),
             BindKind::Support => {
-                if support_block(support, &p.binds, env, pass_scale, &handle_of, &image_of) {
-                    sink.put(support)?
+                if support_block(
+                    &mut scratch.support,
+                    &p.binds,
+                    env,
+                    pass_scale,
+                    &handle_of,
+                    &image_of,
+                ) {
+                    sink.put(&scratch.support)?
                 } else {
                     env.statics.0
                 }
@@ -406,15 +469,21 @@ fn build_args_in(
                 .geometry
                 .and_then(|g| g.get(b.reg as usize).copied())
                 .unwrap_or(env.statics.1),
-            BindKind::Sbuf => sbuf_word(
-                env.guest_pools,
-                inp.sbufs
-                    .iter()
-                    .find(|s| s.stage == inp.stage && s.slot == b.reg),
-                b.rw,
-                env.statics.1,
-                &mut |bytes| sink.put_shared(bytes),
-            )?,
+            BindKind::Sbuf => {
+                let s = b.reg as usize;
+                let bound = if s < SBUF_STAMP_SLOTS {
+                    (scratch.sbuf_stamp[s] == stamp)
+                        .then(|| inp.sbufs.get(usize::from(scratch.sbuf_idx[s])))
+                        .flatten()
+                } else {
+                    inp.sbufs
+                        .iter()
+                        .find(|s| s.stage == inp.stage && s.slot == b.reg)
+                };
+                sbuf_word(env.guest_pools, bound, b.rw, env.statics.1, &mut |bytes| {
+                    sink.put_shared(bytes)
+                })?
+            }
             BindKind::Img => {
                 note_n(Reason::BindImg, 1);
                 let found = b.dim.zip(b.img).and_then(|(dim, decl)| {
@@ -461,9 +530,9 @@ fn build_args_in(
             BindKind::C1 if p.c1.is_empty() => env.statics.1,
             BindKind::C1 => sink.put(&p.c1)?,
         };
-        put_u64(args, at, v);
+        put_u64(&mut scratch.args, at, v);
     }
-    sink.put(args)
+    sink.put(&scratch.args)
 }
 
 /// The storage buffer tables of the task and mesh stages in the driver constant segment c0 (`nxb-xlate`

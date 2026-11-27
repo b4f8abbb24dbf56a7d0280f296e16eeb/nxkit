@@ -460,7 +460,7 @@ fn the_walker_and_the_decoder_count_the_same_entries_with_templates() {
         let ords = crate::ordinal::ordinals(f.frame());
         assert_eq!(
             ords.last().map(|o| (o.draw, o.copy)),
-            Some((n[0] as u32, n[3] as u32 - 1))
+            Some((n[0] as u32, n[3] as u32))
         );
     }
 }

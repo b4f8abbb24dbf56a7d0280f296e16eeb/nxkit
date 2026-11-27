@@ -174,6 +174,7 @@ pub fn run(cfg: &ReplayConfig) -> Result<ReplayResult, String> {
             runtime_cache: None,
             shipped_list: None,
             temporal_upscale: cfg.temporal_upscale.clone(),
+            sync_pipelines: true,
             ..Default::default()
         },
     )

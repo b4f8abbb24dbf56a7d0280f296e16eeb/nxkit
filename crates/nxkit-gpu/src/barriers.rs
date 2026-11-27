@@ -28,9 +28,10 @@ use nxkit_nvn::resource::TexId;
 #[derive(Debug, Default)]
 pub(crate) struct Touch {
     /// Textures that the pass samples or copies from, and attachments that it loads.
+    /// The first `sampled_count` entries are the shader-sampled reads from [`PassPlan::reads_of`].
     pub(crate) reads: Vec<TexId>,
-    /// Textures that the pass sampled in a shader (a subset of `reads`).
-    pub(crate) sampled: Vec<TexId>,
+    /// Number of leading entries in `reads` that are shader-sampled reads.
+    pub(crate) sampled_count: usize,
     /// Textures that the pass writes.
     pub(crate) writes: Vec<TexId>,
 }
@@ -270,33 +271,39 @@ pub(crate) fn pass_stages(kind: PassKind) -> Stages {
     }
 }
 
-/// What a pass reads and writes.
-pub(crate) fn touch(frame: &Frame, plan: &PassPlan, p: &Pass) -> Touch {
-    let mut t = Touch {
-        sampled: plan.reads_of(p).to_vec(),
-        ..Touch::default()
-    };
-    t.reads.extend_from_slice(&t.sampled);
+/// Populates `out` with the textures a pass reads and writes, reusing its existing buffers.
+pub(crate) fn touch_into(out: &mut Touch, frame: &Frame, plan: &PassPlan, p: &Pass) {
+    out.reads.clear();
+    out.writes.clear();
+    let sampled = plan.reads_of(p);
+    out.sampled_count = sampled.len();
+    out.reads.extend_from_slice(sampled);
     for a in plan.attachments_of(p) {
         if a.is_untouched() {
             continue;
         }
-        t.writes.push(a.tex);
+        out.writes.push(a.tex);
         if a.loads_old() {
-            t.reads.push(a.tex);
+            out.reads.push(a.tex);
         }
     }
     for i in p.cmds.clone() {
         match frame.cmds.get(i as usize) {
-            Some(Cmd::Dispatch { writes, .. }) => t.writes.extend_from_slice(frame.list(*writes)),
+            Some(Cmd::Dispatch { writes, .. }) => out.writes.extend_from_slice(frame.list(*writes)),
             Some(Cmd::Copy { src, dst }) => {
-                t.reads.extend(src);
-                t.writes.extend(dst);
+                out.reads.extend(src);
+                out.writes.extend(dst);
             }
-            Some(Cmd::Downsample { dst, .. }) => t.writes.push(*dst),
+            Some(Cmd::Downsample { dst, .. }) => out.writes.push(*dst),
             _ => {}
         }
     }
+}
+
+/// What a pass reads and writes.
+pub(crate) fn touch(frame: &Frame, plan: &PassPlan, p: &Pass) -> Touch {
+    let mut t = Touch::default();
+    touch_into(&mut t, frame, plan, p);
     t
 }
 
@@ -319,6 +326,7 @@ pub(crate) struct BarrierState {
     /// The stages of the buffer copies and fills that no barrier has covered yet. They write guest memory, and the
     /// planner does not know which buffers later passes read, so every later pass waits for them once.
     buffer_write: Option<Stages>,
+    scratch: Touch,
 }
 
 /// The barrier before each pass and the counts.
@@ -365,7 +373,11 @@ impl BarrierState {
         images: &[crate::images::PassImages],
         blit_written: &FastSet<TexId>,
     ) -> BarrierPlan {
-        let mut out = BarrierPlan::default();
+        let mut out = BarrierPlan {
+            before: Vec::with_capacity(plan.passes.len()),
+            ..BarrierPlan::default()
+        };
+        let mut t = std::mem::take(&mut self.scratch);
         let mut first = true;
         for (index, p) in plan.passes.iter().enumerate() {
             if !matches!(
@@ -375,7 +387,7 @@ impl BarrierState {
                 out.before.push(None);
                 continue;
             }
-            let mut t = touch(frame, plan, p);
+            touch_into(&mut t, frame, plan, p);
             // Images that fragment shaders of the pass's draws bind are not in its commands' lists.
             if let Some(x) = images.get(index) {
                 t.reads.extend_from_slice(&x.reads);
@@ -396,8 +408,8 @@ impl BarrierState {
                     nearest = Some(nearest.map_or(l, |n: usize| n.max(l)));
                 }
             };
-            for id in &t.reads {
-                let sampled = t.sampled.contains(id);
+            for (read_idx, id) in t.reads.iter().enumerate() {
+                let sampled = read_idx < t.sampled_count;
                 let id = aliases.get(id).unwrap_or(id);
                 if let Some(h) = self.pending.get(id).filter(|h| h.write.is_some()) {
                     note(h);
@@ -529,6 +541,7 @@ impl BarrierState {
             }
             out.before.push(dep);
         }
+        self.scratch = t;
         out
     }
     // A barrier holds back the pass it stands in, not the passes after it (a consumer barrier), so it covers

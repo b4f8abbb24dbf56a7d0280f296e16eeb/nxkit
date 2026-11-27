@@ -167,7 +167,8 @@ impl Gpu {
             self.store.note(*id, *u);
         }
         self.store.set_pools(pools);
-        let mut textures: FastMap<TexId, Res> = FastMap::default();
+        let mut textures: FastMap<TexId, Res> =
+            FastMap::with_capacity_and_hasher(uses.len().saturating_add(64), Default::default());
         for (id, u) in &uses {
             match view.record(*id) {
                 Ok(rec) => match self.store.ensure(rec, scale, *u, &mut stats) {
@@ -269,10 +270,11 @@ impl Gpu {
         }
         let deswizzled = self.upload_textures(view, first, &scratch, pools, &textures, &mut stats);
 
-        let aliases = textures
-            .iter()
-            .map(|(id, res)| (*id, res.barrier_id))
-            .collect();
+        let mut aliases: FastMap<TexId, TexId> =
+            FastMap::with_capacity_and_hasher(textures.len(), Default::default());
+        for (id, res) in &textures {
+            aliases.insert(*id, res.barrier_id);
+        }
         mark(t0, "pre-ords");
         kpass_diag(frame, plan, detail, &ords, &textures);
         mark(t0, "ords+kpass");
@@ -283,7 +285,7 @@ impl Gpu {
             .filter(|r| r.desc.format.is_compressed())
             .map(|r| r.barrier_id)
             .collect();
-        let vertex_samples = vertex_sampling_passes(frame, plan, detail, &ords);
+        let vertex_samples = vertex_sampling_passes(plan, detail, &ords);
         let barrier_plan = self.barriers.plan(
             frame,
             plan,
@@ -307,8 +309,11 @@ impl Gpu {
             }
         }
         mark(t0, "barriers");
-        let run_at: FastMap<u32, RecordingRun> =
-            detail.runs.iter().map(|r| (r.first_draw, *r)).collect();
+        let mut run_at: FastMap<u32, RecordingRun> =
+            FastMap::with_capacity_and_hasher(detail.runs.len(), Default::default());
+        for r in &detail.runs {
+            run_at.insert(r.first_draw, *r);
+        }
         let preloaded = preload::finish(preload);
         mark(t0, "preload");
         let uploaded = Mutex::new(FastMap::default());
@@ -354,6 +359,7 @@ impl Gpu {
             scale,
             uploaded: &uploaded,
             preloaded: &preloaded,
+            has_captures: detail.draws.iter().any(|d| d.capture.is_some()),
         };
         let tupscale = self.tupscale.as_ref().and_then(|t| t.prepare(&shared));
         let sh = crate::encode::EncodeCtx {

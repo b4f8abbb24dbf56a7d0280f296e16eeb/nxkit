@@ -118,20 +118,22 @@ pub(super) fn holds_target([x, y, w, h]: [f32; 4], size: [u32; 2]) -> bool {
 
 pub(super) fn setup(sh: &EncodeCtx<'_>, pass: &Pass) -> Result<Setup, Skip> {
     let attachments = sh.plan.attachments_of(pass);
-    let color_aliases: Vec<_> = attachments
-        .iter()
-        .filter_map(|a| {
-            let Slot::Color(slot) = a.slot else {
-                return None;
-            };
-            let res = sh.textures.get(&a.tex)?;
-            Some((
+    let mut color_aliases = [(0u8, (TexId(0), 0u32, 0u32), false); 8];
+    let mut alias_len = 0usize;
+    for a in attachments {
+        if let Slot::Color(slot) = a.slot
+            && alias_len < color_aliases.len()
+            && let Some(res) = sh.textures.get(&a.tex)
+        {
+            color_aliases[alias_len] = (
                 slot,
                 (res.barrier_id, a.view.level(), a.view.layer()),
                 a.load == LoadAction::Clear,
-            ))
-        })
-        .collect();
+            );
+            alias_len += 1;
+        }
+    }
+    let color_aliases = &color_aliases[..alias_len];
     let has_aliases = color_aliases
         .iter()
         .enumerate()
@@ -165,7 +167,7 @@ pub(super) fn setup(sh: &EncodeCtx<'_>, pass: &Pass) -> Result<Setup, Skip> {
                 }
             }
         }
-        match distinct_color_slots(&color_aliases, written) {
+        match distinct_color_slots(color_aliases, written) {
             Ok(selected) => selected,
             Err(why) => {
                 if crate::diag("target") && crate::diag::sampled() {
@@ -188,7 +190,8 @@ pub(super) fn setup(sh: &EncodeCtx<'_>, pass: &Pass) -> Result<Setup, Skip> {
     } else {
         u8::MAX
     };
-    let mut colors: Vec<(u8, ColorAttachment)> = Vec::new();
+    let mut colors: [Option<ColorAttachment>; 8] = [const { None }; 8];
+    let mut color_slots = 0usize;
     let mut desc = RenderPassDesc::default();
     let mut size: Option<[u32; 2]> = None;
     let mut scale = 1.0;
@@ -291,9 +294,13 @@ pub(super) fn setup(sh: &EncodeCtx<'_>, pass: &Pass) -> Result<Setup, Skip> {
             blocks.push((b, l == MLoad::Load, s == MStore::Store));
         }
         match a.slot {
-            Slot::Color(n) => colors.push((
-                n,
-                ColorAttachment {
+            Slot::Color(n) => {
+                let idx = usize::from(n);
+                if idx >= colors.len() || colors[idx].is_some() {
+                    target_diag(format_args!("twice {n}"));
+                    return Err(Skip::Target);
+                }
+                colors[idx] = Some(ColorAttachment {
                     depth_plane: if d.kind == nxkit_metal::TextureKind::D3 {
                         a.view.layer()
                     } else {
@@ -304,8 +311,9 @@ pub(super) fn setup(sh: &EncodeCtx<'_>, pass: &Pass) -> Result<Setup, Skip> {
                     store: s,
                     clear: clear.color.map(f64::from),
                     memoryless: mem,
-                },
-            )),
+                });
+                color_slots = color_slots.max(idx + 1);
+            }
             Slot::Depth => {
                 if crate::diag("depth") {
                     static SHOWN: std::sync::atomic::AtomicU32 =
@@ -352,25 +360,16 @@ pub(super) fn setup(sh: &EncodeCtx<'_>, pass: &Pass) -> Result<Setup, Skip> {
             }
         }
     }
-    colors.sort_by_key(|(n, _)| *n);
-    if colors.windows(2).any(|w| w[0].0 == w[1].0) {
-        target_diag(format_args!(
-            "twice {:?}",
-            colors.iter().map(|(n, _)| *n).collect::<Vec<_>>()
-        ));
-        return Err(Skip::Target);
-    }
     if size.is_none() {
         target_diag(format_args!("none, cmds {:?}", pass.cmds));
     }
     let size = size.ok_or(Skip::Target)?;
     // NVN allows empty colour slots between attachments. They stay empty in the pass and in the pipeline.
-    let slots = colors.last().map_or(0, |(n, _)| usize::from(*n) + 1);
-    let mut formats = vec![None; slots];
-    desc.colors = vec![None; slots];
-    for (n, c) in colors {
-        formats[usize::from(n)] = Some(c.texture.desc().format);
-        desc.colors[usize::from(n)] = Some(c);
+    let mut formats = Vec::with_capacity(color_slots);
+    desc.colors = Vec::with_capacity(color_slots);
+    for c in colors.into_iter().take(color_slots) {
+        formats.push(c.as_ref().map(|att| att.texture.desc().format));
+        desc.colors.push(c);
     }
     let layers = layers_of(sh, pass, &mut desc);
     let pc = PassCtx {

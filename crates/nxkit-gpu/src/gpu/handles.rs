@@ -15,7 +15,12 @@ impl Gpu {
         textures: &mut FastMap<TexId, Res>,
         stats: &mut EncodeStats,
     ) -> Handles {
-        let mut out = Handles::default();
+        let mut out = Handles {
+            map: FastMap::with_capacity_and_hasher(512, Default::default()),
+            keep: Vec::with_capacity(512),
+            fits: FastMap::default(),
+            images: FastMap::default(),
+        };
         // Each handle is resolved once a frame, also when it fails: a handle that does not resolve is bound by many
         // draws, and trying it again for each of them cost a millisecond in heavy frames.
         let mut seen: FastSet<u64> = FastSet::default();
@@ -257,9 +262,8 @@ impl Gpu {
         let mut needed: FastSet<(u64, nxkit_metal::TextureKind)> = FastSet::default();
         needed.reserve(64);
         // Cache declared TextureKind views per shader Arc pointer so repeated draws avoid string lookups.
-        let mut decl_cache: FastMap<(usize, bool), Vec<(u32, nxkit_metal::TextureKind)>> =
-            FastMap::default();
-        decl_cache.reserve(128);
+        let mut decl_cache: FastMap<(usize, bool), DeclViews> =
+            FastMap::with_capacity_and_hasher(128, Default::default());
         let fit_decl = &mut self.fit_decl;
         let programs = &self.programs;
         let mut check_stage = |key: &str,
@@ -270,14 +274,15 @@ impl Gpu {
             if binds.is_empty() || key.is_empty() {
                 return;
             }
-            let views: &[(u32, nxkit_metal::TextureKind)] = if let Some(p) = ptr {
+            let views = if let Some(p) = ptr {
                 decl_cache
                     .entry((p, vertex))
-                    .or_insert_with(|| declared_views(fit_decl, programs, key, vertex).to_vec())
+                    .or_insert_with(|| declared_views(fit_decl, programs, key, vertex))
+                    .clone()
             } else {
                 declared_views(fit_decl, programs, key, vertex)
             };
-            for &(reg, k) in views {
+            for &(reg, k) in views.iter() {
                 let Some(h) = binds
                     .iter()
                     .find(|t| t.stage == stage && t.slot == reg)

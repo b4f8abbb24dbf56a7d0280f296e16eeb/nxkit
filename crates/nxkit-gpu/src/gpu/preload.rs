@@ -7,13 +7,23 @@ use super::*;
 /// The scratch address of each uniform snapshot, by the address of its bytes.
 pub(super) type Preloaded = FastMap<usize, u64>;
 
-/// Starts the thread that pushes every uniform snapshot of `detail` to `scratch`.
+/// Synchronous threshold for uniform snapshot preload: avoids spawning an OS thread per frame when small.
+const INLINE_PRELOAD_BYTES: usize = 512 * 1024;
+
+/// Result of [`start`]: either preloaded inline without thread overhead, or queued on a worker thread.
+pub(super) enum Preload {
+    Done(Preloaded),
+    Thread(JoinHandle<Preloaded>),
+}
+
+/// Pushes every uniform snapshot of `detail` to `scratch`, inline when `<= 512 KiB` or on a worker thread.
 pub(super) fn start(
     detail: &FrameDetail,
     scratch: &Arc<Scratch>,
-) -> std::io::Result<Option<JoinHandle<Preloaded>>> {
+) -> std::io::Result<Option<Preload>> {
     let mut seen: FastSet<usize> = FastSet::default();
     let mut snaps: Vec<Arc<[u8]>> = Vec::new();
+    let mut total_bytes = 0usize;
     let mut prev_draw = 0usize;
     for d in &detail.draws {
         let ptr = Arc::as_ptr(d) as usize;
@@ -25,6 +35,7 @@ pub(super) fn start(
             if let Some(b) = &u.snapshot
                 && seen.insert(b.as_ptr() as usize)
             {
+                total_bytes += b.len();
                 snaps.push(Arc::clone(b));
             }
         }
@@ -34,6 +45,7 @@ pub(super) fn start(
             if let Some(b) = &u.snapshot
                 && seen.insert(b.as_ptr() as usize)
             {
+                total_bytes += b.len();
                 snaps.push(Arc::clone(b));
             }
         }
@@ -41,29 +53,31 @@ pub(super) fn start(
     if snaps.is_empty() {
         return Ok(None);
     }
+    let upload_all = |scratch: &Scratch, snaps: &[Arc<[u8]>]| {
+        let mut preloaded: Preloaded =
+            FastMap::with_capacity_and_hasher(snaps.len(), Default::default());
+        for bytes in snaps {
+            if let Ok(a) = scratch.push(bytes) {
+                preloaded.insert(bytes.as_ptr() as usize, a);
+            }
+        }
+        preloaded
+    };
+    if total_bytes <= INLINE_PRELOAD_BYTES {
+        return Ok(Some(Preload::Done(upload_all(scratch, &snaps))));
+    }
     let scratch = scratch.clone();
     std::thread::Builder::new()
         .name("nxkit-preload".into())
-        .spawn(move || {
-            // Every uniform snapshot of the frame goes to the scratch memory once. The chunks then only look the
-            // addresses up. When each chunk uploaded on first use, all chunk threads locked the shared map twice per
-            // uniform of every draw.
-            let mut preloaded: Preloaded =
-                FastMap::with_capacity_and_hasher(snaps.len(), Default::default());
-            for bytes in &snaps {
-                if let Ok(a) = scratch.push(bytes) {
-                    preloaded.insert(bytes.as_ptr() as usize, a);
-                }
-            }
-            preloaded
-        })
-        .map(Some)
+        .spawn(move || upload_all(&scratch, &snaps))
+        .map(|h| Some(Preload::Thread(h)))
 }
 
-/// The addresses the thread collected, or none when it did not start or panicked.
-pub(super) fn finish(thread: std::io::Result<Option<JoinHandle<Preloaded>>>) -> Preloaded {
-    match thread {
-        Ok(Some(h)) => h.join().unwrap_or_default(),
+/// The addresses collected, or none when nothing ran or the worker panicked.
+pub(super) fn finish(preload: std::io::Result<Option<Preload>>) -> Preloaded {
+    match preload {
+        Ok(Some(Preload::Done(p))) => p,
+        Ok(Some(Preload::Thread(h))) => h.join().unwrap_or_default(),
         _ => FastMap::default(),
     }
 }

@@ -24,7 +24,7 @@ use nxkit_nvn::frame::{Cmd, Frame};
 use nxkit_nvn::passes::{PassKind, PassPlan};
 use nxkit_nvn::resource::TexId;
 
-use crate::barriers::{BarrierState, touch};
+use crate::barriers::BarrierState;
 use crate::bindless::{Bindless, Env, Handles, Resolved};
 use crate::copyback::CopyBack;
 use crate::detail::{DrawArgs, FrameDetail, RecordingRun};
@@ -107,6 +107,8 @@ pub struct GpuConfig {
     pub temporal_upscale: Option<crate::TemporalUpscale>,
     /// The meeting point with the control socket for the shader hot swap (W37).
     pub shader_hub: Option<crate::ShaderHub>,
+    /// Compile missing render and mesh pipelines synchronously instead of skipping draws as `Skip::Pending`.
+    pub sync_pipelines: bool,
 }
 
 impl crate::GpuSettings {
@@ -135,6 +137,7 @@ impl crate::GpuSettings {
             prewarm_screen: self.prewarm_screen.clone(),
             temporal_upscale: self.temporal_upscale.clone(),
             shader_hub: self.shader_hub.clone(),
+            sync_pipelines: false,
             batch_hooks: self.batch_hooks.map(|h| nxkit_metal::BatchHooks {
                 done: h.done,
                 committed: h.committed,
@@ -159,6 +162,7 @@ impl Default for GpuConfig {
             batch_hooks: None,
             temporal_upscale: None,
             shader_hub: None,
+            sync_pipelines: false,
         }
     }
 }
@@ -180,7 +184,7 @@ pub struct Gpu {
     swaps: Option<crate::hotswap::Follower>,
     /// The texture types that each shader declares for its texture bindings, by program key (fragment and compute
     /// first, vertex second), for [`Gpu::fit_handles`].
-    fit_decl: [FastMap<String, Vec<(u32, nxkit_metal::TextureKind)>>; 2],
+    fit_decl: [FastMap<String, DeclViews>; 2],
     /// Whether the shader of a key has a pool binding (`tex_pool`), by key (fragment and compute first, vertex second),
     /// for [`Gpu::frame_reads_pool`].
     pool_decl: [FastMap<String, bool>; 2],
@@ -233,6 +237,7 @@ impl Gpu {
             &mut archive,
         );
         let pipelines = Pipelines::new(ctx, &archive)?;
+        pipelines.set_sync_only(config.sync_pipelines);
         if let Some(plan) = cache_plan {
             pipelines.runtime_start(plan, &config.shader_dir, &config.prewarm_screen);
         }

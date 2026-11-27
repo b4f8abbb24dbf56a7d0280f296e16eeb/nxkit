@@ -69,6 +69,7 @@ mod tests;
 mod tracker;
 
 use diag::*;
+pub(crate) use emit::ChunkScratch;
 use emit::*;
 use setup::*;
 use tracker::*;
@@ -100,12 +101,11 @@ pub(super) fn draw_range(sh: &EncodeCtx<'_>, pass: &Pass) -> std::ops::Range<u32
         .ordinals
         .get(pass.cmds.start as usize)
         .map_or(0, |o| o.draw);
-    let n = pass
-        .cmds
-        .clone()
-        .filter(|i| matches!(sh.frame.cmds.get(*i as usize), Some(Cmd::Draw { .. })))
-        .count();
-    first..first + n as u32
+    let end = sh
+        .ordinals
+        .get(pass.cmds.end as usize)
+        .map_or(first, |o| o.draw);
+    first..end.max(first)
 }
 
 /// Which draws of `range` (the draws of `pass`) a false render condition leaves out, by their place in the range.
@@ -127,29 +127,6 @@ fn disabled_draws(
     (off.len() == range.len() && off.contains(&true)).then_some(off)
 }
 
-/// Sets the visibility offset that the next draws count into (None: they do not count). False when the encoder
-/// refused it: the draws after it are not counted.
-fn set_counting(
-    rp: &mut RenderPass<'_>,
-    counting: &mut Option<u64>,
-    want: Option<u64>,
-    stats: &mut EncodeStats,
-) -> bool {
-    if *counting == want {
-        return true;
-    }
-    let cmd = RenderCommand::SetVisibility {
-        counting: want.is_some(),
-        offset: want.unwrap_or(0),
-    };
-    if rp.encode(&cmd).is_err() {
-        stats.skipped[Skip::Encode as usize] += 1;
-        return false;
-    }
-    *counting = want;
-    true
-}
-
 /// Whether draw `n` is a transform feedback capture, which `feedback::run` encodes before its pass.
 fn is_capture(sh: &EncodeCtx<'_>, n: u32) -> bool {
     sh.detail
@@ -159,15 +136,18 @@ fn is_capture(sh: &EncodeCtx<'_>, n: u32) -> bool {
 }
 
 /// Encodes one render pass into `cb`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_pass(
     sh: &EncodeCtx<'_>,
     cb: &mut CommandBuffer,
     tables: &Tables,
     scratch: &Scratch,
+    cs: &mut ChunkScratch,
     index: usize,
     pass: &Pass,
     stats: &mut EncodeStats,
 ) {
+    cs.memo.reset();
     let range = draw_range(sh, pass);
     DIAG_PASS.with(|c| c.set(index));
     if crate::diag::tex_filtered() {
@@ -219,7 +199,11 @@ pub(crate) fn render_pass(
     }
     // The transform feedback captures of the pass run before it: they draw nothing into its targets, and a draw of
     // the pass may read what they write (`feedback`).
-    let captures: Vec<u32> = range.clone().filter(|n| is_capture(sh, *n)).collect();
+    let captures: Vec<u32> = if sh.has_captures {
+        range.clone().filter(|n| is_capture(sh, *n)).collect()
+    } else {
+        Vec::new()
+    };
     if !captures.is_empty() {
         crate::feedback::run(
             sh,
@@ -277,9 +261,13 @@ pub(crate) fn render_pass(
         }
     }
     // The block shadows that the pass loads get the blocks of their compressed texture first.
-    let loads: Vec<&BlockTarget> = s.blocks.iter().filter(|b| b.1).map(|b| &b.0).collect();
-    if !blocks::copy(sh.ctx, cb, &tables.vertex, &loads, blocks::Way::Load) {
-        return lost(stats, Skip::Copy);
+    let mut has_block_loads = false;
+    if !s.blocks.is_empty() {
+        let loads: Vec<&BlockTarget> = s.blocks.iter().filter(|b| b.1).map(|b| &b.0).collect();
+        has_block_loads = !loads.is_empty();
+        if has_block_loads && !blocks::copy(sh.ctx, cb, &tables.vertex, &loads, blocks::Way::Load) {
+            return lost(stats, Skip::Copy);
+        }
     }
     // The GPU driven draws of the pass get their copied arguments before the pass starts.
     let pre = crate::indirect::prepass(
@@ -375,7 +363,7 @@ pub(crate) fn render_pass(
     {
         stats.skipped[Skip::Encode as usize] += 1;
     }
-    if !loads.is_empty() {
+    if has_block_loads {
         let dep = Dependency {
             scope: Scope::FromEarlierPasses,
             after: Stages::BLIT,
@@ -413,7 +401,6 @@ pub(crate) fn render_pass(
         }
     }
     let mut tr = Tracker::new(s.pc.size);
-    let mut memo = ArgsMemo::default();
     let off = disabled_draws(sh, pass, &range);
     let is_off = |n: u32| off.as_ref().is_some_and(|o| o[(n - range.start) as usize]);
     let counts = |n: u32| {
@@ -486,6 +473,7 @@ pub(crate) fn render_pass(
                         &mut str,
                         scratch,
                         &mut smemo,
+                        &mut cs.stages,
                         &pre,
                         &tables.object,
                         k,
@@ -509,7 +497,7 @@ pub(crate) fn render_pass(
             stats.render_passes += 1;
             let _ = rp.encode(&RenderCommand::Depend(split::barrier()));
             tr = Tracker::new(s.pc.size);
-            memo = ArgsMemo::default();
+            cs.memo.reset();
             counting = None;
             n = m;
             continue;
@@ -540,7 +528,8 @@ pub(crate) fn render_pass(
             &mut rp,
             &mut tr,
             scratch,
-            &mut memo,
+            &mut cs.memo,
+            &mut cs.stages,
             &pre,
             &tables.object,
             vis.as_ref(),
@@ -557,9 +546,13 @@ pub(crate) fn render_pass(
     }
     rp.end();
     // The barrier plan counts the blit stage as a writer of a compressed attachment (`BarrierState::plan`).
-    let stores: Vec<&BlockTarget> = s.blocks.iter().filter(|b| b.2).map(|b| &b.0).collect();
-    if !blocks::copy(sh.ctx, cb, &tables.vertex, &stores, blocks::Way::Store) {
-        stats.skipped[Skip::Copy as usize] += stores.len() as u32;
+    if !s.blocks.is_empty() {
+        let stores: Vec<&BlockTarget> = s.blocks.iter().filter(|b| b.2).map(|b| &b.0).collect();
+        if !stores.is_empty()
+            && !blocks::copy(sh.ctx, cb, &tables.vertex, &stores, blocks::Way::Store)
+        {
+            stats.skipped[Skip::Copy as usize] += stores.len() as u32;
+        }
     }
     if let Some(scan) = scan {
         scan.after(sh, cb);

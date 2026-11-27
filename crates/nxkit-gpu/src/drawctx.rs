@@ -19,7 +19,7 @@ use crate::fastmap::FastMap;
 use crate::ordinal::Ordinal;
 use crate::pipelines::{Pipelines, Targets};
 use crate::pools::{Backing, Loc, Miss, PoolSnapshot};
-use crate::programs::Programs;
+use crate::programs::{Programs, StageProgram};
 use crate::skip::Skip;
 use crate::snapshot::EncodeView;
 use crate::textures::Res;
@@ -53,6 +53,8 @@ pub(crate) struct Shared<'a> {
     pub(crate) uploaded: &'a Mutex<FastMap<usize, u64>>,
     /// The snapshots that were uploaded before the chunks started. A lookup needs no lock.
     pub(crate) preloaded: &'a FastMap<usize, u64>,
+    /// True when at least one draw in `detail.draws` has transform-feedback capture.
+    pub(crate) has_captures: bool,
 }
 
 impl Shared<'_> {
@@ -190,6 +192,81 @@ pub(crate) enum Geom {
     },
 }
 
+/// Chunk-local program lookup cache keyed by `(Arc::as_ptr(key), kind)` to avoid repeated `RwLock` reads.
+#[derive(Default)]
+pub(crate) struct StageCache {
+    map: FastMap<(usize, u8), std::result::Result<std::sync::Arc<StageProgram>, Skip>>,
+}
+
+impl StageCache {
+    /// Looks up `(key, vertex)` in this chunk's cache, falling back to [`Programs::stage`] once per pointer.
+    pub(crate) fn stage(
+        &mut self,
+        programs: &Programs,
+        key: &std::sync::Arc<str>,
+        vertex: bool,
+    ) -> std::result::Result<std::sync::Arc<StageProgram>, Skip> {
+        let ptr = std::sync::Arc::as_ptr(key).cast::<u8>() as usize;
+        let kind = u8::from(vertex);
+        if let Some(hit) = self.map.get(&(ptr, kind)) {
+            return hit.clone();
+        }
+        let res = programs.stage(key, vertex);
+        self.map.insert((ptr, kind), res.clone());
+        res
+    }
+
+    /// Looks up the pulling `_bp` variant of `key` in this chunk's cache, falling back to [`Programs::pulled`].
+    pub(crate) fn pulled(
+        &mut self,
+        programs: &Programs,
+        key: &std::sync::Arc<str>,
+    ) -> std::result::Result<std::sync::Arc<StageProgram>, Skip> {
+        let ptr = std::sync::Arc::as_ptr(key).cast::<u8>() as usize;
+        if let Some(hit) = self.map.get(&(ptr, 2)) {
+            return hit.clone();
+        }
+        let res = programs.pulled(key);
+        self.map.insert((ptr, 2), res.clone());
+        res
+    }
+}
+
+/// Fixed-capacity inline vertex stream list for a prepared draw (16 NVN streams + optional pull/default slot).
+#[derive(Clone, Debug)]
+pub(crate) struct StreamList {
+    items: [(u32, u64); 18],
+    locs: [Option<crate::pools::Loc>; 18],
+    len: u8,
+}
+
+impl StreamList {
+    pub(crate) fn new() -> Self {
+        Self {
+            items: [(0, 0); 18],
+            locs: [None; 18],
+            len: 0,
+        }
+    }
+
+    pub(crate) fn push(&mut self, slot: u32, addr: u64, loc: Option<crate::pools::Loc>) {
+        let idx = usize::from(self.len);
+        if idx < self.items.len() {
+            self.items[idx] = (slot, addr);
+            self.locs[idx] = loc;
+            self.len += 1;
+        }
+    }
+
+    pub(crate) fn entries(&self) -> &[(u32, u64)] {
+        &self.items[..usize::from(self.len)]
+    }
+
+    pub(crate) fn locs(&self) -> &[Option<crate::pools::Loc>] {
+        &self.locs[..usize::from(self.len)]
+    }
+}
+
 /// A draw that is ready to encode.
 pub(crate) struct Prep {
     pub(crate) pipeline: RenderPipeline,
@@ -201,13 +278,8 @@ pub(crate) struct Prep {
     pub(crate) fragment_args: Option<u64>,
     /// The argument buffer of the task shader of a mesh draw.
     pub(crate) object_args: Option<u64>,
-    /// The buffer slot and address of each vertex stream. The address of a stream in guest memory is its real address.
-    /// For a pulled draw only the layout block at `pull::SLOT`, an address in the sink like the default vertex at
-    /// `translate::DEFAULT_VERTEX_SLOT`.
-    pub(crate) streams: Vec<(u32, u64)>,
-    /// Where each entry of `streams` lies, in the same order: `Some` for a stream in guest memory (its `real` is the
-    /// address in `streams`), `None` for an entry in the sink.
-    pub(crate) stream_locs: Vec<Option<crate::pools::Loc>>,
+    /// The buffer slot, address, and pool location of each vertex stream without heap allocation.
+    pub(crate) streams: StreamList,
     /// The vertex function pulls its inputs (`crate::pull`).
     pub(crate) pulled: bool,
     /// A stage of the draw has a `tex_pool` or `samp_pool` binding: its argument buffer holds the address of the pool

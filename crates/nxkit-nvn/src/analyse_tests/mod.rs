@@ -127,6 +127,31 @@ fn depth_that_nobody_reads_is_not_stored_and_stays_in_tile_memory() {
 }
 
 #[test]
+fn untouched_depth_attachment_in_another_pass_does_not_block_memoryless() {
+    let mut f = Fx::new();
+    let (c1, c2, d) = (f.tex(RGBA8), f.tex(RGBA8), f.tex(D32F));
+    f.table.set_frame_local(d, true).unwrap();
+    // Pass 0: clears and uses depth, frame-local dead at end.
+    f.rec.set_render_targets(&[c1], Some(d));
+    f.rec.clear_color(0);
+    f.rec.clear_depth_stencil();
+    f.rec.draw(depth_draw());
+    // Pass 1: depth stays bound in the target set, but the draw neither tests nor writes depth.
+    f.rec.set_render_targets(&[c2], Some(d));
+    f.rec.clear_color(0);
+    f.rec.draw(paint());
+    f.rec.present(c1);
+    f.rec.present(c2);
+    f.run().unwrap();
+    assert_eq!(f.plan.stats.render_passes, 2);
+    let depth0 = f.plan.attachments[1];
+    let depth1 = f.plan.attachments[3];
+    assert!(!depth0.is_untouched());
+    assert!(depth1.is_untouched());
+    assert!(depth0.memoryless);
+}
+
+#[test]
 fn depth_is_stored_when_the_host_does_not_know_that_it_is_dead() {
     let mut f = Fx::new();
     let (c, d) = (f.tex(RGBA8), f.tex(D32F));

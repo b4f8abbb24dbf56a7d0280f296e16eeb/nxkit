@@ -279,8 +279,9 @@ fn build(
     let mut skipped = Vec::new();
     let mut pools = PoolRefs::new(sh.pools);
     let mut pooled = false;
+    let mut stages = crate::drawctx::StageCache::default();
     for d in draws {
-        match slot_commands(sh, pc, d, &mut arena, &mut pools) {
+        match slot_commands(sh, pc, d, &mut arena, &mut stages, &mut pools) {
             Ok((c, p)) => {
                 cmds.push(c);
                 pooled |= p;
@@ -334,9 +335,10 @@ fn slot_commands(
     pc: &PassCtx,
     d: &DrawDetail,
     arena: &mut Arena,
+    stages: &mut crate::drawctx::StageCache,
     pools: &mut PoolRefs<Arc<GuestMemory>>,
 ) -> Result<(Vec<IcbCommand>, bool), Skip> {
-    let p = prepare(sh, pc, d, arena, true, None, false)?;
+    let p = prepare(sh, pc, d, arena, stages, true, None, false)?;
     let data = |addr: u64| (arena.buffer.clone(), arena.offset_of(addr));
     let mut c = vec![IcbCommand::SetPipeline(p.pipeline.clone())];
     let (b, offset) = data(p.vertex_args);
@@ -353,7 +355,7 @@ fn slot_commands(
             offset,
         });
     }
-    for ((index, addr), loc) in p.streams.iter().zip(&p.stream_locs) {
+    for ((index, addr), loc) in p.streams.entries().iter().zip(p.streams.locs()) {
         // The default vertex and the layout block of a pulled draw are in the arena. The streams are in guest memory.
         if *index == crate::translate::DEFAULT_VERTEX_SLOT
             || p.pulled && *index == crate::pull::SLOT

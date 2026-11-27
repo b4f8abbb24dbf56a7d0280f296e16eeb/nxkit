@@ -17,46 +17,25 @@ impl Pipelines {
         let zero_to_one = self.depth_zero_to_one();
         let swaps = (vs.swap, fs.map_or(0, |f| f.swap));
         let hit = LAST_PIPELINE.with(|l| {
-            l.borrow()
-                .as_ref()
-                .filter(|m| m.matches(self.id, d, targets, icb, zero_to_one, swaps))
-                .map(|m| (m.pipeline.clone(), m.key))
+            l.borrow_mut()
+                .lookup(self.id, d, targets, icb, zero_to_one, swaps)
         });
         if let Some(hit) = hit {
             return Ok(hit);
         }
         let (pipeline, key) = self.render_uncached(d, vs, fs, targets, icb, zero_to_one)?;
         LAST_PIPELINE.with(|l| {
-            *l.borrow_mut() = Some(Last {
-                owner: self.id,
+            l.borrow_mut().record(
+                self.id,
+                d,
+                targets,
                 icb,
                 zero_to_one,
-                topology: d.topology,
-                alpha_to_coverage: d.raster.alpha_to_coverage,
-                discard: d.raster.discard,
-                program: d.program.clone(),
-                targets: targets.clone(),
-                blend: d.blend,
-                write_masks: d.write_masks,
-                pull: vs.pull,
+                vs.pull,
                 swaps,
-                // A pulling pipeline has no vertex layout: the memo does not keep it.
-                attributes: if vs.pull {
-                    Vec::new()
-                } else {
-                    d.attributes.clone()
-                },
-                streams: if vs.pull {
-                    Vec::new()
-                } else {
-                    d.streams
-                        .iter()
-                        .map(|s| (s.index, s.stride, s.divisor))
-                        .collect()
-                },
-                pipeline: pipeline.clone(),
+                pipeline.clone(),
                 key,
-            });
+            );
         });
         Ok((pipeline, key))
     }
@@ -233,7 +212,8 @@ impl Pipelines {
         // A draw with rasterizer discard writes buffers that later draws read (Xenoblade Chronicles 3 skins its
         // characters so): it waits too.
         let equal_depth = d.depth_stencil.depth_test && d.depth_stencil.depth_func == 3;
-        if async_on() && !icb && !equal_depth && !discard {
+        if !self.sync_only.load(Ordering::Relaxed) && async_on() && !icb && !equal_depth && !discard
+        {
             let fallback =
                 class != TopologyClass::Point && falls_back(&self.topology_fallbacks, key, vertex);
             if let Some(p) =
@@ -372,7 +352,7 @@ impl Pipelines {
         };
         // As for a vertex draw: a mesh draw that tests the depth for `equal` waits for its pipeline.
         let equal_depth = d.depth_stencil.depth_test && d.depth_stencil.depth_func == 3;
-        if async_on() && !equal_depth {
+        if !self.sync_only.load(Ordering::Relaxed) && async_on() && !equal_depth {
             stats::pending_draw();
             if self.builds.touch(key) {
                 return Err(Skip::Pending);

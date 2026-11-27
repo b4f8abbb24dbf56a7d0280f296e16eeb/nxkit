@@ -11,10 +11,10 @@ pub(crate) struct Ordinal {
     pub(crate) dispatch: u32,
 }
 
-/// The ordinals of every command of a frame.
+/// The ordinals of every command of a frame, plus a trailing end-of-frame sentinel holding the totals.
 pub(crate) fn ordinals(frame: &Frame) -> Vec<Ordinal> {
     let mut n = Ordinal::default();
-    let mut out = Vec::with_capacity(frame.cmds.len());
+    let mut out = Vec::with_capacity(frame.cmds.len() + 1);
     for c in &frame.cmds {
         out.push(n);
         match c {
@@ -25,5 +25,6 @@ pub(crate) fn ordinals(frame: &Frame) -> Vec<Ordinal> {
             _ => {}
         }
     }
+    out.push(n);
     out
 }

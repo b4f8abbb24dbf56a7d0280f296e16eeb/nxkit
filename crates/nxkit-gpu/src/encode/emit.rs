@@ -3,6 +3,38 @@
 use super::EncodeCtx;
 use super::*;
 
+/// Per-chunk reusable scratch across all render passes encoded by one worker thread.
+#[derive(Default)]
+pub(crate) struct ChunkScratch {
+    /// Argument-buffer memo reused across passes after calling [`ArgsMemo::reset`].
+    pub(crate) memo: ArgsMemo,
+    /// Per-chunk program lookup cache keyed by `Arc<str>` pointer.
+    pub(crate) stages: crate::drawctx::StageCache,
+}
+
+/// Sets the visibility offset that the next draws count into (None: they do not count). False when the encoder
+/// refused it: the draws after it are not counted.
+pub(super) fn set_counting(
+    rp: &mut RenderPass<'_>,
+    counting: &mut Option<u64>,
+    want: Option<u64>,
+    stats: &mut EncodeStats,
+) -> bool {
+    if *counting == want {
+        return true;
+    }
+    let cmd = RenderCommand::SetVisibility {
+        counting: want.is_some(),
+        offset: want.unwrap_or(0),
+    };
+    if rp.encode(&cmd).is_err() {
+        stats.skipped[Skip::Encode as usize] += 1;
+        return false;
+    }
+    *counting = want;
+    true
+}
+
 /// What a GPU driven draw needs besides its [`Prep`]: the table of the object stage and the records that the pre-pass
 /// of the render pass copied for it.
 pub(super) struct Driven<'a> {
@@ -59,7 +91,7 @@ pub(super) fn emit(
         })?;
         tr.fragment_args = Some(a);
     }
-    for (slot, addr) in &p.streams {
+    for (slot, addr) in p.streams.entries() {
         let at = *slot as usize;
         if tr.streams.get(at).copied().flatten() != Some(*addr) {
             rp.encode(&RenderCommand::SetBuffer {
@@ -313,6 +345,7 @@ pub(super) fn draw(
     tr: &mut Tracker,
     scratch: &Scratch,
     memo: &mut ArgsMemo,
+    stages: &mut crate::drawctx::StageCache,
     pre: &Prepass,
     object: &ArgumentTable,
     n: u32,
@@ -410,6 +443,7 @@ pub(super) fn draw(
         pc,
         d,
         &mut ScratchSink::new(scratch, sh.uploaded, Some(memo)).with_preloaded(sh.preloaded),
+        stages,
         false,
         pre.cond_indirect.get(&n).copied(),
         pre.cond_mesh.contains(&n),
@@ -474,6 +508,7 @@ pub(super) fn draw_counted(
     tr: &mut Tracker,
     scratch: &Scratch,
     memo: &mut ArgsMemo,
+    stages: &mut crate::drawctx::StageCache,
     pre: &Prepass,
     object: &ArgumentTable,
     vis: Option<&(&crate::queries::FrameQueries, crate::queries::PassVis<'_>)>,
@@ -483,9 +518,9 @@ pub(super) fn draw_counted(
     stats: &mut EncodeStats,
 ) {
     let want = counts(n);
-    let counted = vis.is_some() && super::set_counting(rp, counting, want, stats);
+    let counted = vis.is_some() && set_counting(rp, counting, want, stats);
     let before = stats.draws;
-    draw(sh, pc, rp, tr, scratch, memo, pre, object, n, stats);
+    draw(sh, pc, rp, tr, scratch, memo, stages, pre, object, n, stats);
     if counted
         && want.is_some()
         && stats.draws > before

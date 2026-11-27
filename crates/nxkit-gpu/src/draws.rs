@@ -10,16 +10,20 @@ mod trace;
 
 use crate::bindless::{Sink, StageInputs};
 use crate::detail::{DrawDetail, Stage};
-use crate::drawctx::{PassCtx, Prep, Shared, blend_zero_word, cull_of, fixed};
+use crate::drawctx::{
+    PassCtx, Prep, Shared, StageCache, StreamList, blend_zero_word, cull_of, fixed,
+};
 use crate::skip::Skip;
 use crate::translate;
 
 /// Translates a draw. `icb` asks for a pipeline that an indirect command buffer can use.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare(
     sh: &Shared<'_>,
     pc: &PassCtx,
     d: &DrawDetail,
     sink: &mut dyn Sink,
+    stages: &mut StageCache,
     icb: bool,
     cond_indirect: Option<u64>,
     cond_mesh: bool,
@@ -33,18 +37,18 @@ pub(crate) fn prepare(
         return Err(Skip::Encode);
     }
     if d.args.is_mesh() {
-        return crate::mesh::prepare(sh, pc, d, sink, cond_mesh);
+        return crate::mesh::prepare(sh, pc, d, sink, stages, cond_mesh);
     }
     let cull = cull_of(d)?;
     let (primitive, _) = translate::primitive(d.topology).ok_or(Skip::Primitive)?;
-    let mut vs = sh.programs.stage(&d.program.vertex, true)?;
+    let mut vs = stages.stage(sh.programs, &d.program.vertex, true)?;
     // An attribute that stage_in cannot feed as the console does goes through the pulling variant.
     if !vs.pull && !stage_in_fits(d, &vs) {
-        vs = sh.programs.pulled(&d.program.vertex)?;
+        vs = stages.pulled(sh.programs, &d.program.vertex)?;
     }
     // With rasterizer discard the pipeline has no fragment stage (`Pipelines::render`).
     let fs = match &d.program.fragment {
-        Some(k) if !d.raster.discard => Some(sh.programs.stage(k, false)?),
+        Some(k) if !d.raster.discard => Some(stages.stage(sh.programs, k, false)?),
         _ => None,
     };
     let (pipeline, key) = sh
@@ -52,13 +56,11 @@ pub(crate) fn prepare(
         .render(d, &vs, fs.as_deref(), &pc.targets, icb)?;
     let f = fixed(sh, pc, d, cull)?;
     let (geom, base_instance) = crate::geometry::geometry(sh, d, primitive, sink, cond_indirect)?;
-    let mut streams = Vec::with_capacity(d.streams.len());
-    let mut stream_locs = Vec::with_capacity(d.streams.len());
+    let mut streams = StreamList::new();
     for s in &d.streams {
         let loc = crate::geometry::stream_loc(sh.pools, s)?;
         if !vs.pull {
-            streams.push((translate::stream_slot(s.index), loc.real));
-            stream_locs.push(Some(loc));
+            streams.push(translate::stream_slot(s.index), loc.real, Some(loc));
         }
     }
     if vs.pull {
@@ -67,11 +69,9 @@ pub(crate) fn prepare(
             let inputs: Vec<u32> = vs.inputs.iter().map(|(l, _)| *l).collect();
             pull_diag::diag_draw(sh, d, &inputs);
         }
-        streams.push((crate::pull::SLOT, put_layout(sink, &block)?));
-        stream_locs.push(None);
+        streams.push(crate::pull::SLOT, put_layout(sink, &block)?, None);
     } else if translate::needs_default_vertex(d, &vs.inputs) {
-        streams.push((translate::DEFAULT_VERTEX_SLOT, sink.put(&[0; 16])?));
-        stream_locs.push(None);
+        streams.push(translate::DEFAULT_VERTEX_SLOT, sink.put(&[0; 16])?, None);
     }
     crate::pull::count(vs.pull);
     let inputs = |stage| StageInputs {
@@ -113,7 +113,6 @@ pub(crate) fn prepare(
         fragment_args,
         object_args: None,
         streams,
-        stream_locs,
         pulled: vs.pull,
         pooled: crate::bindless::binds_pool(&vs)
             || fs.as_deref().is_some_and(crate::bindless::binds_pool),

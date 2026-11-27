@@ -14,7 +14,7 @@
 
 use crate::bindless::{Sink, StageInputs};
 use crate::detail::{DrawArgs, DrawDetail, Stage};
-use crate::drawctx::{Geom, PassCtx, Prep, Shared, cull_of, fixed};
+use crate::drawctx::{Geom, PassCtx, Prep, Shared, StageCache, StreamList, cull_of, fixed};
 use crate::programs::MeshKind;
 use crate::skip::Skip;
 
@@ -47,17 +47,18 @@ pub(crate) fn prepare(
     pc: &PassCtx,
     d: &DrawDetail,
     sink: &mut dyn Sink,
+    stages: &mut StageCache,
     cond_mesh: bool,
 ) -> Result<Prep, Skip> {
     let cull = cull_of(d)?;
-    let key = d.program.mesh.as_deref().ok_or(Skip::Program)?;
-    let ms = sh.programs.stage(key, false)?;
+    let key = d.program.mesh.as_ref().ok_or(Skip::Program)?;
+    let ms = stages.stage(sh.programs, key, false)?;
     let mi = ms
         .mesh
         .filter(|m| m.kind == MeshKind::Mesh)
         .ok_or(Skip::Program)?;
     let ts = match &d.program.task {
-        Some(k) => Some(sh.programs.stage(k, false)?),
+        Some(k) => Some(stages.stage(sh.programs, k, false)?),
         None => None,
     };
     let ti = match &ts {
@@ -80,7 +81,7 @@ pub(crate) fn prepare(
         return Err(Skip::Program);
     }
     let fs = match &d.program.fragment {
-        Some(k) => Some(sh.programs.stage(k, false)?),
+        Some(k) => Some(stages.stage(sh.programs, k, false)?),
         None => None,
     };
     let (pipeline, pkey) = sh
@@ -169,8 +170,7 @@ pub(crate) fn prepare(
         vertex_args: mesh_args,
         fragment_args,
         object_args,
-        streams: Vec::new(),
-        stream_locs: Vec::new(),
+        streams: StreamList::new(),
         pulled: false,
         pooled: crate::bindless::binds_pool(&ms)
             || ts.as_deref().is_some_and(crate::bindless::binds_pool)

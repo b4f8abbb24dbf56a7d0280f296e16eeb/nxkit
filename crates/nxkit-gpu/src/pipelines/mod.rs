@@ -130,6 +130,140 @@ impl Last {
                         .zip(&d.streams)
                         .all(|(m, s)| *m == (s.index, s.stride, s.divisor)))
     }
+
+    /// Update `Last` in place to reuse existing `targets`, `attributes`, and `streams` buffers.
+    #[allow(clippy::too_many_arguments)]
+    fn assign(
+        &mut self,
+        owner: u64,
+        d: &DrawDetail,
+        targets: &Targets,
+        icb: bool,
+        zero_to_one: bool,
+        pull: bool,
+        swaps: (u32, u32),
+        pipeline: RenderPipeline,
+        key: u64,
+    ) {
+        self.owner = owner;
+        self.icb = icb;
+        self.zero_to_one = zero_to_one;
+        self.topology = d.topology;
+        self.alpha_to_coverage = d.raster.alpha_to_coverage;
+        self.discard = d.raster.discard;
+        self.program = d.program.clone();
+        self.targets.colors.clone_from(&targets.colors);
+        self.targets.samples = targets.samples;
+        self.blend = d.blend;
+        self.write_masks = d.write_masks;
+        self.pull = pull;
+        self.swaps = swaps;
+        if pull {
+            self.attributes.clear();
+            self.streams.clear();
+        } else {
+            self.attributes.clone_from(&d.attributes);
+            self.streams.clear();
+            self.streams
+                .extend(d.streams.iter().map(|s| (s.index, s.stride, s.divisor)));
+        }
+        self.pipeline = pipeline;
+        self.key = key;
+    }
+}
+
+/// 4-entry LRU thread-local pipeline memo that reuses allocations across pipeline switches.
+#[derive(Default)]
+pub(super) struct LastCache {
+    entries: Vec<(u64, Last)>,
+    clock: u64,
+}
+
+impl LastCache {
+    pub(super) fn lookup(
+        &mut self,
+        owner: u64,
+        d: &DrawDetail,
+        targets: &Targets,
+        icb: bool,
+        zero_to_one: bool,
+        swaps: (u32, u32),
+    ) -> Option<(RenderPipeline, u64)> {
+        let pos = self
+            .entries
+            .iter()
+            .position(|(_, m)| m.matches(owner, d, targets, icb, zero_to_one, swaps))?;
+        self.clock = self.clock.wrapping_add(1);
+        self.entries[pos].0 = self.clock;
+        let m = &self.entries[pos].1;
+        Some((m.pipeline.clone(), m.key))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn record(
+        &mut self,
+        owner: u64,
+        d: &DrawDetail,
+        targets: &Targets,
+        icb: bool,
+        zero_to_one: bool,
+        pull: bool,
+        swaps: (u32, u32),
+        pipeline: RenderPipeline,
+        key: u64,
+    ) {
+        self.clock = self.clock.wrapping_add(1);
+        let stamp = self.clock;
+        if self.entries.len() < 4 {
+            self.entries.push((
+                stamp,
+                Last {
+                    owner,
+                    icb,
+                    zero_to_one,
+                    topology: d.topology,
+                    alpha_to_coverage: d.raster.alpha_to_coverage,
+                    discard: d.raster.discard,
+                    program: d.program.clone(),
+                    targets: targets.clone(),
+                    blend: d.blend,
+                    write_masks: d.write_masks,
+                    pull,
+                    swaps,
+                    attributes: if pull {
+                        Vec::new()
+                    } else {
+                        d.attributes.clone()
+                    },
+                    streams: if pull {
+                        Vec::new()
+                    } else {
+                        d.streams
+                            .iter()
+                            .map(|s| (s.index, s.stride, s.divisor))
+                            .collect()
+                    },
+                    pipeline,
+                    key,
+                },
+            ));
+            return;
+        }
+        if let Some((slot_stamp, entry)) = self.entries.iter_mut().min_by_key(|(s, _)| *s) {
+            *slot_stamp = stamp;
+            entry.assign(
+                owner,
+                d,
+                targets,
+                icb,
+                zero_to_one,
+                pull,
+                swaps,
+                pipeline,
+                key,
+            );
+        }
+    }
 }
 
 /// The depth and stencil state that the last draw of a thread used.
@@ -140,7 +274,7 @@ struct LastDepth {
 }
 
 thread_local! {
-    static LAST_PIPELINE: RefCell<Option<Last>> = const { RefCell::new(None) };
+    static LAST_PIPELINE: RefCell<LastCache> = RefCell::new(LastCache::default());
     static LAST_DEPTH: RefCell<Option<LastDepth>> = const { RefCell::new(None) };
 }
 
@@ -161,6 +295,8 @@ pub(crate) struct Pipelines {
     /// The device's depth mode is 0 to 1 (`NVN_DEPTH_MODE_NEAR_IS_ZERO`): the vertex and mesh functions keep the clip
     /// depth (`main0_z`) instead of converting the -1 to 1 depth of the default mode.
     depth_zero_to_one: AtomicBool,
+    /// When true (offline replay), always compile missing pipelines synchronously instead of queueing async jobs.
+    sync_only: AtomicBool,
 }
 
 impl Drop for Pipelines {
@@ -251,7 +387,13 @@ impl Pipelines {
             topology_fallbacks: Arc::new(Mutex::new(FastSet::default())),
             builds: Arc::new(Builds::default()),
             depth_zero_to_one: AtomicBool::new(false),
+            sync_only: AtomicBool::new(false),
         })
+    }
+
+    /// Forces synchronous compilation for missing pipelines when `on` is true (used by offline replay).
+    pub(crate) fn set_sync_only(&self, on: bool) {
+        self.sync_only.store(on, Ordering::Relaxed);
     }
 
     /// Sets the depth mode of the device (`nvnDeviceSetDepthMode`): `true` for 0 to 1. The draws after it take the

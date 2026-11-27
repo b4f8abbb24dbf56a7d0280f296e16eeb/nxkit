@@ -109,6 +109,13 @@ impl ArgsMemo {
         m.addr = addr;
         m.valid = true;
     }
+
+    /// Resets per-pass memo validity while preserving buffer capacity for reuse across passes in a chunk.
+    pub(crate) fn reset(&mut self) {
+        self.stages[0].valid = false;
+        self.stages[1].valid = false;
+        self.layout = None;
+    }
 }
 
 /// The per-batch scratch buffer as a sink.

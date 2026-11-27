@@ -16,6 +16,7 @@ pub(crate) const SAMPLED_BUFFER: u8 = 0x10;
 pub(crate) mod marks;
 #[cfg(test)]
 mod pool_tests;
+mod scratch;
 mod sink;
 
 pub(crate) use self::args::{Env, PUSH_BANK, StageInputs, fill_args, fill_args_scaled};

@@ -82,7 +82,9 @@ impl Actions {
         }
         for p in &plan.passes {
             for a in &plan.attachments[p.attachments.clone()] {
-                self.touch(table, a.tex.0 as usize);
+                if !a.is_untouched() {
+                    self.touch(table, a.tex.0 as usize);
+                }
             }
             for t in plan.reads[p.reads.clone()]
                 .iter()

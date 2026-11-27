@@ -75,12 +75,15 @@ pub(super) fn run_chunk_inner(
     if let Some(p) = sh.prof {
         p.chunk_start(range.start);
     }
+    let mut cs = crate::encode::ChunkScratch::default();
     for index in range {
         let Some(pass) = sh.plan.passes.get(index) else {
             continue;
         };
         match pass.kind {
-            PassKind::Render => render_pass(sh, cb, &tables, scratch, index, pass, &mut stats),
+            PassKind::Render => {
+                render_pass(sh, cb, &tables, scratch, &mut cs, index, pass, &mut stats)
+            }
             PassKind::Compute | PassKind::Copy => {
                 compute_pass(sh, cb, &tables, scratch, index, pass, &mut stats)
             }
