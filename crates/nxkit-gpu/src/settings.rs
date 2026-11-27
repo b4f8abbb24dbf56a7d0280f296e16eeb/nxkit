@@ -260,7 +260,7 @@ pub struct GpuEnv {
     pub pipeline_cache: bool,
     /// `NXKIT_PIPELINE_CACHE_MB` (512).
     pub pipeline_cache_mb: u64,
-    /// `NXKIT_PIPELINE_CACHE_CAP` (8192; `0` = unbounded): maximum resident pipelines in memory per [`PipelineCache`].
+    /// `NXKIT_PIPELINE_CACHE_CAP` (8192; `0` = unbounded): maximum resident pipelines in memory per `PipelineCache`.
     pub pipeline_cache_cap: usize,
     /// `NXKIT_PIPELINE_CACHE_FLUSH` (30 s).
     pub pipeline_cache_flush: u64,
