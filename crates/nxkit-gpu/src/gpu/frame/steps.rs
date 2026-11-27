@@ -12,7 +12,7 @@ type Written = (
 
 impl Gpu {
     /// A render target that is copied back stays at the native size, and the other attachments of its passes with it.
-    pub(super) fn pin_copyback_targets(
+    pub(in crate::gpu) fn pin_copyback_targets(
         &self,
         plan: &PassPlan,
         view: &dyn EncodeView,

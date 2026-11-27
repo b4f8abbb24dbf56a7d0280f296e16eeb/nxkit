@@ -195,6 +195,7 @@ pub(crate) fn mode(w: &Want) -> &'static str {
         Want::Passes => "passes",
         Want::List => "list",
         Want::Texture(_) => "texture",
+        Want::DumpFrame => "dumpframe",
     }
 }
 
@@ -307,6 +308,7 @@ mod tests {
                 height: 2,
                 data: Ok(vec![]),
             }],
+            dump: None,
         };
         let files = vec![
             FileRec {

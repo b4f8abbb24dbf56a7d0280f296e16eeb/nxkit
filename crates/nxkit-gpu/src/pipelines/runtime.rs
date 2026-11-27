@@ -133,6 +133,22 @@ pub(crate) struct Plan {
     bytes: u64,
 }
 
+/// Returns existing `rt-*.mtl4archive` lookup archives for `(root, build_id)` without pruning or prewarming.
+pub(crate) fn lookup_archives(ctx: &Context, root: &Path, build_id: u64) -> Vec<PathBuf> {
+    let id = identity(&[
+        "nxkit pipecache 2",
+        &build_id.to_string(),
+        &KEY_SCHEME.to_string(),
+        &os_build(),
+        &ctx.name(),
+    ]);
+    let dir = root.join(DIR).join(format!("id-{id:016x}"));
+    archives(&dir)
+        .into_iter()
+        .map(|(name, _)| dir.join(name))
+        .collect()
+}
+
 /// Opens the runtime cache of the title under `root`: makes the folder of this identity, removes the others, keeps it
 /// within its size, and adds the archives to `archive` as lookup archives. The cache then collects what it builds
 /// (`archive.collect`). None when the cache is off or the folder cannot be made.

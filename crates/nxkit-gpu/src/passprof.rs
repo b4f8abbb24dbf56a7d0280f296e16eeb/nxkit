@@ -217,20 +217,24 @@ fn account(s: &mut State, done: &[(u32, String)], ts: &[u64]) {
     if s.frames < REPORT {
         return;
     }
+    print_report(s, done, &times, total);
+}
+
+fn print_report(s: &mut State, done: &[(u32, String)], times: &[(u32, u64)], total: u64) {
     let desc = |i: u32| {
         done.iter()
             .find(|(n, _)| *n == i)
             .map_or("", |(_, d)| d.as_str())
     };
     let mut kinds = [(0u64, 0u32); 3];
-    for (i, d) in &times {
+    for (i, d) in times {
         let k = match desc(*i) {
             x if x.starts_with("render") => 0,
             x if x.starts_with("compute") => 1,
             x if x.starts_with("copy") => 2,
             _ => continue,
         };
-        kinds[k].0 += d;
+        kinds[k].0 += *d;
         kinds[k].1 += 1;
     }
     let ms = |ns: u64| ns as f64 / 1e6;
@@ -246,7 +250,7 @@ fn account(s: &mut State, done: &[(u32, String)], ts: &[u64]) {
         ms(kinds[2].0),
         kinds[2].1
     );
-    let mut top = times;
+    let mut top = times.to_vec();
     top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     for (i, d) in top.into_iter().take(TOP) {
         eprintln!("DIAG passprof   pass {i} {:.3} ms {}", ms(d), desc(i));
@@ -258,6 +262,55 @@ fn account(s: &mut State, done: &[(u32, String)], ts: &[u64]) {
     );
     s.frames = 0;
     s.total_ns = 0;
+}
+
+/// Immediately reads all pending ring slots after `gpu.wait()` and prints a passprof report (used by offline replay).
+pub(crate) fn flush() {
+    if !on() {
+        return;
+    }
+    let mut s = state().lock().unwrap_or_else(PoisonError::into_inner);
+    let n = s.slots.len();
+    if n == 0 {
+        return;
+    }
+    struct LastReport {
+        passes: Vec<(u32, String)>,
+        times: Vec<(u32, u64)>,
+        total: u64,
+    }
+    let mut last: Option<LastReport> = None;
+    let start = s.next;
+    for offset in 0..n {
+        let idx = (start + offset) % n;
+        let passes = std::mem::take(&mut s.slots[idx].passes);
+        if passes.is_empty() {
+            continue;
+        }
+        let max = passes.iter().map(|(i, _)| *i as usize).max().unwrap_or(0);
+        let Some(ts) = s.slots[idx].heap.read_ns(max + 1) else {
+            continue;
+        };
+        let ends: Vec<(u32, u64)> = passes
+            .iter()
+            .map(|(i, _)| (*i, ts.get(*i as usize).copied().unwrap_or(0)))
+            .collect();
+        let times = durations(&ends);
+        let total: u64 = times.iter().map(|(_, d)| d).sum();
+        s.read += 1;
+        s.frames += 1;
+        s.total_ns += total;
+        last = Some(LastReport {
+            passes,
+            times,
+            total,
+        });
+    }
+    if let Some(r) = last
+        && s.frames > 0
+    {
+        print_report(&mut s, &r.passes, &r.times, r.total);
+    }
 }
 
 impl crate::probe::PassClock for FrameProf {

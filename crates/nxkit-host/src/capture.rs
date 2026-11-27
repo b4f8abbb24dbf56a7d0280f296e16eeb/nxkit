@@ -22,6 +22,19 @@ pub fn add_verbs(control: &mut Control) {
         }),
     );
     control.verb(
+        "dumpframe [DIR]",
+        "writes a self-contained binary NXFDUMP1 snapshot (frame.nxdump) alongside final.png and manifest.json",
+        Box::new(|args| {
+            let trimmed = args.trim();
+            let dir = (!trimmed.is_empty()).then(|| PathBuf::from(trimmed));
+            inspect::request(Request {
+                want: Want::DumpFrame,
+                dir,
+            })?
+            .wait(WAIT)
+        }),
+    );
+    control.verb(
         "texture ID [DIR]",
         "writes the texture ID (a TexId) as PNG with its description at the end of the next frame",
         Box::new(|args| {

@@ -472,6 +472,24 @@ impl TextureStore {
         std::mem::take(&mut self.carries)
     }
 
+    /// Clears `fresh` on `id` after pre-frame contents have been seeded during offline replay.
+    pub(crate) fn mark_seeded(&mut self, id: TexId) {
+        if let Some(r) = self.entries.get_mut(&id) {
+            r.fresh = false;
+            let key = (r.guest_address, r.desc);
+            if let Some(a) = self.aliases.get_mut(&key) {
+                a.fresh = false;
+            }
+        }
+    }
+
+    /// Clears cached Metal textures and per-frame tracking state between deterministic replay iterations.
+    pub(crate) fn reset_for_replay(&mut self) {
+        let generation = self.next_generation;
+        *self = Self::new(&self.ctx);
+        self.next_generation = generation;
+    }
+
     /// Forgets the Metal texture of `id` (the game created or finalized the texture again).
     pub(crate) fn invalidate(&mut self, id: TexId) {
         if let Some(r) = self.entries.get(&id)

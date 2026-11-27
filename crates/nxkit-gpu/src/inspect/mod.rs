@@ -15,15 +15,17 @@
 //!
 //! [`gpu_trace`] captures the next frames for Xcode. [`stats_lines`] reads the numbers of the last frames, and [`sample_next`] makes the next frame a sampled frame.
 
-mod convert;
+pub(crate) mod convert;
 mod data;
 mod jsonw;
 mod manifest;
 mod pass;
-mod png;
+pub(crate) mod png;
 mod stats;
 mod trace;
 mod write;
+
+pub(crate) use convert::convert as convert_image;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -56,6 +58,8 @@ pub enum Want {
     List,
     /// One texture by id (`TexId`).
     Texture(u32),
+    /// Self-contained binary dump (`frame.nxdump`) alongside `final.png` and `manifest.json`.
+    DumpFrame,
 }
 
 /// A request for the next frame.
@@ -140,6 +144,15 @@ fn wants_pictures() -> bool {
         .run
         .as_ref()
         .is_some_and(|r| r.job.want == Want::Passes)
+}
+
+/// True while an active capture requested `Want::DumpFrame`.
+pub(crate) fn wants_dump() -> bool {
+    FLAGS.load(Ordering::Relaxed) & RUNNING != 0
+        && state()
+            .run
+            .as_ref()
+            .is_some_and(|r| r.job.want == Want::DumpFrame)
 }
 
 fn record(rec: PassRec) {
@@ -236,6 +249,8 @@ pub(crate) struct Finish<'a> {
     pub(crate) gpu_ns: Option<u64>,
     /// The Metal texture of a texture of the game, as the frame left it.
     pub(crate) texture: &'a dyn Fn(TexId) -> Option<Texture>,
+    /// Pre-frame binary dump bytes when `Want::DumpFrame` was requested.
+    pub(crate) dump: Option<Vec<u8>>,
 }
 
 fn read(ctx: &Context, tex: &Texture) -> Result<Vec<u8>, String> {
@@ -266,7 +281,7 @@ fn presented(frame: &Frame) -> Option<TexId> {
 }
 
 /// Ends the capture of the frame: reads the pictures back and sends them to the caller.
-pub(crate) fn finish(ctx: &Context, fin: &Finish<'_>) {
+pub(crate) fn finish(ctx: &Context, fin: Finish<'_>) {
     let Some(run) = state().run.take() else {
         set(RUNNING | HOOKS, false);
         return;
@@ -304,6 +319,7 @@ pub(crate) fn finish(ctx: &Context, fin: &Finish<'_>) {
             info,
             passes: Vec::new(),
             images,
+            dump: None,
         }));
         return;
     }
@@ -339,6 +355,7 @@ pub(crate) fn finish(ctx: &Context, fin: &Finish<'_>) {
         info,
         passes,
         images,
+        dump: fin.dump,
     }));
 }
 

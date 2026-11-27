@@ -87,6 +87,32 @@ impl Gpu {
         crate::patch::frame_begin(plan.passes.len(), detail.draws.len());
         let lum = crate::lum::begin();
         let capture = crate::inspect::begin(diag_frame);
+        let dump_bytes = if capture && crate::inspect::wants_dump() {
+            let _ = self.wait();
+            let dump_pool_ids = match view.pool_ids() {
+                Some(ids) => ids.to_vec(),
+                None => view
+                    .texture_limit()
+                    .map_or_else(Vec::new, |l| self.bindless.wanted(l)),
+            };
+            Some(crate::framedump::collect_and_encode(
+                &self.guest,
+                scale,
+                self.pipelines.depth_zero_to_one(),
+                frame,
+                plan,
+                detail,
+                view,
+                pools,
+                &dump_pool_ids,
+                &self.samplers_cache,
+                &self.gmem,
+                &self.store,
+                &self.ctx,
+            ))
+        } else {
+            None
+        };
         let tracing = crate::inspect::trace_begin(&self.ctx);
         let scan = crate::nanscan::begin(&self.ctx);
         let t0 = Instant::now();
@@ -542,12 +568,13 @@ impl Gpu {
         if capture {
             crate::inspect::finish(
                 &self.ctx,
-                &crate::inspect::Finish {
+                crate::inspect::Finish {
                     plan,
                     frame,
                     stats: &stats,
                     gpu_ns: waited.map(|w| w.gpu_ns),
                     texture: &|id| self.texture(id),
+                    dump: dump_bytes,
                 },
             );
         }

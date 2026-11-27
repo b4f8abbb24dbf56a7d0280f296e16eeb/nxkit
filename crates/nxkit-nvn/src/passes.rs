@@ -159,6 +159,49 @@ impl AttachmentPlan {
     pub fn is_untouched(&self) -> bool {
         !self.touched
     }
+
+    /// Packs the internal pass-inference flags into one byte for frame-dump serialization.
+    pub fn flags_byte(&self) -> u8 {
+        u8::from(self.clear_start)
+            | (u8::from(self.discard_start) << 1)
+            | (u8::from(self.old_read) << 2)
+            | (u8::from(self.sampled) << 3)
+            | (u8::from(self.discard_end) << 4)
+            | (u8::from(self.touched) << 5)
+    }
+
+    /// Reconstructs an [`AttachmentPlan`] from serialized parts.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_parts(
+        tex: TexId,
+        slot: Slot,
+        view: crate::frame::TargetView,
+        bytes: u64,
+        load: LoadAction,
+        store: StoreAction,
+        memoryless: bool,
+        store_assumed: bool,
+        clear_keeps: crate::frame::ClearKeeps,
+        flags: u8,
+    ) -> Self {
+        Self {
+            tex,
+            slot,
+            view,
+            bytes,
+            load,
+            store,
+            memoryless,
+            store_assumed,
+            clear_keeps,
+            clear_start: flags & 1 != 0,
+            discard_start: flags & 2 != 0,
+            old_read: flags & 4 != 0,
+            sampled: flags & 8 != 0,
+            discard_end: flags & 16 != 0,
+            touched: flags & 32 != 0,
+        }
+    }
 }
 
 /// One pass.
@@ -174,6 +217,37 @@ pub struct Pass {
     pub attachments: Range<usize>,
     pub(crate) reads: Range<usize>,
     pub(crate) writes: Range<usize>,
+}
+
+impl Pass {
+    /// Range in [`PassPlan::all_reads`] for this pass.
+    pub fn read_range(&self) -> Range<usize> {
+        self.reads.clone()
+    }
+
+    /// Range in [`PassPlan::all_writes`] for this pass.
+    pub fn write_range(&self) -> Range<usize> {
+        self.writes.clone()
+    }
+
+    /// Reconstructs a [`Pass`] from serialized parts.
+    pub fn from_parts(
+        kind: PassKind,
+        begin: Boundary,
+        cmds: Range<u32>,
+        attachments: Range<usize>,
+        reads: Range<usize>,
+        writes: Range<usize>,
+    ) -> Self {
+        Self {
+            kind,
+            begin,
+            cmds,
+            attachments,
+            reads,
+            writes,
+        }
+    }
 }
 
 /// How many passes of one group start for each [`Boundary`] reason.
@@ -324,5 +398,32 @@ impl PassPlan {
     /// The textures that a pass samples.
     pub fn reads_of(&self, p: &Pass) -> &[TexId] {
         &self.reads[p.reads.clone()]
+    }
+
+    /// All sampled-texture entries referenced by passes in this plan.
+    pub fn all_reads(&self) -> &[TexId] {
+        &self.reads
+    }
+
+    /// All written-texture entries referenced by passes in this plan.
+    pub fn all_writes(&self) -> &[TexId] {
+        &self.writes
+    }
+
+    /// Reconstructs a [`PassPlan`] from serialized parts.
+    pub fn from_parts(
+        passes: Vec<Pass>,
+        attachments: Vec<AttachmentPlan>,
+        reads: Vec<TexId>,
+        writes: Vec<TexId>,
+        stats: PassStats,
+    ) -> Self {
+        Self {
+            passes,
+            attachments,
+            reads,
+            writes,
+            stats,
+        }
     }
 }

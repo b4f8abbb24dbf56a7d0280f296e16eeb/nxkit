@@ -161,6 +161,106 @@ impl Snapshot {
             samplers,
         }
     }
+
+    /// Reconstructs a [`Snapshot`] from serialized frame-dump parts.
+    pub(crate) fn from_parts(
+        records: crate::fastmap::FastMap<TexId, TextureRecord>,
+        handles: crate::fastmap::FastMap<u64, (TextureSlot, Option<Tsc>)>,
+        pool_ids: Vec<u32>,
+        pool_slots: crate::fastmap::FastMap<u32, TextureSlot>,
+        texture_limit: Option<u32>,
+        sampler_epoch: u64,
+        samplers: Vec<(u32, Tsc)>,
+    ) -> Self {
+        Self {
+            records,
+            handles,
+            pool_ids,
+            pool_slots,
+            texture_limit,
+            sampler_epoch,
+            samplers,
+        }
+    }
+
+    /// Captures a standalone [`Snapshot`] from any [`EncodeView`] (live table or another snapshot) for dumping.
+    pub(crate) fn from_encode_view(
+        frame: &Frame,
+        plan: &PassPlan,
+        detail: &FrameDetail,
+        view: &dyn EncodeView,
+        pool_ids: &[u32],
+        samplers: Vec<(u32, Tsc)>,
+    ) -> Self {
+        let mut records = crate::fastmap::FastMap::default();
+        let mut keep = |id: TexId| {
+            if let Ok(r) = view.record(id) {
+                records.insert(id, *r);
+            }
+        };
+        for id in collect_uses(frame, plan).into_keys() {
+            keep(id);
+        }
+        let mut handles = crate::fastmap::FastMap::default();
+        let wanted = detail
+            .draws
+            .iter()
+            .flat_map(|d| d.textures.iter().chain(d.images.iter()))
+            .chain(
+                detail
+                    .dispatches
+                    .iter()
+                    .flat_map(|d| d.textures.iter().chain(d.images.iter())),
+            )
+            .map(|t| t.handle)
+            .filter(|&h| h != 0);
+        for handle in wanted {
+            if handles.contains_key(&handle) {
+                continue;
+            }
+            if let Ok((slot, sampler)) = view.resolve(handle) {
+                keep(slot.texture);
+                handles.insert(handle, (*slot, sampler.copied()));
+            }
+        }
+        let mut pool_slots = crate::fastmap::FastMap::default();
+        for &id in pool_ids {
+            if let Ok(slot) = view.texture_slot(id) {
+                keep(slot.texture);
+                pool_slots.insert(id, *slot);
+            }
+        }
+        let samplers_out = if samplers.is_empty() {
+            view.samplers()
+        } else {
+            samplers
+        };
+        Self {
+            records,
+            handles,
+            pool_ids: pool_ids.to_vec(),
+            pool_slots,
+            texture_limit: view.texture_limit(),
+            sampler_epoch: view.sampler_epoch(),
+            samplers: samplers_out,
+        }
+    }
+
+    pub(crate) fn records(&self) -> &crate::fastmap::FastMap<TexId, TextureRecord> {
+        &self.records
+    }
+
+    pub(crate) fn handles(&self) -> &crate::fastmap::FastMap<u64, (TextureSlot, Option<Tsc>)> {
+        &self.handles
+    }
+
+    pub(crate) fn pool_slots(&self) -> &crate::fastmap::FastMap<u32, TextureSlot> {
+        &self.pool_slots
+    }
+
+    pub(crate) fn samplers_slice(&self) -> &[(u32, Tsc)] {
+        &self.samplers
+    }
 }
 
 impl EncodeView for Snapshot {

@@ -10,8 +10,14 @@ use std::sync::Arc;
 
 use crate::address::{AddressMap, GUEST_VA_BASE, GUEST_VA_MAX};
 use crate::error::{MetalError, Result};
-use crate::guest::GuestMemory;
+use crate::guest::{GuestMemory, PAGE_SIZE, SparseMapping};
 use crate::rawcopy::{check, copy_in, copy_out};
+
+#[allow(dead_code)]
+enum SpaceOwner {
+    Buffer(Arc<GuestMemory>),
+    Sparse(Arc<SparseMapping>),
+}
 
 /// CPU-only access to the guest memory, with the virtual GPU addresses of the guest.
 ///
@@ -19,14 +25,15 @@ use crate::rawcopy::{check, copy_in, copy_out};
 /// not the address of any Metal buffer. The space has the CPU methods of [`GuestMemory`] with the same names and
 /// signatures, and nothing else: code that needs a buffer or a real address does not compile with it.
 ///
-/// The space is a cheap copy. It keeps the memory valid either through an `Arc<GuestMemory>` ([`GuestSpace::over`]) or
-/// through the promise of its maker ([`GuestSpace::from_raw`]).
+/// The space is a cheap copy. It keeps the memory valid either through an `Arc<GuestMemory>` ([`GuestSpace::over`]),
+/// a demand-paged anonymous mapping ([`GuestSpace::sparse`]), or through the promise of its maker
+/// ([`GuestSpace::from_raw`]).
 #[derive(Clone)]
 pub struct GuestSpace {
     map: AddressMap,
     base: NonNull<u8>,
-    /// Keeps the memory alive for a space made by `over`. A space made by `from_raw` has no owner.
-    _owner: Option<Arc<GuestMemory>>,
+    /// Keeps the memory alive for a space made by `over` or `sparse`. A space made by `from_raw` has no owner.
+    _owner: Option<Arc<SpaceOwner>>,
 }
 
 // SAFETY: the pointer refers to memory that is valid for the life of the space (kept by the owner, or promised by the
@@ -44,7 +51,32 @@ impl GuestSpace {
         Ok(Self {
             map,
             base: mem.base_ptr(),
-            _owner: Some(Arc::clone(mem)),
+            _owner: Some(Arc::new(SpaceOwner::Buffer(Arc::clone(mem)))),
+        })
+    }
+
+    /// A demand-paged anonymous virtual reservation of at least `len` bytes (rounded up to [`PAGE_SIZE`]).
+    /// Untouched pages use zero physical memory, and registered pool slices can be bound with [`Self::buffer_uncommitted`].
+    pub fn sparse(len: u64) -> Result<Self> {
+        let rounded = len
+            .max(PAGE_SIZE)
+            .checked_next_multiple_of(PAGE_SIZE)
+            .ok_or(MetalError::Invalid("sparse guest space length wraps"))?;
+        if rounded > GUEST_VA_MAX - GUEST_VA_BASE {
+            return Err(MetalError::Invalid(
+                "the guest memory does not fit the window of the guest GPU addresses",
+            ));
+        }
+        let mapping = Arc::new(SparseMapping::new(rounded).ok_or(MetalError::Create {
+            what: "sparse guest space",
+            reason: "anonymous mmap failed".to_owned(),
+        })?);
+        let base = mapping.base_ptr();
+        let map = virtual_map(base.as_ptr() as u64, rounded)?;
+        Ok(Self {
+            map,
+            base,
+            _owner: Some(Arc::new(SpaceOwner::Sparse(mapping))),
         })
     }
 
@@ -67,8 +99,8 @@ impl GuestSpace {
     }
 
     /// A no-copy buffer over `len` bytes at the host address `host_start`, a part of a space made by
-    /// [`GuestSpace::from_raw`] (whose maker promised the memory for every such buffer). The buffer joins the residency
-    /// set without a commit (`GuestMemory::from_raw_uncommitted`): the caller commits once before the GPU uses it.
+    /// [`GuestSpace::from_raw`] or [`GuestSpace::sparse`]. The buffer joins the residency set without a commit
+    /// (`GuestMemory::from_raw_uncommitted`): the caller commits once before the GPU uses it.
     /// `host_start` and `len` must be multiples of the page size. A space made by [`GuestSpace::over`] refuses, because
     /// its owner could go before the buffer.
     pub fn buffer_uncommitted(
@@ -77,7 +109,7 @@ impl GuestSpace {
         host_start: u64,
         len: u64,
     ) -> Result<GuestMemory> {
-        if self._owner.is_some() {
+        if matches!(self._owner.as_deref(), Some(SpaceOwner::Buffer(_))) {
             return Err(MetalError::Invalid(
                 "a space over a buffer makes no buffers of its own",
             ));

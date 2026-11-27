@@ -79,6 +79,41 @@ fn map_anon(hint: u64, len: usize) -> Option<NonNull<u8>> {
     NonNull::new(p.cast())
 }
 
+/// Demand-paged anonymous virtual mapping for sparse guest-space reservations (e.g. offline replay).
+pub(crate) struct SparseMapping {
+    ptr: NonNull<u8>,
+    len: usize,
+}
+
+// SAFETY: the anonymous mapping is thread-safe for concurrent disjoint accesses for the lifetime of `SparseMapping`.
+unsafe impl Send for SparseMapping {}
+// SAFETY: see `Send`.
+unsafe impl Sync for SparseMapping {}
+
+impl SparseMapping {
+    pub(crate) fn new(len: u64) -> Option<Self> {
+        let len_usize = usize::try_from(len).ok()?;
+        let ptr = map_anon(0, len_usize)?;
+        Some(Self {
+            ptr,
+            len: len_usize,
+        })
+    }
+
+    pub(crate) fn base_ptr(&self) -> NonNull<u8> {
+        self.ptr
+    }
+}
+
+impl Drop for SparseMapping {
+    fn drop(&mut self) {
+        // SAFETY: `self.ptr` and `self.len` were returned by `map_anon(0, len_usize)` and unmapped once on drop.
+        unsafe {
+            munmap(self.ptr.as_ptr().cast(), self.len);
+        }
+    }
+}
+
 /// The guest memory of the host as seen by the GPU.
 ///
 /// A buffer joins the residency set when it is made, but the GPU may use it only after the next

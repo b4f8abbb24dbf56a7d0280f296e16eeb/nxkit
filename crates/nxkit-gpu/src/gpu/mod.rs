@@ -49,6 +49,7 @@ mod frame;
 mod freshzero;
 mod handles;
 mod preload;
+pub(crate) mod seed;
 mod timing;
 mod uses;
 
@@ -210,6 +211,8 @@ pub struct Gpu {
     vis_pool: Arc<crate::queries::VisPool>,
     /// The temporal upscale of `game.json`, when it is on (`tupscale`).
     tupscale: Option<crate::tupscale::Tupscale>,
+    /// Cached sampler descriptors from the latest flush that sent them (`enc_thread = true` omits unchanged tables).
+    samplers_cache: Vec<(u32, nxkit_nvn::tic::Tsc)>,
 }
 
 impl Gpu {
@@ -269,6 +272,7 @@ impl Gpu {
             native: crate::native::Native::new(),
             vis_pool: Arc::default(),
             tupscale: crate::tupscale::Tupscale::new(ctx, config.temporal_upscale),
+            samplers_cache: Vec::new(),
         })
     }
 

@@ -100,7 +100,7 @@ pub fn gpu_settings(
 }
 
 /// The temporal upscale of `game.json` in the types of the encoder.
-fn temporal_upscale(t: &crate::tupscale::TemporalUpscale) -> nxkit_gpu::TemporalUpscale {
+pub(crate) fn temporal_upscale(t: &crate::tupscale::TemporalUpscale) -> nxkit_gpu::TemporalUpscale {
     let draw = |d: &crate::tupscale::DrawTexture| nxkit_gpu::DrawTexture {
         fragment: d.fragment.clone(),
         slot: d.slot,

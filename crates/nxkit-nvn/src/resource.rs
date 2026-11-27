@@ -53,6 +53,29 @@ impl TextureRecord {
     pub fn end(&self) -> u64 {
         self.address.get() + self.layout.size
     }
+
+    /// Reconstructs a live [`TextureRecord`] from serialized snapshot fields.
+    pub fn from_parts(
+        id: TexId,
+        desc: TextureDesc,
+        layout: TextureLayout,
+        address: GpuAddr,
+        residency: Residency,
+        frame_local: bool,
+        write_epoch: u32,
+    ) -> Self {
+        Self {
+            id,
+            desc,
+            layout,
+            address,
+            residency,
+            frame_local,
+            write_epoch,
+            alive: true,
+            refs: 1,
+        }
+    }
 }
 
 /// The textures of the game.

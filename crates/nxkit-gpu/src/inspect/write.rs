@@ -87,6 +87,10 @@ pub(crate) fn write_into(dir: &Path, c: &Captured) -> Result<Written, String> {
         .iter()
         .flat_map(|f| f.file.iter().chain(f.raw.iter()).cloned())
         .collect();
+    if let Some(bytes) = &c.dump {
+        put(dir, "frame.nxdump", bytes)?;
+        names.push("frame.nxdump".to_owned());
+    }
     names.push("manifest.json".to_owned());
     names.sort();
     let json = manifest::build(c, &files, &names).pretty();
@@ -140,6 +144,9 @@ pub(crate) fn summary(c: &Captured, files: &[FileRec]) -> Vec<String> {
         && let Some(file) = &f.file
     {
         out.push(format!("final {file}"));
+    }
+    if let Some(bytes) = &c.dump {
+        out.push(format!("dump frame.nxdump ({} bytes)", bytes.len()));
     }
     out
 }
@@ -237,6 +244,7 @@ mod tests {
                     data: Err("the texture has more than one sample".into()),
                 },
             ],
+            dump: None,
         }
     }
 

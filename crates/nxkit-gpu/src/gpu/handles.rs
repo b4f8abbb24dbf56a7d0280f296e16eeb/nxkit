@@ -100,8 +100,12 @@ impl Gpu {
         if !self.pool_hint.needs_samplers(epoch) {
             return;
         }
+        let samplers = view.samplers();
+        if !samplers.is_empty() {
+            self.samplers_cache.clone_from(&samplers);
+        }
         let mut complete = true;
-        for (id, tsc) in view.samplers() {
+        for (id, tsc) in samplers {
             match self.bindless.sampler(Some(&tsc)) {
                 Ok(resource) => self.bindless.publish_sampler(id, resource),
                 Err(why) => {

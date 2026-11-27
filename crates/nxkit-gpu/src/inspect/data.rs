@@ -100,6 +100,8 @@ pub(crate) struct Captured {
     pub(crate) info: FrameInfo,
     pub(crate) passes: Vec<PassRec>,
     pub(crate) images: Vec<Image>,
+    /// Optional binary `NXFDUMP1` payload when `want == Want::DumpFrame`.
+    pub(crate) dump: Option<Vec<u8>>,
 }
 
 /// The name of a file stem for an image: `final`, `pass-3-c0`, `pass-3-depth` or `texture-17`.

@@ -49,6 +49,7 @@ fn filter_launch_args(args: &[String]) -> Vec<&str> {
             if let Some(next) = args.get(i).map(String::as_str) {
                 let is_value_token = !next.starts_with('-')
                     && next != "probe"
+                    && next != "replay"
                     && next != "home-preview"
                     && next != "oodle-serve"
                     && !next.contains('/')
@@ -111,6 +112,15 @@ fn main() {
             fullscreen: true,
         }),
         ["probe", root] => nxkit_host::probe::run(&PathBuf::from(*root)),
+        ["replay", rest @ ..] => {
+            let owned: Vec<String> = rest.iter().map(|s| (*s).to_owned()).collect();
+            let code = nxkit_host::replay::run(&owned);
+            std::process::exit(if code == std::process::ExitCode::SUCCESS {
+                0
+            } else {
+                1
+            });
+        }
         ["oodle-serve", root] => nxkit_host::oodle::serve(&PathBuf::from(*root)),
         ["home-preview", dir] => match nxkit_host::sys::homepreview::run(&PathBuf::from(*dir)) {
             Ok(files) => {
@@ -130,6 +140,7 @@ fn main() {
         }),
         [root]
             if *root != "probe"
+                && *root != "replay"
                 && *root != "home-preview"
                 && *root != "oodle-serve"
                 && !root.starts_with('-') =>
