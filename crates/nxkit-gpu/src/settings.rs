@@ -260,6 +260,8 @@ pub struct GpuEnv {
     pub pipeline_cache: bool,
     /// `NXKIT_PIPELINE_CACHE_MB` (512).
     pub pipeline_cache_mb: u64,
+    /// `NXKIT_PIPELINE_CACHE_CAP` (8192; `0` = unbounded): maximum resident pipelines in memory per [`PipelineCache`].
+    pub pipeline_cache_cap: usize,
     /// `NXKIT_PIPELINE_CACHE_FLUSH` (30 s).
     pub pipeline_cache_flush: u64,
     /// `NXKIT_PIPELINE_CACHE_ROTATE` (1000).
@@ -342,6 +344,11 @@ impl GpuEnv {
             pull: env.var("NXKIT_PULL").ok().as_deref() == Some("1"),
             pipeline_cache: on("NXKIT_PIPELINE_CACHE"),
             pipeline_cache_mb: num("NXKIT_PIPELINE_CACHE_MB", 512),
+            pipeline_cache_cap: env
+                .var("NXKIT_PIPELINE_CACHE_CAP")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(8192),
             pipeline_cache_flush: num("NXKIT_PIPELINE_CACHE_FLUSH", 30),
             pipeline_cache_rotate: num("NXKIT_PIPELINE_CACHE_ROTATE", 1000),
             pipeline_prewarm: on("NXKIT_PIPELINE_PREWARM"),

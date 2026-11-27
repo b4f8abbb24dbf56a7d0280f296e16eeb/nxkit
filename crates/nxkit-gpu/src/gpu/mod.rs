@@ -129,6 +129,7 @@ impl crate::GpuSettings {
                 compile_bases: self.compile_bases,
                 exact_only: !self.specialize,
                 runtime: Vec::new(),
+                max_entries: crate::settings::env().pipeline_cache_cap,
             },
             gob_order: self.gob_order,
             runtime_cache: self.runtime_cache.clone(),

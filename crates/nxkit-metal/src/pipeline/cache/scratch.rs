@@ -34,13 +34,7 @@ impl PipelineCache {
     fn insert_scratch(&self, key: u64, e: Entry) -> Result<()> {
         self.builds
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let fresh = self
-            .entries
-            .write()
-            .map_err(|_| MetalError::Invalid("pipeline cache lock poisoned"))?
-            .insert(key, e)
-            .is_none();
-        if fresh {
+        if self.insert_cached(key, e)? {
             crate::memstats::pipeline_kept();
         }
         Ok(())

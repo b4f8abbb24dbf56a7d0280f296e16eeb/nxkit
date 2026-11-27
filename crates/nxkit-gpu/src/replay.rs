@@ -158,6 +158,7 @@ pub fn run(cfg: &ReplayConfig) -> Result<ReplayResult, String> {
         compile_bases: cfg.compile_bases,
         exact_only: cfg.exact_only,
         runtime,
+        max_entries: 0,
     };
     let mut gpu = Gpu::with_config(
         &ctx,

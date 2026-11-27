@@ -243,3 +243,81 @@ fn mufu_cos_takes_the_fraction_of_the_turns() {
 fn mufu_sin_takes_the_fraction_of_the_turns() {
     lowered(MUFU_SIN, "sin");
 }
+
+#[test]
+fn pack_half2_alu_lowers_to_native_half2() {
+    use super::tests::B;
+    use crate::attr::Stage;
+    use crate::ir::agg::AggType;
+    use crate::ir::{Inst, IoVariable, StorageKind};
+
+    let make = |alu_inst: Inst, with_const_third: bool, mismatch: bool| -> String {
+        let mut b = B::new(Stage::Vertex, "vs");
+        b.s.props.definitions.attribute_types = vec![0];
+        b.io(StorageKind::Input, IoVariable::UserDefined, 0);
+        b.io(StorageKind::Output, IoVariable::UserDefined, 1);
+        let x = b.load_io(
+            StorageKind::Input,
+            IoVariable::UserDefined,
+            Some(0),
+            0,
+            AggType::U32,
+        );
+        let y = b.load_io(
+            StorageKind::Input,
+            IoVariable::UserDefined,
+            Some(0),
+            1,
+            AggType::U32,
+        );
+        let z = b.load_io(
+            StorageKind::Input,
+            IoVariable::UserDefined,
+            Some(0),
+            2,
+            AggType::U32,
+        );
+        let unpack = |b: &mut B, src: crate::structured::ast::A, idx: i32| {
+            b.op(Inst::UnpackHalf2x16, StorageKind::None, idx, vec![src])
+        };
+        let x0 = unpack(&mut b, x, 0);
+        let x1 = unpack(&mut b, if mismatch { z } else { x }, 1);
+        let y0 = unpack(&mut b, y, 0);
+        let y1 = unpack(&mut b, y, 1);
+        let fp = Inst(alu_inst.0 | Inst::FP32);
+        let (s0, s1) = if with_const_third {
+            let one = b.k(super::tests::ONE);
+            (vec![x0, y0, one], vec![x1, y1, one])
+        } else {
+            (vec![x0, y0], vec![x1, y1])
+        };
+        let lo = b.op(fp, StorageKind::None, 0, s0);
+        let hi = b.op(fp, StorageKind::None, 0, s1);
+        let packed = b.op(Inst::PackHalf2x16, StorageKind::None, 0, vec![lo, hi]);
+        let out = b.def(AggType::U32, packed);
+        b.store_io(IoVariable::UserDefined, Some(1), 0, out);
+        let r = b.op(Inst::Return, StorageKind::None, 0, vec![]);
+        b.put(r);
+        b.msl()
+    };
+
+    let add_msl = make(Inst::Add, false, false);
+    assert!(
+        add_msl.contains("as_type<uint>((as_type<half2>(")
+            && add_msl.contains(" + as_type<half2>("),
+        "{add_msl}"
+    );
+    assert!(!add_msl.contains("half2(float2("), "{add_msl}");
+
+    let mul_msl = make(Inst::Multiply, false, false);
+    assert!(mul_msl.contains(" * as_type<half2>("), "{mul_msl}");
+
+    let fma_msl = make(Inst::FusedMultiplyAdd, true, false);
+    assert!(
+        fma_msl.contains("as_type<uint>(fma(as_type<half2>("),
+        "{fma_msl}"
+    );
+
+    let mismatch_msl = make(Inst::Add, false, true);
+    assert!(mismatch_msl.contains("half2(float2("), "{mismatch_msl}");
+}

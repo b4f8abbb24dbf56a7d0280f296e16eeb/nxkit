@@ -55,9 +55,14 @@ impl Drop for Tracked {
     }
 }
 
-/// Counts a pipeline state that a [`crate::PipelineCache`] keeps. The caches never drop one.
+/// Counts a pipeline state that a [`crate::PipelineCache`] keeps.
 pub(crate) fn pipeline_kept() {
     PIPELINES.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Decrements the live pipeline count when a [`crate::PipelineCache`] evicts an entry.
+pub(crate) fn pipeline_dropped() {
+    PIPELINES.fetch_sub(1, Ordering::Relaxed);
 }
 
 /// Counts the opening of a pipeline archive file. A shard that was closed and is asked again counts again.

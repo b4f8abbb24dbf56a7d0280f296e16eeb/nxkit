@@ -57,6 +57,9 @@ pub struct ArchiveConfig {
     /// Archives that the host wrote in earlier runs (the runtime cache): extra lookup archives for every compile of the
     /// cache, beside the build's archive or shards. One that cannot be opened is reported and left out.
     pub runtime: Vec<PathBuf>,
+    /// Maximum number of pipelines kept resident in memory (`0` = unbounded). Least-recently-used entries are evicted
+    /// on insert when the cap is reached.
+    pub max_entries: usize,
 }
 
 /// Where a pipeline of [`PipelineCache::render_traced`] came from, and what making it cost. A time is the whole call:
@@ -155,6 +158,12 @@ enum Entry {
     Render(RenderPipeline),
 }
 
+/// A cached pipeline state paired with an approximate recency stamp for LRU eviction.
+struct CachedEntry {
+    entry: Entry,
+    last_used: AtomicU64,
+}
+
 /// Pipeline states under a caller-chosen hash.
 pub struct PipelineCache {
     /// The compiler that new compiles use, with the serializer bound to it. [`PipelineCache::rotate_archive`] swaps it.
@@ -183,7 +192,10 @@ pub struct PipelineCache {
     /// The shards of `shards`: asked in place of `archive`.
     shards: Option<ShardSet<shards::Open>>,
     /// A read-write lock: every encode thread looks pipelines up at once, and they are built rarely.
-    entries: RwLock<HashMap<u64, Entry>>,
+    entries: RwLock<HashMap<u64, CachedEntry>>,
+    max_entries: usize,
+    clock: AtomicU64,
+    evictions: AtomicU64,
     hits: AtomicU64,
     builds: AtomicU64,
     /// The unspecialized pipelines of the archive by pair of functions, and how specializing them went.
@@ -257,6 +269,9 @@ impl PipelineCache {
             _runtime: runtime,
             shards: shard_set,
             entries: RwLock::new(HashMap::new()),
+            max_entries: archive.max_entries,
+            clock: AtomicU64::new(0),
+            evictions: AtomicU64::new(0),
             hits: AtomicU64::new(0),
             builds: AtomicU64::new(0),
             bases: Bases::default(),
@@ -502,9 +517,13 @@ impl PipelineCache {
             .entries
             .read()
             .map_err(|_| MetalError::Invalid("pipeline cache lock poisoned"))?;
-        let found = map.get(&key).map(|e| match e {
-            Entry::Compute(p) => Entry::Compute(p.clone()),
-            Entry::Render(p) => Entry::Render(p.clone()),
+        let found = map.get(&key).map(|ce| {
+            let tick = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
+            ce.last_used.store(tick, Ordering::Relaxed);
+            match &ce.entry {
+                Entry::Compute(p) => Entry::Compute(p.clone()),
+                Entry::Render(p) => Entry::Render(p.clone()),
+            }
         });
         if found.is_some() {
             self.hits.fetch_add(1, Ordering::Relaxed);
@@ -517,13 +536,7 @@ impl PipelineCache {
         if self.collecting {
             self.captured.fetch_add(1, Ordering::Relaxed);
         }
-        let fresh = self
-            .entries
-            .write()
-            .map_err(|_| MetalError::Invalid("pipeline cache lock poisoned"))?
-            .insert(key, e)
-            .is_none();
-        if fresh {
+        if self.insert_cached(key, e)? {
             crate::memstats::pipeline_kept();
         }
         Ok(())

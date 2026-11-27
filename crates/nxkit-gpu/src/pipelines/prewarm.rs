@@ -299,12 +299,31 @@ impl Pipelines {
         if seen.is_empty() {
             return;
         }
-        let n = threads().min(seen.len());
+        let raw = seen.entries();
+        let cap = crate::settings::env().pipeline_cache_cap;
+        let (entries, must) = if all.is_none() && cap > 0 && raw.len() > cap {
+            let split = must.min(raw.len());
+            let tail = &raw[split..];
+            let tail_slice = if tail.len() >= cap {
+                &tail[tail.len() - cap..]
+            } else {
+                tail
+            };
+            let head_take = cap - tail_slice.len();
+            let mut capped = Vec::with_capacity(cap);
+            capped.extend_from_slice(&raw[..head_take]);
+            capped.extend_from_slice(tail_slice);
+            (capped, head_take)
+        } else {
+            (raw.to_vec(), must.min(raw.len()))
+        };
+        let total = entries.len();
+        let n = threads().min(total);
         let w = Arc::new(Work {
-            entries: seen.entries().to_vec(),
+            entries,
             next: AtomicUsize::new(0),
             finished: AtomicUsize::new(0),
-            must: must.min(seen.len()),
+            must,
             must_done: AtomicUsize::new(0),
             alive: AtomicUsize::new(n),
             counts: Default::default(),
@@ -319,9 +338,13 @@ impl Pipelines {
             marker: all.clone(),
             after: Mutex::new(after),
         });
+        let cap_note = if total < raw.len() {
+            format!(" (capped from {})", raw.len())
+        } else {
+            String::new()
+        };
         eprintln!(
-            "nxkit-gpu: compiling shaders: making {} pipelines on {n} threads{}",
-            seen.len(),
+            "nxkit-gpu: compiling shaders: making {total} pipelines on {n} threads{cap_note}{}",
             if all.is_some() {
                 ", waiting for all of them (the list is from an earlier build, one time)"
             } else {

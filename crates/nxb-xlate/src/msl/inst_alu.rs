@@ -130,6 +130,114 @@ impl Em<'_> {
         Ok(Val::new(format!("{to}({})", a.s), ty))
     }
 
+    /// Recognizes a pair of identical scalar FP32 arithmetic operations whose operands are matching `UnpackHalf2x16`
+    /// lanes (or paired FP32 constants) and lowers them to a single native Apple-GPU `half2` SIMD expression.
+    fn try_half2_alu(&mut self, o: &OpData) -> R<Option<Val>> {
+        use crate::ir::OperandType;
+        use crate::structured::ast::{A, Kind};
+        let (a, b) = (self.src(o, 0)?, self.src(o, 1)?);
+        let (Kind::Operation(op0), Kind::Operation(op1)) =
+            (self.info.ast.kind(a), self.info.ast.kind(b))
+        else {
+            return Ok(None);
+        };
+        let inst = Self::inst_of(op0);
+        if Self::inst_of(op1) != inst
+            || (op0.inst.0 & Inst::FP32 == 0)
+            || (op1.inst.0 & Inst::FP32 == 0)
+            || op0.force_precise
+            || op1.force_precise
+        {
+            return Ok(None);
+        }
+        let arity = match inst {
+            Inst::Add | Inst::Subtract | Inst::Multiply => 2,
+            Inst::FusedMultiplyAdd => 3,
+            _ => return Ok(None),
+        };
+        if op0.sources.len() < arity || op1.sources.len() < arity {
+            return Ok(None);
+        }
+        let ast = &self.info.ast;
+        let pair_kind = |x: A, y: A| -> Option<(A, &'static str)> {
+            let (Kind::Operation(u0), Kind::Operation(u1)) = (ast.kind(x), ast.kind(y)) else {
+                return None;
+            };
+            if Self::inst_of(u0) != Inst::UnpackHalf2x16
+                || Self::inst_of(u1) != Inst::UnpackHalf2x16
+            {
+                return None;
+            }
+            let s0 = *u0.sources.first()?;
+            let s1 = *u1.sources.first()?;
+            if s0 != s1 {
+                return None;
+            }
+            let swz = match (u0.index, u1.index) {
+                (0, 1) => "",
+                (0, 0) => ".xx",
+                (1, 1) => ".yy",
+                (1, 0) => ".yx",
+                _ => return None,
+            };
+            Some((s0, swz))
+        };
+        enum PairPlan {
+            Unpack(A, &'static str),
+            Const(i32, i32),
+        }
+        let mut plan = Vec::with_capacity(arity);
+        let mut has_unpack = false;
+        for i in 0..arity {
+            let (s0, s1) = (op0.sources[i], op1.sources[i]);
+            if let Some((src_u, swz)) = pair_kind(s0, s1) {
+                has_unpack = true;
+                plan.push(PairPlan::Unpack(src_u, swz));
+            } else if let (
+                Kind::Operand {
+                    ty: OperandType::Constant,
+                    value: c0,
+                    ..
+                },
+                Kind::Operand {
+                    ty: OperandType::Constant,
+                    value: c1,
+                    ..
+                },
+            ) = (ast.kind(s0), ast.kind(s1))
+            {
+                plan.push(PairPlan::Const(*c0, *c1));
+            } else {
+                return Ok(None);
+            }
+        }
+        if !has_unpack {
+            return Ok(None);
+        }
+        let mut args = Vec::with_capacity(arity);
+        for p in plan {
+            match p {
+                PairPlan::Unpack(src_u, swz) => {
+                    let u = self.get(U, src_u)?;
+                    args.push(format!("as_type<half2>({}){swz}", u.s));
+                }
+                PairPlan::Const(c0, c1) => {
+                    let l0 = super::types::literal(F, c0);
+                    let l1 = super::types::literal(F, c1);
+                    args.push(format!("half2(float2({l0}, {l1}))"));
+                }
+            }
+        }
+        let expr = match (inst, args.as_slice()) {
+            (Inst::Add, [x, y]) => format!("({x} + {y})"),
+            (Inst::Subtract, [x, y]) => format!("({x} - {y})"),
+            (Inst::Multiply, [x, y]) => format!("({x} * {y})"),
+            (Inst::FusedMultiplyAdd, [x, y, z]) => format!("fma({x}, {y}, {z})"),
+            _ => return Ok(None),
+        };
+        Ok(Some(Val::new(format!("as_type<uint>({expr})"), U)))
+    }
+
     fn alu(&mut self, inst: Inst, o: &OpData) -> R<Option<Val>> {
         let sh = |i: &mut Em<'_>, op: &str| -> R<Val> {
             let a = i.get(S, i.src(o, 0)?)?;
@@ -299,9 +407,13 @@ impl Em<'_> {
             Inst::MultiplyHighS32 => self.call2(S, "mulhi", o)?,
             Inst::MultiplyHighU32 => self.call2(U, "mulhi", o)?,
             Inst::PackHalf2x16 => {
-                let a = self.get(F, self.src(o, 0)?)?;
-                let b = self.get(F, self.src(o, 1)?)?;
-                Val::new(format!("as_type<uint>(half2(float2({}, {})))", a.s, b.s), U)
+                if let Some(v) = self.try_half2_alu(o)? {
+                    v
+                } else {
+                    let a = self.get(F, self.src(o, 0)?)?;
+                    let b = self.get(F, self.src(o, 1)?)?;
+                    Val::new(format!("as_type<uint>(half2(float2({}, {})))", a.s, b.s), U)
+                }
             }
             Inst::UnpackHalf2x16 => {
                 let a = self.get(U, self.src(o, 0)?)?;
