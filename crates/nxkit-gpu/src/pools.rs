@@ -23,7 +23,6 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use nxkit_metal::GuestMemory;
 
 mod life;
-pub(crate) mod overlay;
 mod set;
 
 /// The backing of the pool that holds `[address, address + len)` and the offset of the range in it. A range that lies
@@ -34,16 +33,8 @@ pub(crate) fn locate<B: Backing>(
     len: u64,
 ) -> Result<(&B, u64), crate::skip::Skip> {
     let loc = pools
-        .resolve_c(address, len, crate::pools::overlay::UPLOAD)
+        .resolve(address, len)
         .map_err(|_| crate::skip::Skip::Buffer)?;
-    if loc.run != NO_RUN {
-        // A member range lies in the mirror: the buffer of its run, and the offset in it.
-        let run = pools
-            .overlay()
-            .and_then(|o| o.runs().get(loc.run as usize))
-            .ok_or(crate::skip::Skip::Buffer)?;
-        return Ok((&run.mem, loc.offset));
-    }
     let mem = pools.entries()[loc.pool as usize]
         .buf
         .mem()
@@ -54,7 +45,6 @@ pub(crate) fn locate<B: Backing>(
 #[cfg(test)]
 mod tests;
 
-use crate::pools::overlay::Overlay;
 use life::{Dead, Pinner, Yard};
 pub use set::{MetalPoolSet, PoolSet};
 
@@ -122,15 +112,9 @@ pub struct Loc {
     pub offset: u64,
     /// The real address of the first byte.
     pub real: u64,
-    /// The bytes from the first byte to the end of the pool. For a range in the mirror: to the end of its run.
+    /// The bytes from the first byte to the end of the pool.
     pub room: u64,
-    /// The index of the mirror run in `Overlay::runs` when the range lies in the mirror (`NO_RUN` otherwise). Then
-    /// `offset` is the offset in the buffer of that run and `real` the address in it.
-    pub run: u32,
 }
-
-/// [`Loc::run`] of a range in guest memory.
-pub(crate) const NO_RUN: u32 = u32::MAX;
 
 /// A range that cannot be a pool: empty, or it wraps, or it starts below the base of the address space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,8 +253,6 @@ impl<B: Backing> Clone for PoolEntry<B> {
 pub struct PoolSnapshot<B: Backing = GuestMemory> {
     generation: u64,
     entries: Vec<PoolEntry<B>>,
-    /// The mirror of this flush (`NXKIT_PRIVATE=1`): member pages resolve to it.
-    overlay: Option<Arc<Overlay<B>>>,
     /// The page tables of the virtual memory pools at this flush: a texture there is read through them
     /// (`upload::sparse`).
     vpools: Option<Arc<nxkit_nvn::vspace::PageTables>>,
@@ -282,7 +264,6 @@ impl<B: Backing> PoolSnapshot<B> {
         Self {
             generation: 0,
             entries: Vec::new(),
-            overlay: None,
             vpools: None,
         }
     }
@@ -308,20 +289,7 @@ impl<B: Backing> PoolSnapshot<B> {
         Self {
             generation: 0,
             entries: vec![entry],
-            overlay: None,
             vpools: None,
-        }
-    }
-
-    /// The same pools with the mirror of one flush: a range whose pages are all members resolves to the mirror. The entries
-    /// are cloned (an `Arc` and four numbers each), so this is for the whole mode, which has one.
-    #[must_use]
-    pub fn with_overlay(&self, overlay: Arc<Overlay<B>>) -> Self {
-        Self {
-            generation: self.generation,
-            entries: self.entries.clone(),
-            overlay: Some(overlay),
-            vpools: self.vpools.clone(),
         }
     }
 
@@ -332,7 +300,6 @@ impl<B: Backing> PoolSnapshot<B> {
         Self {
             generation: self.generation,
             entries: self.entries.clone(),
-            overlay: self.overlay.clone(),
             vpools: Some(vpools),
         }
     }
@@ -340,11 +307,6 @@ impl<B: Backing> PoolSnapshot<B> {
     /// The page tables of the virtual memory pools, if the flush had any.
     pub fn vpools(&self) -> Option<&nxkit_nvn::vspace::PageTables> {
         self.vpools.as_deref()
-    }
-
-    /// The mirror of this snapshot, if it has one.
-    pub fn overlay(&self) -> Option<&Arc<Overlay<B>>> {
-        self.overlay.as_ref()
     }
 
     /// The number of changes that led to this snapshot.
@@ -365,7 +327,7 @@ impl<B: Backing> PoolSnapshot<B> {
     }
 
     /// The pool of the first byte, in guest memory. The range is not checked.
-    fn resolve_start_guest(&self, va: u64) -> Result<Loc, Miss> {
+    pub fn resolve_start(&self, va: u64) -> Result<Loc, Miss> {
         let i = self.find(va).ok_or(Miss::NoPool)?;
         let e = &self.entries[i];
         let mem = e.buf.mem.as_ref().ok_or(Miss::NoBuffer)?;
@@ -375,106 +337,13 @@ impl<B: Backing> PoolSnapshot<B> {
             offset,
             real: mem.real_base().wrapping_add(offset),
             room: e.end - va,
-            run: NO_RUN,
         })
     }
 
-    /// The pool of the first byte. The range is not checked. With a mirror, a member page gives the mirror: `real` is the
-    /// address in the buffer of its run and `room` runs to the end of the run.
-    pub fn resolve_start(&self, va: u64) -> Result<Loc, Miss> {
-        let loc = self.resolve_start_guest(va)?;
-        if let Some(o) = &self.overlay
-            && let Some((run, real, room)) = o.locate(va)
-        {
-            return Ok(Loc {
-                pool: loc.pool,
-                offset: va - o.runs()[run].va_start,
-                real,
-                room: room.min(loc.room),
-                run: run as u32,
-            });
-        }
-        Ok(loc)
-    }
-
     /// The pool of `[va, va + len)`. The whole range must lie in one pool. A `len` of 0 resolves when `va` lies in a
-    /// pool. The end of a pool is not in it. With a mirror, a range whose pages are all members gives the mirror. A
-    /// range that starts on a member page and reaches past the members is counted and gives guest memory.
+    /// pool. The end of a pool is not in it.
     pub fn resolve(&self, va: u64, len: u64) -> Result<Loc, Miss> {
-        self.resolve_in(va, len, 0)
-    }
-
-    fn resolve_in(&self, va: u64, len: u64, class: u8) -> Result<Loc, Miss> {
         let loc = self.resolve_start(va)?;
-        if loc.run != NO_RUN {
-            let whole = self
-                .overlay
-                .as_ref()
-                .is_some_and(|o| len <= loc.room && o.all_members(va, len));
-            if whole {
-                return Ok(loc);
-            }
-            let split = if self
-                .overlay
-                .as_ref()
-                .is_some_and(|o| o.all_members(va, len))
-            {
-                2
-            } else {
-                0
-            };
-            crate::pools::overlay::note_partial(class, split, va, len);
-            return self.resolve_guest(va, len);
-        }
-        if len > loc.room {
-            let pool_end = self.entries[loc.pool as usize].end;
-            return Err(Miss::CrossesEdge { pool_end });
-        }
-        if let Some(o) = &self.overlay
-            && len > 1
-            && o.any_member(va, len)
-        {
-            // Starts outside the members and reaches into them: guest memory is stale there.
-            crate::pools::overlay::note_partial(class, 1, va, len);
-        }
-        Ok(loc)
-    }
-
-    /// Counts a binding `[va, va + len)` that is partly on members and partly off them, for the sites that resolve only
-    /// the start of a range and clip the length to the room ([`resolve_start_c`](Self::resolve_start_c)).
-    pub(crate) fn check_span(&self, va: u64, len: u64, class: u8) {
-        let Some(o) = &self.overlay else { return };
-        if len <= 1 || o.off(class) {
-            return;
-        }
-        let first = o.member(va);
-        if first && !o.all_members(va, len) {
-            crate::pools::overlay::note_partial(class, 0, va, len);
-        } else if !first && o.any_member(va, len) {
-            crate::pools::overlay::note_partial(class, 1, va, len);
-        }
-    }
-
-    /// [`resolve_start`](Self::resolve_start) for a resolve class that a knob may bind to guest memory.
-    pub(crate) fn resolve_start_c(&self, va: u64, class: u8) -> Result<Loc, Miss> {
-        if self.overlay.as_ref().is_some_and(|o| o.off(class)) {
-            return self.resolve_start_guest(va);
-        }
-        self.resolve_start(va)
-    }
-
-    /// [`resolve`](Self::resolve) for a resolve class that a knob may bind to guest memory.
-    pub(crate) fn resolve_c(&self, va: u64, len: u64, class: u8) -> Result<Loc, Miss> {
-        if self.overlay.as_ref().is_some_and(|o| o.off(class)) {
-            return self.resolve_guest(va, len);
-        }
-        self.resolve_in(va, len, class)
-    }
-
-    /// Like [`resolve`](Self::resolve) but always in guest memory, for the table of raw global memory, which splits the
-    /// pools at the member runs itself.
-    pub fn resolve_guest(&self, va: u64, len: u64) -> Result<Loc, Miss> {
-        let loc = self.resolve_start_guest(va)?;
         if len > loc.room {
             let pool_end = self.entries[loc.pool as usize].end;
             return Err(Miss::CrossesEdge { pool_end });

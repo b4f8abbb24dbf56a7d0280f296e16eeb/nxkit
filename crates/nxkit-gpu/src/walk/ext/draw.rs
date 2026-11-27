@@ -69,8 +69,8 @@ impl Walker {
                 .into_iter()
                 .find_map(|k| self.programs.find(st.program[GEOMETRY], k))
                 .cloned();
-            let runnable =
-                crate::feedback::runnable(&d.args, d.topology) && !crate::knob("nofeedback");
+            let runnable = crate::feedback::runnable(&d.args, d.topology)
+                && !crate::diag::knob_on(crate::diag::KnobBits::NO_FEEDBACK);
             d.capture = self.feedback.draw(geometry, runnable);
             // The state steps of a capture belong to this walk: such a recording is no template.
             self.track.truncated();

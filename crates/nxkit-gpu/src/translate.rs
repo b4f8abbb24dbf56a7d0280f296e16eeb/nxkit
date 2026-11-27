@@ -111,7 +111,7 @@ fn stencil_face(s: &StencilDetail) -> StencilFace {
 pub(crate) fn depth_stencil(d: &DepthStencilDetail) -> DepthStencilDesc {
     DepthStencilDesc {
         depth_compare: if d.depth_test {
-            if d.depth_func == 3 && crate::knob("noeq") {
+            if d.depth_func == 3 && crate::diag::knob_on(crate::diag::KnobBits::NO_EQ) {
                 CompareFn::Always
             } else {
                 compare(d.depth_func)

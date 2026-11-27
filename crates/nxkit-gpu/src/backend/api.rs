@@ -137,34 +137,8 @@ impl Backend for GpuBackend {
                 ..FrameDetail::default()
             };
         }
-        // `NXKIT_PRIVATE`: protects the pages the frame may write and the pages the CPU wrote, and counts. With the mirror
-        // it also stages the pages the CPU wrote and gives the view that resolves member ranges to the mirror.
-        // Submits that the flush ran before the CPU signals they wait for read what the CPU writes until the signals: the
-        // capture of this frame stays open for them (`private::late_stage`).
-        let waits = std::mem::take(&mut *locked(&self.forced));
-        let pending = if crate::private::late_enabled() {
-            self.unsatisfied(&waits)
-        } else {
-            Vec::new()
-        };
-        if !pending.is_empty() {
-            locked(&self.forced_pending).extend(pending.iter().map(|w| (fence.0, *w)));
-            crate::private::late_expect(fence.0, pending.len() as u32);
-        }
-        let overlay = crate::private::at_flush(
-            &detail,
-            fence.0,
-            &self.guest.address_map(),
-            waits.len() as u32,
-            !pending.is_empty(),
-            &|| self.wait_idle(),
-        );
-        self.captured.fetch_max(fence.0, Ordering::AcqRel);
         // The snapshot of the flush: a pool the game finalizes after this point still serves the frame.
-        let pools = match overlay {
-            Some(o) => Arc::new(self.pools.current().with_overlay(o)),
-            None => self.pools.current(),
-        };
+        let pools = self.pools.current();
         let pools = match cx.vpools.clone() {
             Some(t) => Arc::new(pools.with_vpools(t)),
             None => pools,
@@ -203,32 +177,10 @@ impl Backend for GpuBackend {
         r
     }
 
-    fn forced_waits(&self, _fence: Fence, waits: &[nxkit_nvn::backend::ForcedWait]) {
-        if crate::private::mirrored() {
-            locked(&self.forced).extend_from_slice(waits);
-        }
-    }
+    fn forced_waits(&self, _fence: Fence, _waits: &[nxkit_nvn::backend::ForcedWait]) {}
 
     fn cpu_event_signalled(&self, word: u64) {
         self.events.cpu_signalled(word);
-        let mut pending = locked(&self.forced_pending);
-        if pending.is_empty() {
-            return;
-        }
-        let value = self.counter_of(word);
-        let mut closed: Vec<u64> = Vec::new();
-        pending.retain(|(fence, w)| {
-            let done = w.word == word
-                && value.is_some_and(|v| nxkit_nvn::marks::event_wait_done(w.mode, v, w.value));
-            if done {
-                closed.push(*fence);
-            }
-            !done
-        });
-        drop(pending);
-        for fence in closed {
-            crate::private::late_signal(fence);
-        }
     }
 
     fn settle(&self, table: &mut ResourceTable) {
@@ -256,8 +208,6 @@ impl Backend for GpuBackend {
 
     fn wait_fence(&self, fence: Fence, _timeout_ns: u64) -> WaitResult {
         let r = self.wait_fence_now(fence);
-        // A wait may return before the GPU finished the frame (`NXKIT_PRIVATE=1`, the overlap): a CPU signal after it
-        // is newer than the GPU's signals of the frame (`events`).
         if matches!(r, WaitResult::Done | WaitResult::AlreadyDone) {
             self.events.waited(fence.0);
         }
@@ -265,7 +215,6 @@ impl Backend for GpuBackend {
     }
 
     fn wait_idle(&self) {
-        crate::private::note_full(crate::private::FullWait::Idle);
         if let Some(enc) = &self.enc {
             enc.wait_idle();
         }
@@ -334,76 +283,20 @@ impl Backend for GpuBackend {
 }
 
 impl GpuBackend {
-    /// The wait of [`Backend::wait_fence`].
+    /// Honest fence-scoped wait: waits until the GPU completes `fence` (and earlier frames), leaving newer
+    /// in-flight frames untouched.
     fn wait_fence_now(&self, fence: Fence) -> WaitResult {
         if fence.0 == 0 || fence.0 <= self.done.load(Ordering::Acquire) {
             return WaitResult::AlreadyDone;
         }
-        if crate::knob("nowait") {
+        if crate::diag::knob_on(crate::diag::KnobBits::NO_WAIT) {
             return WaitResult::AlreadyDone;
         }
-        // `NXKIT_PRIVATE=1`: the frame's inputs are captured and its outputs are guarded, so the CPU goes on.
-        if let Some(r) = self.wait_early(fence) {
-            return r;
-        }
-        if let Some(enc) = &self.enc {
-            let reached = || self.encoded.load(Ordering::Acquire) >= fence.0;
-            if !enc.wait_for(reached) || enc.has_error() {
-                return WaitResult::Failed;
-            }
-        }
-        if self.drain() {
+        if self.wait_done(fence.0) {
             WaitResult::Done
         } else {
             WaitResult::Failed
         }
-    }
-
-    /// The wait of `NXKIT_PRIVATE=1` that returns when the flush of `fence` has run: its inputs are in the staging buffer
-    /// and its outputs are guarded, so the GPU's work on the frame has no effect on what the CPU does next. Returns None
-    /// when the wait must be a full one: the knob `privhonest`, a frame that copies back to CPU memory (the copy-back is
-    /// not guarded yet), or a flush that did not finish. The frames in flight are bounded: the wait keeps `flushed - done`
-    /// within `run_ahead()`, capped at `fence.0`.
-    fn wait_early(&self, fence: Fence) -> Option<WaitResult> {
-        use crate::private::{FullWait, note_bounded, note_early, note_full};
-        if !crate::private::early() {
-            return None;
-        }
-        if crate::knob("privhonest") {
-            note_full(FullWait::Knob);
-            return None;
-        }
-        // The copy-back of a frame writes guest memory when the GPU is done, and the CPU reads it: the frames after a
-        // copy-back keep the full wait.
-        let copied = self.copied_fence.load(Ordering::Acquire);
-        if self.copied_recent.load(Ordering::Acquire)
-            || (copied != 0 && fence.0 <= copied + COPYBACK_SPAN)
-        {
-            note_full(FullWait::CopyBack);
-            return None;
-        }
-        if fence.0 > self.captured.load(Ordering::Acquire) {
-            note_full(FullWait::NotCaptured);
-            return None;
-        }
-        let ahead = crate::private::run_ahead();
-        if ahead == 0 {
-            note_full(FullWait::Knob);
-            return None;
-        }
-        let flushed = self.flushed.load(Ordering::Acquire);
-        let older = fence.0.min(flushed.saturating_sub(ahead));
-        if older > 0 && older > self.done.load(Ordering::Acquire) {
-            let t0 = std::time::Instant::now();
-            let ok = self.wait_done(older);
-            note_bounded(t0.elapsed());
-            if !ok {
-                return Some(WaitResult::Failed);
-            }
-        }
-        self.harvest();
-        note_early();
-        Some(WaitResult::Done)
     }
 
     /// Waits until the GPU is done with `older` and every frame before it, and writes the reports of those frames.
@@ -418,9 +311,6 @@ impl GpuBackend {
         if !ok {
             return false;
         }
-        if crate::private::on() {
-            nxkit_metal::Pages::global().wait_settled(older);
-        }
         if let Some((_, stats)) = finished.last() {
             self.screen
                 .set_gpu_ms((stats.gpu_end_s - stats.gpu_start_s) * 1e3);
@@ -428,52 +318,5 @@ impl GpuBackend {
         self.write_counters(older, &finished);
         self.done.fetch_max(older, Ordering::AcqRel);
         true
-    }
-
-    /// Writes the reports of the frames that the GPU finished and that no wait has taken yet, without waiting for any.
-    /// The counters of a frame are written when it is seen to be done, which is later than the end of the frame when the
-    /// CPU does not wait for it.
-    fn harvest(&self) {
-        let upto = crate::private::completed().min(self.encoded.load(Ordering::Acquire));
-        if upto <= self.done.load(Ordering::Acquire) {
-            return;
-        }
-        let (finished, ok) = self.finish_batches(upto);
-        if let Some((_, stats)) = finished.last() {
-            self.screen
-                .set_gpu_ms((stats.gpu_end_s - stats.gpu_start_s) * 1e3);
-        }
-        self.write_counters(upto, &finished);
-        if ok {
-            self.done.fetch_max(upto, Ordering::AcqRel);
-        }
-    }
-}
-
-/// The frames after a frame that copied back keep the full wait.
-const COPYBACK_SPAN: u64 = 3;
-
-impl GpuBackend {
-    /// The 32-bit counter of an event at the host address `word`.
-    fn counter_of(&self, word: u64) -> Option<u32> {
-        let mut b = [0u8; 4];
-        nxkit_nvn::mem::GuestMem::read(&GuestView(self.guest.clone()), word, &mut b).ok()?;
-        Some(u32::from_le_bytes(b))
-    }
-
-    /// The waits of `waits` that the counter of their event does not satisfy yet.
-    fn unsatisfied(
-        &self,
-        waits: &[nxkit_nvn::backend::ForcedWait],
-    ) -> Vec<nxkit_nvn::backend::ForcedWait> {
-        waits
-            .iter()
-            .filter(|w| {
-                !self
-                    .counter_of(w.word)
-                    .is_some_and(|v| nxkit_nvn::marks::event_wait_done(w.mode, v, w.value))
-            })
-            .copied()
-            .collect()
     }
 }

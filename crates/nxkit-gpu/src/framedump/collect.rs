@@ -87,17 +87,13 @@ pub(crate) fn collect_and_encode(
     let map = guest.address_map();
     let base = map.gpu_base();
     let end = base + guest.len();
-    let mut plain = |a: u64, part: &mut [u8]| {
-        a.checked_sub(base)
+    let mut read_va = |va: u64, part: &mut [u8]| {
+        va.checked_sub(base)
             .filter(|off| {
                 off.checked_add(part.len() as u64)
                     .is_some_and(|e| e <= map.len())
             })
             .is_some_and(|off| guest.read(off, part).is_ok())
-    };
-    let mut read_va = |va: u64, out: &mut [u8]| match pools.overlay() {
-        Some(o) => o.read_with(va, out, &mut plain),
-        None => plain(va, out),
     };
 
     let mut blocks: Vec<(u64, Vec<u8>)> = Vec::new();

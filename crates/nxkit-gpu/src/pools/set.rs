@@ -184,7 +184,6 @@ impl<B: Backing> PoolSet<B> {
         st.current = Arc::new(PoolSnapshot {
             generation: st.generation,
             entries,
-            overlay: None,
             vpools: None,
         });
     }

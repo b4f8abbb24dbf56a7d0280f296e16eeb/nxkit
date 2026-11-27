@@ -243,7 +243,10 @@ pub(crate) fn prepare(
         pass_offsets.clear();
     }
     let mut draw_gpu_cond = FastMap::default();
-    if buffer.is_some() && !frame.gpu_conds.is_empty() && !crate::knob("rcnogpu") {
+    if buffer.is_some()
+        && !frame.gpu_conds.is_empty()
+        && !crate::diag::knob_on(crate::diag::KnobBits::RC_NO_GPU)
+    {
         let mut slot_vis: Vec<Vec<(usize, u32)>> = vec![Vec::new(); slots];
         for (&pi, mine) in &pass_offsets {
             for &(slot, off) in mine {

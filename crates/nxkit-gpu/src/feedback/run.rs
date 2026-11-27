@@ -311,14 +311,11 @@ fn zeros(scratch: &Scratch, n: u64) -> Result<u64, Skip> {
 }
 
 /// The real address of a guest range, and its bytes up to `size`. 0 for no range.
-fn real(sh: &Shared<'_>, addr: u64, size: u64, class: u8) -> Result<(u64, u64), Skip> {
+fn real(sh: &Shared<'_>, addr: u64, size: u64) -> Result<(u64, u64), Skip> {
     if addr == 0 {
         return Ok((0, 0));
     }
-    let loc = sh
-        .pools
-        .resolve_start_c(addr, class)
-        .map_err(|_| Skip::Buffer)?;
+    let loc = sh.pools.resolve_start(addr).map_err(|_| Skip::Buffer)?;
     Ok((loc.real, size.min(loc.room)))
 }
 
@@ -407,7 +404,7 @@ fn job(sh: &Shared<'_>, scratch: &Scratch, d: &DrawDetail) -> Result<Job, Skip> 
             continue;
         }
         let (addr, size) = c.buffers[b];
-        let (r, room) = real(sh, addr, size, crate::pools::overlay::SBUF)?;
+        let (r, room) = real(sh, addr, size)?;
         buffers[b] = r;
         capacity[b] = u32::try_from(room).unwrap_or(u32::MAX);
     }
@@ -438,13 +435,11 @@ fn job(sh: &Shared<'_>, scratch: &Scratch, d: &DrawDetail) -> Result<Job, Skip> 
     let tf = zeros(scratch, TF_BYTES as u64)?;
     let state = zeros(scratch, 32)?;
     let (src, _) = match d.args {
-        DrawArgs::ArraysIndirect { indirect } => {
-            real(sh, indirect, 16, crate::pools::overlay::COPY)?
-        }
+        DrawArgs::ArraysIndirect { indirect } => real(sh, indirect, 16)?,
         _ => (0, 0),
     };
-    let (load, _) = real(sh, c.load.unwrap_or(0), 32, crate::pools::overlay::COPY)?;
-    let (save, _) = real(sh, c.save.unwrap_or(0), 32, crate::pools::overlay::COPY)?;
+    let (load, _) = real(sh, c.load.unwrap_or(0), 32)?;
+    let (save, _) = real(sh, c.save.unwrap_or(0), 32)?;
     let mut kernel = None;
     let mut ib = 0;
     let mut order = 0;

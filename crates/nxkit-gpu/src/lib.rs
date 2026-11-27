@@ -67,7 +67,6 @@ mod pipelines;
 mod poolreg;
 mod pools;
 mod prewarm_screen;
-mod private;
 mod probe;
 mod programs;
 mod pull;

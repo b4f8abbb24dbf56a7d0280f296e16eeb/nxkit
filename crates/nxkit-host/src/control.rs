@@ -278,7 +278,7 @@ mod tests {
             Ok(vec!["NXKIT_CTL_TEST is not set".to_string()])
         );
         assert!(
-            c.answer("set NXKIT_PRIVATE=1")
+            c.answer("set NXKIT_SCALE=1")
                 .is_err_and(|e| e.contains("start only"))
         );
         assert_eq!(c.answer("info"), Ok(vec!["pid=1".to_string()]));

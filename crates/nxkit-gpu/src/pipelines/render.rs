@@ -71,7 +71,8 @@ impl Pipelines {
         zero_to_one: bool,
     ) -> Result<(RenderPipeline, u64), Skip> {
         let class = translate::primitive(d.topology).ok_or(Skip::Primitive)?.1;
-        let flat = crate::knob("flat")
+        let k = crate::diag::knob_bits();
+        let flat = (k & crate::diag::KnobBits::FLAT != 0)
             && targets.colors.len() >= 4
             && targets.colors[..4].iter().all(Option::is_some)
             && fs.is_some_and(|f| f.colors.as_deref() == Some(&[0, 1, 2, 3]));
@@ -90,10 +91,10 @@ impl Pipelines {
         } else {
             None
         };
-        let paint_dir = crate::knob("paintdir");
+        let paint_dir = k & crate::diag::KnobBits::PAINT_DIR != 0;
         // Without a program list `paint` takes the draws into one colour target. A listed program is painted in any
         // pass: the first four slots get the colour (up to the slots the pass has), the others keep their contents.
-        let paint = (crate::knob("paint") || paint_dir)
+        let paint = ((k & crate::diag::KnobBits::PAINT != 0) || paint_dir)
             && targets.colors.first().is_some_and(Option::is_some)
             && fs.is_some()
             && {

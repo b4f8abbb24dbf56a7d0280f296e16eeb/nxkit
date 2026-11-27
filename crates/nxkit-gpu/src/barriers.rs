@@ -409,7 +409,7 @@ impl BarrierState {
                     // Holding it always kept the vertex work of every render pass from overlapping the fragment
                     // work before it.
                     let vertex = p.kind != PassKind::Render
-                        || crate::knob("vsbar")
+                        || crate::diag::knob_on(crate::diag::KnobBits::VS_BAR)
                         || vertex_samples.get(index).copied().unwrap_or(true);
                     if sampled && vertex {
                         before = before | mine;
@@ -452,14 +452,15 @@ impl BarrierState {
             // The `allbar` knob and the `nobar` file give the pass a full barrier: it waits for every stage of the
             // earlier work. The stages before the barrier must be ones that this kind of pass runs, Metal refuses
             // the others.
-            let dep = if crate::knob("allbar") || crate::nobar(out.before.len()) {
+            let k = crate::diag::knob_bits();
+            let dep = if k & crate::diag::KnobBits::ALL_BAR != 0 || crate::nobar(out.before.len()) {
                 Some(Dependency {
                     scope: Scope::FromEarlierPasses,
                     after: Stages::ALL,
                     before: mine,
                     visibility: Visibility::Device,
                 })
-            } else if crate::knob("nobarrier") {
+            } else if k & crate::diag::KnobBits::NO_BARRIER != 0 {
                 None
             } else {
                 dep
@@ -513,7 +514,7 @@ impl BarrierState {
                 h.read = None;
             }
             let read_stages = if p.kind == PassKind::Render
-                && !crate::knob("vsbar")
+                && !crate::diag::knob_on(crate::diag::KnobBits::VS_BAR)
                 && !vertex_samples.get(index).copied().unwrap_or(true)
             {
                 Stages::FRAGMENT

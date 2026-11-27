@@ -262,11 +262,8 @@ impl Walker {
     }
 
     fn read_knobs(&mut self) {
-        // The CPU runs ahead of the GPU with the early fences of `NXKIT_PRIVATE=1`: the bytes of
-        // a bound range that is not private are copied when the work is submitted.
-        let ahead = crate::private::early() && !crate::knob("privhonest");
-        self.copy_all = ahead && !crate::knob("nosnap");
-        self.snap_sbufs = ahead && !crate::knob("nosnapsbuf");
+        self.copy_all = false;
+        self.snap_sbufs = false;
     }
 
     pub(crate) fn program_set(&mut self, program: u64, keys: &[StageKey]) {

@@ -67,40 +67,25 @@ fn the_space_of_the_backend_maps_host_addresses_to_virtual_ones() {
 }
 
 #[test]
-fn with_the_mirror_a_fence_wait_returns_at_the_flush_and_the_gpu_is_not_asked() {
-    let _t = crate::private::TEST_TURN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    crate::private::test_mode(Some(crate::private::Mode::Mirror));
+fn fence_wait_scopes_to_requested_fence_without_blocking_when_already_done() {
     let Some((_guest, backend)) = backend(64 << 20) else {
-        crate::private::test_mode(None);
         return;
     };
-    // Fence 1 (inside the run-ahead of one frame) is flushed and captured. The GPU has not seen it, and nothing was
-    // encoded.
-    backend.flushed.store(1, Ordering::Release);
-    backend.captured.store(1, Ordering::Release);
-    let t0 = std::time::Instant::now();
-    assert_eq!(
-        Backend::wait_fence(&*backend, Fence(1), u64::MAX),
-        WaitResult::Done
-    );
-    assert!(
-        t0.elapsed() < Duration::from_millis(100),
-        "no wait for the GPU"
-    );
-    assert_eq!(
-        backend.done.load(Ordering::Acquire),
-        0,
-        "the GPU is not done with it, and nothing says so"
-    );
-    // A fence that is done answers as before.
     backend.done.store(3, Ordering::Release);
+    assert_eq!(
+        Backend::wait_fence(&*backend, Fence(0), u64::MAX),
+        WaitResult::AlreadyDone
+    );
     assert_eq!(
         Backend::wait_fence(&*backend, Fence(2), u64::MAX),
         WaitResult::AlreadyDone
     );
-    crate::private::test_mode(None);
+    backend.encoded.store(4, Ordering::Release);
+    assert_eq!(
+        Backend::wait_fence(&*backend, Fence(4), u64::MAX),
+        WaitResult::Done
+    );
+    assert_eq!(backend.done.load(Ordering::Acquire), 4);
 }
 
 #[test]

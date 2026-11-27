@@ -29,17 +29,15 @@ pub(crate) fn stream_loc<B: Backing>(
     pools: &PoolSnapshot<B>,
     s: &StreamDetail,
 ) -> Result<Loc, Skip> {
-    pools
-        .resolve_start_c(s.address, crate::pools::overlay::STREAM)
-        .map_err(|m| {
-            crate::buf_skip(format_args!(
-                "stream {} addr {:#x} size {:#x}: {}",
-                s.index,
-                s.address,
-                s.size,
-                why(m)
-            ))
-        })
+    pools.resolve_start(s.address).map_err(|m| {
+        crate::buf_skip(format_args!(
+            "stream {} addr {:#x} size {:#x}: {}",
+            s.index,
+            s.address,
+            s.size,
+            why(m)
+        ))
+    })
 }
 
 /// Where `count` indices of `width` bytes at `addr` lie. All of them must lie in one pool.
@@ -49,18 +47,12 @@ pub(crate) fn index_loc<B: Backing>(
     count: u32,
     width: u64,
 ) -> Result<Loc, Skip> {
-    pools
-        .resolve_c(
-            addr,
-            u64::from(count) * width,
-            crate::pools::overlay::STREAM,
-        )
-        .map_err(|m| {
-            crate::buf_skip(format_args!(
-                "index addr {addr:#x} count {count}: {}",
-                why(m)
-            ))
-        })
+    pools.resolve(addr, u64::from(count) * width).map_err(|m| {
+        crate::buf_skip(format_args!(
+            "index addr {addr:#x} count {count}: {}",
+            why(m)
+        ))
+    })
 }
 
 /// Where the index buffer at `addr` starts, and the bytes from there to the end of its pool. An indirect draw takes its
@@ -70,7 +62,7 @@ pub(crate) fn index_room<B: Backing>(
     addr: u64,
 ) -> Result<(Loc, u64), Skip> {
     let loc = pools
-        .resolve_start_c(addr, crate::pools::overlay::STREAM)
+        .resolve_start(addr)
         .map_err(|m| crate::buf_skip(format_args!("index addr {addr:#x}: {}", why(m))))?;
     Ok((loc, loc.room.min(u64::from(u32::MAX))))
 }

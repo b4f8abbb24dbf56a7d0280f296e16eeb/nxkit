@@ -4,11 +4,11 @@
 # Most of them are reached from the guest boundary (a C function of the game has no Rust context), from a signal
 # handler or a Metal completion handler, or are counters and once-guards of the diagnostics.
 
-nxkit-abi: 7
-nxkit-gpu: 136
+nxkit-abi: 6
+nxkit-gpu: 127
 nxkit-hos: 19
 nxkit-host: 25
-nxkit-metal: 19
+nxkit-metal: 14
 nxkit-nvn: 33
 nxkit-patch-abi: 2
 nxkit-pipestate: 1

@@ -8,7 +8,7 @@
 //! Tests point the range at a host buffer of their own.
 #![allow(unsafe_code)]
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 // Process-wide (W26): the guest range: every guest access of every crate checks it, and the svc gate and the SDK take-
 // overs carry no context.
@@ -36,10 +36,6 @@ impl std::fmt::Display for Fault {
 
 impl std::error::Error for Fault {}
 
-/// The hook of [`before_host_access`], as the address of an `fn(u64, u64, u32)`, or 0 for none.
-// Process-wide (W26): the trap of the private pages (`nxkit-metal`) is a signal handler, which has no context.
-static ACCESS_HOOK: AtomicUsize = AtomicUsize::new(0);
-
 /// [`before_host_access`]: the host reads the range.
 pub const ACCESS_READ: u32 = 0;
 /// [`before_host_access`]: the host writes the range.
@@ -47,24 +43,9 @@ pub const ACCESS_WRITE: u32 = 1;
 /// [`before_host_access`]: the host changes the permission of the range or gives it back.
 pub const ACCESS_FORGET: u32 = 2;
 
-/// Sets the function that [`before_host_access`] calls: the page tracker of the GPU path (`NXKIT_PRIVATE=track`). It is
-/// set once, when the tracker is attached.
-pub fn set_guard_hook(hook: fn(u64, u64, u32)) {
-    ACCESS_HOOK.store(hook as usize, Ordering::Release);
-}
-
-/// Called before the host does something to guest pages that a fault handler cannot hold back: a system call that reads
-/// or writes them (it returns `EFAULT` for a page without access) or a change of their permission. With a tracker
-/// attached it opens the tracked pages in the range. Otherwise it costs one load.
-pub fn before_host_access(addr: u64, len: u64, access: u32) {
-    let h = ACCESS_HOOK.load(Ordering::Acquire);
-    if h != 0 {
-        // SAFETY: the value is the address of an `fn(u64, u64, u32)` that `set_guard_hook` stored. Function pointers
-        // and `usize` have the same size.
-        let f = unsafe { std::mem::transmute::<usize, fn(u64, u64, u32)>(h) };
-        f(addr, len, access);
-    }
-}
+/// Retained as an inline no-op hook before host guest-page operations under unified memory.
+#[inline]
+pub fn before_host_access(_addr: u64, _len: u64, _access: u32) {}
 
 /// Names the guest range `[base, base + len)`. The host calls it once after it reserved guest memory. A later call
 /// replaces the range, which only tests do.

@@ -116,9 +116,7 @@ pub(crate) fn build_table(pools: impl IntoIterator<Item = (u64, u64, u64)>) -> T
 }
 
 /// Gives each registration its delta from the snapshot. Returns the pieces `(start, end, delta)` that resolve and the
-/// number of pools that do not. With a mirror (`NXKIT_PRIVATE=1`) a pool is split at its member pages: a member piece has
-/// the delta of the mirror run that holds it, the rest the delta of guest memory, so a raw pointer into a member page
-/// reaches the mirror.
+/// number of pools that do not.
 fn resolve_all<B: Backing>(
     sorted: &[(u64, u64)],
     snapshot: &PoolSnapshot<B>,
@@ -126,33 +124,12 @@ fn resolve_all<B: Backing>(
     let mut unresolved = 0u32;
     let mut out = Vec::with_capacity(sorted.len());
     for &(s, e) in sorted {
-        let Ok(at) = snapshot.resolve_guest(s, e - s) else {
+        let Ok(at) = snapshot.resolve(s, e - s) else {
             unresolved += 1;
             continue;
         };
         let guest = at.real.wrapping_sub(s);
-        let Some(o) = snapshot
-            .overlay()
-            .filter(|o| !o.off(crate::pools::overlay::GMEM))
-        else {
-            out.push((s, e, guest));
-            continue;
-        };
-        let mut from = s;
-        for (a, b) in o.member_runs_in(s, e) {
-            let Some((_, real, room)) = o.locate(a) else {
-                continue;
-            };
-            let b = b.min(a.saturating_add(room));
-            if a > from {
-                out.push((from, a, guest));
-            }
-            out.push((a, b, real.wrapping_sub(a)));
-            from = b;
-        }
-        if from < e {
-            out.push((from, e, guest));
-        }
+        out.push((s, e, guest));
     }
     (out, unresolved)
 }
@@ -209,11 +186,7 @@ impl Gmem {
         ctx: &Context,
         snapshot: &PoolSnapshot<B>,
     ) -> Option<Arc<DataBuffer>> {
-        let stamp = (
-            self.generation,
-            snapshot.generation(),
-            snapshot.overlay().map_or(0, |o| o.generation()),
-        );
+        let stamp = (self.generation, snapshot.generation(), 0);
         if self.built != Some(stamp) {
             let sorted = self.pools.sorted();
             let overlapping = count_overlapping(&sorted);

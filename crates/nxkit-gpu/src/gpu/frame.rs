@@ -75,10 +75,7 @@ impl Gpu {
                         out.extend(p.binds.iter().filter_map(|b| Some((b.reg, b.ubo?))));
                     }
                 },
-                &mut |a, out| match pools.overlay() {
-                    Some(o) => o.read_with(a, out, &mut plain),
-                    None => plain(a, out),
-                },
+                &mut plain,
             )
         };
         let detail = augmented.as_ref().unwrap_or(detail);
@@ -137,45 +134,16 @@ impl Gpu {
         } else {
             jobs::split(&weights, self.threads * CHUNKS_PER_THREAD)
         };
-        // `NXKIT_PRIVATE=1`: the pages that game threads waited for lately as the results of this GPU are signalled when the
-        // last pass that writes them is done. The frame is cut after those passes: each cut ends a command buffer, and the
-        // part before it is committed on its own.
-        let fence = pools.overlay().map_or(0, |o| o.frame());
-        let mut early = if fence != 0 && !plan.passes.is_empty() && crate::private::early_enabled()
-        {
-            crate::private::early_cuts(
-                frame,
-                plan,
-                detail,
-                fence,
-                &self.guest.address_map(),
-                self.gmem.learned(),
-            )
-        } else {
-            crate::private::EarlyPlan::default()
-        };
-        for cut in &early.cuts {
-            if let Err(at) = ends.binary_search(&(cut.after_pass + 1)) {
-                ends.insert(at, cut.after_pass + 1);
-            }
-        }
         // The first part of the frame is committed while the rest is encoded (`stream_commit`): a small lead chunk comes
-        // first, so that the group of the first command buffer (uploads) and the lead chunk is ready early. A frame with
-        // early cuts has its own prefix.
-        let max_buffers = self.threads * CHUNKS_PER_THREAD + 1 + crate::private::EARLY_CUTS;
-        let stream = early.cuts.is_empty()
-            && stream_enabled()
-            && !crate::private::mirrored()
-            && lead_chunk(&weights, &mut ends, max_buffers);
+        // first, so that the group of the first command buffer (uploads) and the lead chunk is ready early.
+        let max_buffers = self.threads * CHUNKS_PER_THREAD + 1;
+        let stream = stream_enabled() && lead_chunk(&weights, &mut ends, max_buffers);
         let t_ring = Instant::now();
         let mut batch = self.ring.begin(1 + ends.len())?;
         PHASES.with(|p| p.borrow_mut()[0] = nanos(t_ring, Instant::now()));
         // The ring waited for the batch that used this slot before, so its write logs are final.
         let region = ((batch.number() - 1) % nxkit_metal::BATCHES_IN_FLIGHT as u64) as usize;
         self.gmem.learn(region);
-        // `NXKIT_PRIVATE=track`: what the programs write and which pools shaders wrote.
-        crate::private::note_rw(detail, &self.programs);
-        crate::private::note_learned(self.gmem.learned());
         let gmem_buf = self.gmem.refresh(&self.ctx, pools);
         self.gmem.logs().begin(region, self.gmem.ranges());
         let gmem_logs = self.gmem.logs().clone();
@@ -277,39 +245,13 @@ impl Gpu {
             Arc::new((all, tables, gmem_buf.clone(), pools.clone()))
         };
 
-        // The pass signals: the pages of a cut that a texture copy-back or a read of the CPU writes are left out (the last command
-        // buffer writes them, whichever pass the planner named).
-        let mut ahead = None;
-        if !early.cuts.is_empty() {
-            self.register_early_cuts(&mut early, &ends, &mut batch, fence, &dirty, frame, view);
-            // The first part can go to the GPU while the rest is encoded, unless the first command buffer still gets the pages
-            // of a late stage.
-            if let Some(o) = pools.overlay()
-                && !early.cuts.is_empty()
-                && !o.forced()
-                && !crate::knob("privlatestage")
-                && !crate::knob("privnoahead")
-            {
-                ahead = batch.commit_ahead();
-            }
-        }
-
-        if stream && ahead.is_none() {
-            ahead = batch.stream_prefix(2);
-        }
+        let ahead = if stream { batch.stream_prefix(2) } else { None };
 
         let (first, rest) = batch
             .buffers()
             .split_first_mut()
             .ok_or(MetalError::Invalid("the batch has no buffers"))?;
         first.retain(keep.clone());
-        // `NXKIT_PRIVATE=1`: the pages that the CPU wrote since the frame before go into the mirror before anything of this
-        // frame reads or writes it (the texture uploads below may read member pages).
-        self.copy_in_pages(pools, first, &scratch, &mut stats);
-        // Results one frame late: the GPU copies the late pages as the frame starts with them (after the copy-in) and,
-        // below, as it ends, so that its completion hands the readers the frame's own bytes and knows which blocks it
-        // changed.
-        let late_copies = self.late_copies_start(pools, first, &scratch, &mut stats);
         let mesh = crate::meshvis::plan(
             diag_frame,
             frame,
@@ -514,15 +456,11 @@ impl Gpu {
         stats.encode_ns = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         hitch_diag(&stats, detail.draws.len());
 
-        // `privlatestage`: the pages the CPU wrote since the flush are copied into the mirror again, at the end of the first
-        // command buffer, which runs before the others.
-        self.late_stage_end(pools, first, rest, &scratch, &late_copies, &mut stats);
         // ICBs and argument buffers made during the encode join the residency set before the commit.
         let t_commit = Instant::now();
         self.ctx.commit_residency();
         let t_submit = Instant::now();
         let submitted = batch.submit()?;
-        crate::private::note_split(&early, plan.passes.len(), ahead.is_some());
         PHASES.with(|p| {
             let mut p = p.borrow_mut();
             p[2] = nanos(t_commit, t_submit);

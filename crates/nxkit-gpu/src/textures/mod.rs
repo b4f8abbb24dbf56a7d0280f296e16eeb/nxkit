@@ -202,9 +202,9 @@ impl TextureStore {
     }
 
     /// Gives the store the pools of the frame that is encoded now. Pitch-linear textures are made over their guest
-    /// bytes unless the pools have a mirror (`NXKIT_PRIVATE=1`) or `NXKIT_TEX_INPLACE=0` is set.
+    /// bytes unless `NXKIT_TEX_INPLACE=0` is set.
     pub(crate) fn set_pools(&mut self, pools: &std::sync::Arc<crate::guestpools::GuestPools>) {
-        self.pools = (pools.overlay().is_none() && in_place_enabled()).then(|| pools.clone());
+        self.pools = in_place_enabled().then(|| pools.clone());
     }
 
     /// Where a texture of `rec` described by `desc` lies in guest memory, when it can be a texture over those bytes:

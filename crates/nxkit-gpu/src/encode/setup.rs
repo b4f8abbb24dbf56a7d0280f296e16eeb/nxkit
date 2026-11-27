@@ -271,7 +271,7 @@ pub(super) fn setup(sh: &EncodeCtx<'_>, pass: &Pass) -> Result<Setup, Skip> {
                     pass.cmds, d.width, d.height
                 );
             }
-            if covers && crate::knob("coverload") {
+            if covers && crate::diag::knob_on(crate::diag::KnobBits::COVER_LOAD) {
                 l = MLoad::DontCare;
             }
         }

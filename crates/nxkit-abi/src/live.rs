@@ -264,8 +264,8 @@ mod tests {
         assert_eq!(board.set("NXKIT_T_ON", None), Ok(vec!["t"]));
         assert!(!CELL.get().on && !memo.flag(|| CELL.get().on));
         assert_eq!(
-            board.set("NXKIT_PRIVATE", Some("1")),
-            Err(LiveError::StartOnly("NXKIT_PRIVATE".into()))
+            board.set("NXKIT_SCALE", Some("1")),
+            Err(LiveError::StartOnly("NXKIT_SCALE".into()))
         );
         assert_eq!(
             board.set("HOME", Some("/")),

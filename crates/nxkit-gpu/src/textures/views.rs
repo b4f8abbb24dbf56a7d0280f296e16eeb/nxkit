@@ -168,7 +168,10 @@ impl TextureStore {
         if matches!(kind, TextureKind::Cube | TextureKind::CubeArray) && slices < 6 {
             kind = TextureKind::D2Array;
         }
-        if kind == TextureKind::Cube && crate::knob("cubearr") && slices >= 6 {
+        if kind == TextureKind::Cube
+            && crate::diag::knob_on(crate::diag::KnobBits::CUBE_ARR)
+            && slices >= 6
+        {
             kind = TextureKind::CubeArray;
         }
         // A cube view counts its layers in cubes, as the hardware's texture header does. `view_swizzled` takes the

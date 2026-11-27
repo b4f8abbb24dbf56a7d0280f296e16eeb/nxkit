@@ -302,7 +302,10 @@ pub(crate) fn render_pass(
     let scan = (sh.probes.render)(sh, cb, index, pass, range.clone(), &s.desc);
     cb.layer_next_pass(s.layers);
     // A pass with draws that only store from their vertex stage between other draws is split around them (`split`).
-    let resume = if !replaced && !crate::knob("nosplit") && split::needed(sh, range.clone()) {
+    let resume = if !replaced
+        && !crate::diag::knob_on(crate::diag::KnobBits::NO_SPLIT)
+        && split::needed(sh, range.clone())
+    {
         split::descs(&s.desc).map(|(first, again)| {
             s.desc = first;
             again

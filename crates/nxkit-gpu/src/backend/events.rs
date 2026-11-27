@@ -115,8 +115,6 @@ impl EventSignals {
 
     /// The GPU finished the frame of `fence`, and with it every frame before it: their signals go into guest memory.
     pub(super) fn complete(&self, fence: u64) {
-        // The page tracker serves the writes of this thread without a wait, as those of the counter reports.
-        let _internal = nxkit_metal::mark_internal_thread();
         let mut st = locked(&self.state);
         while st.frames.front().is_some_and(|(f, _)| *f <= fence) {
             let Some((f, signals)) = st.frames.pop_front() else {

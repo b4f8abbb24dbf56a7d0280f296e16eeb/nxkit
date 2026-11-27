@@ -65,14 +65,8 @@ impl Shared<'_> {
     /// mirror, the rest from guest memory. A page that the GPU wrote is stale in guest memory, so a CPU read that feeds the
     /// frame (the indices that are widened, the data that is scanned) goes through here. False when a part is unreadable.
     pub(crate) fn read_guest(&self, addr: u64, out: &mut [u8]) -> bool {
-        let guest = |a: u64, part: &mut [u8]| {
-            self.guest_offset(a, part.len() as u64)
-                .is_some_and(|off| self.guest.read(off, part).is_ok())
-        };
-        match self.pools.overlay() {
-            Some(o) => o.read_with(addr, out, &mut |a, part| guest(a, part)),
-            None => guest(addr, out),
-        }
+        self.guest_offset(addr, out.len() as u64)
+            .is_some_and(|off| self.guest.read(off, out).is_ok())
     }
 
     /// The offset of a guest GPU address in guest memory, or `None` when it lies outside.
@@ -102,9 +96,7 @@ pub(crate) fn word_loc<B: Backing>(
     if !addr.is_multiple_of(4) {
         return Err("not 4 byte aligned".into());
     }
-    let loc = pools
-        .resolve_c(addr, bytes, crate::pools::overlay::STREAM)
-        .map_err(pool_miss)?;
+    let loc = pools.resolve(addr, bytes).map_err(pool_miss)?;
     if !loc.real.is_multiple_of(4) {
         return Err(format!("real address {:#x} not 4 byte aligned", loc.real));
     }
@@ -252,7 +244,8 @@ pub(crate) fn cull_of(d: &DrawDetail) -> Result<CullMode, Skip> {
     if d.raster.discard {
         return Ok(CullMode::None);
     }
-    translate::cull(if crate::knob("nocull") {
+    let k = crate::diag::knob_bits();
+    translate::cull(if k & crate::diag::KnobBits::NO_CULL != 0 {
         0
     } else {
         d.raster.cull
@@ -285,16 +278,17 @@ pub(crate) fn fixed(
             s.push(key);
         }
     }
-    if crate::knob("nodepth") {
+    let k = crate::diag::knob_bits();
+    if k & crate::diag::KnobBits::NO_DEPTH != 0 {
         ds.depth_test = false;
         ds.stencil_test = false;
     }
-    if crate::knob("nostencil") {
+    if k & crate::diag::KnobBits::NO_STENCIL != 0 {
         ds.stencil_test = false;
     }
     let depth_stencil_desc = translate::depth_stencil(&ds);
     let depth_stencil = sh.pipelines.depth_stencil(&depth_stencil_desc)?;
-    let [factor, units, clamp] = if crate::knob("nooffset") {
+    let [factor, units, clamp] = if k & crate::diag::KnobBits::NO_OFFSET != 0 {
         [0.0; 3]
     } else {
         d.raster.depth_bias.unwrap_or([0.0; 3])
@@ -330,6 +324,6 @@ pub(crate) fn blend_zero_word(
         &d.blend,
         &targets.colors,
         fs.colors.as_deref(),
-        crate::knob("nobz"),
+        crate::diag::knob_on(crate::diag::KnobBits::NO_BZ),
     )
 }

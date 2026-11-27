@@ -146,20 +146,9 @@ pub struct GpuBackend {
     /// The presents of the game, counted when it presents, and the newest present number a tick showed.
     asked: AtomicU64,
     shown_upto: AtomicU64,
-    /// The batches on the GPU with the fence of their frame, until their reports are written (`gputs`). With the encoder
-    /// thread a wait for the GPU needs no lock that the encoder holds.
+    /// The GPU batches on the fly with the fence of their frame, until their reports are written (`gputs`). With the
+    /// encoder thread a wait for the GPU needs no lock that the encoder holds.
     inflight: Mutex<std::collections::VecDeque<(u64, nxkit_metal::SubmittedBatch)>>,
-    /// Whether the last encoded frame copied textures back to CPU memory. The overlap then waits in full, because the
-    /// next frame likely copies back too and the CPU reads what it copied.
-    copied_recent: AtomicBool,
-    /// The newest fence whose frame copied textures back (`NXKIT_PRIVATE=1`: the frames after it keep the full wait).
-    copied_fence: AtomicU64,
-    /// The newest fence whose flush captured its inputs (`NXKIT_PRIVATE=1`).
-    captured: AtomicU64,
-    /// The waits of held submits for CPU event signals that the next flush ran (`forced_waits`).
-    forced: Mutex<Vec<nxkit_nvn::backend::ForcedWait>>,
-    /// The waits of the frames in the capture that stays open for CPU signals, with the fence of their frame.
-    forced_pending: Mutex<Vec<(u64, nxkit_nvn::backend::ForcedWait)>>,
     /// The GPU event signals of the frames that the GPU has not finished (`events`).
     events: Arc<events::EventSignals>,
     /// Writes the reports of a frame when its batch completes (`landing`).
@@ -202,13 +191,6 @@ impl GpuBackend {
         let pool_hint = gpu.pool_hint();
         let walker = Walker::new(settings.shader_dir.clone(), space.address_map());
         let invalidations = walker.invalidations();
-        // `NXKIT_PRIVATE`: the page tracker and, for `1` (default), the mirror.
-        crate::private::attach(
-            ctx,
-            space.host_base(),
-            space.len(),
-            space.address_map().gpu_base(),
-        );
         let threaded = settings.enc_thread || crate::settings::env().enc_thread;
         Ok(Arc::new_cyclic(|weak: &Weak<Self>| {
             let enc = threaded
@@ -258,11 +240,6 @@ impl GpuBackend {
                 asked: AtomicU64::new(0),
                 shown_upto: AtomicU64::new(0),
                 inflight: Mutex::new(std::collections::VecDeque::new()),
-                copied_recent: AtomicBool::new(false),
-                copied_fence: AtomicU64::new(0),
-                captured: AtomicU64::new(0),
-                forced: Mutex::new(Vec::new()),
-                forced_pending: Mutex::new(Vec::new()),
                 events,
                 lander: Arc::default(),
                 this: weak.clone(),
@@ -361,25 +338,20 @@ impl GpuBackend {
             );
             (r, gpu.last_submitted())
         };
-        crate::private::encoded(job.fence.0, submitted.as_ref());
         self.events
             .hold(job.fence.0, &job.detail.reports, submitted.as_ref());
         if let Some(b) = submitted {
             self.keep_batch(job.fence.0, b);
         }
-        if let Ok(r) = &result {
-            self.copied_recent
-                .store(!r.copied_back.is_empty(), Ordering::Release);
-            if !r.copied_back.is_empty() {
-                self.copied_fence.fetch_max(job.fence.0, Ordering::AcqRel);
-            }
-            if crate::diag("frame") && job.fence.0.is_multiple_of(60) {
-                eprintln!(
-                    "DIAG frame copyback fence {} copied_back {}",
-                    job.fence.0,
-                    r.copied_back.len()
-                );
-            }
+        if let Ok(r) = &result
+            && crate::diag("frame")
+            && job.fence.0.is_multiple_of(60)
+        {
+            eprintln!(
+                "DIAG frame copyback fence {} copied_back {}",
+                job.fence.0,
+                r.copied_back.len()
+            );
         }
         self.hold_counters(job.fence, &job.detail, &result);
         self.encoded.fetch_max(job.fence.0, Ordering::AcqRel);
@@ -409,9 +381,6 @@ impl GpuBackend {
         detail: &FrameDetail,
         cx: FlushCx<'_>,
     ) -> BackendResult<()> {
-        // The encode reads the frame's pages through the mirror, not through guest memory: this thread must not wait for the
-        // frame it is about to submit.
-        let _internal = crate::private::on().then(nxkit_metal::mark_internal_thread);
         let view = Live {
             table: &*cx.table,
             descriptors: cx.descriptors,
@@ -422,7 +391,6 @@ impl GpuBackend {
             let r = gpu.encode_frame(frame, plan, &view, pools, detail, self.scale);
             (r, gpu.last_submitted())
         };
-        crate::private::encoded(fence.0, submitted.as_ref());
         self.events
             .hold(fence.0, &detail.reports, submitted.as_ref());
         if let Some(b) = submitted {
@@ -442,7 +410,6 @@ impl GpuBackend {
             );
         }
         if !report.copied_back.is_empty() {
-            self.copied_fence.fetch_max(fence.0, Ordering::AcqRel);
             self.drain();
         }
         let synced = report.synced();

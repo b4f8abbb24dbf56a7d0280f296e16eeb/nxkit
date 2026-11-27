@@ -35,35 +35,6 @@ pub(crate) fn diag_dir() -> &'static PathBuf {
 /// The knobs, by name. Each one changes what the encoder does, for experiments while debugging a game. They are not
 /// meant to render correctly.
 const KNOBS: &[&str] = &[
-    // With `NXKIT_PRIVATE=1`, a class of resolves binds guest memory instead of the mirror for the frame (the pages stay
-    // members), and while any of them is on every page a frame wrote is copied back into guest memory when the frame
-    // completes, so that guest memory is current and the knob isolates the class. `privnoubo`: uniform buffers.
-    "privnoubo",
-    // Storage buffers.
-    "privnosbuf",
-    // Vertex streams, indices, indirect arguments and the pull layout.
-    "privnostream",
-    // Texture upload sources and texture and buffer copies.
-    "privnoupload",
-    // The table of raw global memory.
-    "privnogmem",
-    // Buffer copies and fills.
-    "privnocopy",
-    // With `NXKIT_PRIVATE=1`, the pages that the CPU wrote between the flush of a frame and the commit of its first
-    // command buffer are staged again and copied into the mirror at the end of that buffer.
-    "privlatestage",
-    // With `NXKIT_PRIVATE=1`, the fault handler does not do the CPU's accesses to a page that a frame writes (outside the bytes
-    // it writes) itself: every such access waits for the frame, as in step 3.
-    "privnoemu",
-    "privnoeager",
-    "privnohot",
-    // With `NXKIT_PRIVATE=1`, a wait for a fence waits for the GPU in full (the behaviour of step 2) and the walk takes no
-    // copies of the bound ranges that are not private.
-    "privhonest",
-    // With `NXKIT_PRIVATE=1`, the guest bytes of the pages that a frame writes are overwritten with a quiet NaN pattern
-    // when the pages are handed to the GPU, so a GPU path that still reads guest memory instead of the mirror shows. The
-    // CPU's own reads go through the copy from the mirror and are not affected.
-    "privpoison",
     // The depth and stencil tests are off.
     "nodepth",
     // Turns the stencil test off and leaves the depth test.
@@ -93,13 +64,9 @@ const KNOBS: &[&str] = &[
     // `nvnSyncWait` returns at once and does not wait for the GPU. Wrong on purpose: the game may write memory that the
     // frame on the GPU still reads. It measures what the wait for the newest fence costs.
     "nowait",
-    // With early fences, the bound uniform buffers are not copied. Wrong on purpose: it measures what the copies cost.
-    "nosnap",
     // A render pass that samples what an earlier pass wrote holds its vertex stage too, also when no vertex shader of
     // it samples (the behaviour before the barriers looked at the stages of the bindings).
     "vsbar",
-    // With early fences, the storage buffers that draws only read use the buffer itself instead of the walk's copy.
-    "nosnapsbuf",
     // The pass plan keeps render passes that do nothing, and does not merge across a dropped pass or a change of the
     // target set (the behaviour before). For comparing the frame time.
     "nopassmerge",
@@ -152,39 +119,87 @@ const KNOBS: &[&str] = &[
     "imgfull",
 ];
 
+const _: () = assert!(KNOBS.len() <= 64);
+
+/// Compile-time `u64` bitmask constants corresponding to [`KNOBS`] for O(1) hotpath checks.
+pub(crate) struct KnobBits;
+
+#[allow(dead_code)]
+impl KnobBits {
+    pub(crate) const NO_DEPTH: u64 = 1 << 0;
+    pub(crate) const NO_STENCIL: u64 = 1 << 1;
+    pub(crate) const NO_CULL: u64 = 1 << 2;
+    pub(crate) const NO_SPLIT: u64 = 1 << 3;
+    pub(crate) const NO_FEEDBACK: u64 = 1 << 4;
+    pub(crate) const NO_OFFSET: u64 = 1 << 5;
+    pub(crate) const FLAT: u64 = 1 << 6;
+    pub(crate) const NO_EQ: u64 = 1 << 7;
+    pub(crate) const PAINT: u64 = 1 << 8;
+    pub(crate) const PAINT_DIR: u64 = 1 << 9;
+    pub(crate) const CUBE_ARR: u64 = 1 << 10;
+    pub(crate) const ALL_BAR: u64 = 1 << 11;
+    pub(crate) const NO_BARRIER: u64 = 1 << 12;
+    pub(crate) const NO_WAIT: u64 = 1 << 13;
+    pub(crate) const VS_BAR: u64 = 1 << 14;
+    pub(crate) const NO_PASS_MERGE: u64 = 1 << 15;
+    pub(crate) const NO_LOAD_STORE: u64 = 1 << 16;
+    pub(crate) const COVER_LOAD: u64 = 1 << 17;
+    pub(crate) const RC_FLAG: u64 = 1 << 18;
+    pub(crate) const RC_UNK: u64 = 1 << 19;
+    pub(crate) const RC_NO_GPU: u64 = 1 << 20;
+    pub(crate) const RC_ALL: u64 = 1 << 21;
+    pub(crate) const RC_NO_STALE: u64 = 1 << 22;
+    pub(crate) const RC_3D: u64 = 1 << 23;
+    pub(crate) const FRESH_ZERO: u64 = 1 << 24;
+    pub(crate) const NO_SUPERSEDE: u64 = 1 << 25;
+    pub(crate) const NO_BZ: u64 = 1 << 26;
+    pub(crate) const MESH_VIS_ALL: u64 = 1 << 27;
+    pub(crate) const NAN_LOAD: u64 = 1 << 28;
+    pub(crate) const NAN_COMP: u64 = 1 << 29;
+    pub(crate) const UBO_DUMP_ALL: u64 = 1 << 30;
+    pub(crate) const FS_QUIET: u64 = 1 << 31;
+    pub(crate) const TUP_JX: u64 = 1 << 32;
+    pub(crate) const TUP_JY: u64 = 1 << 33;
+    pub(crate) const TUP_MX: u64 = 1 << 34;
+    pub(crate) const TUP_MY: u64 = 1 << 35;
+    pub(crate) const IMG_FULL: u64 = 1 << 36;
+}
+
+/// Returns the current active knob bitmask in O(1) via a single atomic load.
+#[inline]
+pub(crate) fn knob_bits() -> u64 {
+    knobs().flags.load(Ordering::Relaxed)
+}
+
+/// Returns true if the given [`KnobBits`] bit is enabled.
+#[inline]
+pub(crate) fn knob_on(bit: u64) -> bool {
+    knob_bits() & bit != 0
+}
+
 /// Whether `NXKIT_KNOB` (or the file of `NXKIT_KNOB_FILE`) names `name`.
 pub(crate) fn knob(name: &str) -> bool {
     let bit = knob_bit(name);
     debug_assert!(bit != 0, "unknown knob {name}");
-    load_flags(&knobs().flags) & bit != 0
+    knob_bits() & bit != 0
 }
 
 /// The names of the knobs that are on now.
 pub(crate) fn knobs_on() -> Vec<&'static str> {
-    let flags = load_flags(&knobs().flags);
+    let flags = knob_bits();
     KNOBS
         .iter()
         .enumerate()
-        .filter(|(i, _)| flags & (1u128 << i) != 0)
+        .filter(|(i, _)| flags & (1u64 << i) != 0)
         .map(|(_, k)| *k)
         .collect()
 }
 
 struct Knobs {
-    flags: [AtomicU64; 2],
+    flags: AtomicU64,
     file: Option<PathBuf>,
     /// The live generation of the last read of `NXKIT_KNOB`.
     seen: AtomicU64,
-}
-
-fn load_flags(flags: &[AtomicU64; 2]) -> u128 {
-    u128::from(flags[0].load(Ordering::Relaxed))
-        | (u128::from(flags[1].load(Ordering::Relaxed)) << 64)
-}
-
-fn store_flags(dst: &[AtomicU64; 2], flags: u128) {
-    dst[0].store(flags as u64, Ordering::Relaxed);
-    dst[1].store((flags >> 64) as u64, Ordering::Relaxed);
 }
 
 fn knobs() -> &'static Knobs {
@@ -192,10 +207,7 @@ fn knobs() -> &'static Knobs {
     K.get_or_init(|| {
         let flags = set_pass_options(parse_knobs(&crate::settings::live().knob));
         Knobs {
-            flags: [
-                AtomicU64::new(flags as u64),
-                AtomicU64::new((flags >> 64) as u64),
-            ],
+            flags: AtomicU64::new(flags),
             file: crate::settings::env().knob_file.clone(),
             seen: AtomicU64::new(nxkit_abi::live::generation()),
         }
@@ -204,34 +216,34 @@ fn knobs() -> &'static Knobs {
 
 /// Hands the knobs that `nxkit-nvn` acts on to it: the two of the pass optimiser, which makes the plan, and the five
 /// of the render conditions, which it decides on the guest thread. Returns `flags`.
-fn set_pass_options(flags: u128) -> u128 {
+fn set_pass_options(flags: u64) -> u64 {
     use nxkit_nvn::rendercond::force;
     nxkit_nvn::passes::set_options(
-        flags & knob_bit("nopassmerge") == 0,
-        flags & knob_bit("noloadstore") == 0,
+        flags & KnobBits::NO_PASS_MERGE == 0,
+        flags & KnobBits::NO_LOAD_STORE == 0,
     );
-    let on = |name: &str, bit: u8| if flags & knob_bit(name) != 0 { bit } else { 0 };
+    let on = |k: u64, bit: u8| if flags & k != 0 { bit } else { 0 };
     force::set_force(
-        on("rcflag", force::RCFLAG)
-            | on("rcunk", force::RCUNK)
-            | on("rcall", force::RCALL)
-            | on("rcnostale", force::NOSTALE)
-            | on("rc3d", force::ONLY_3D),
+        on(KnobBits::RC_FLAG, force::RCFLAG)
+            | on(KnobBits::RC_UNK, force::RCUNK)
+            | on(KnobBits::RC_ALL, force::RCALL)
+            | on(KnobBits::RC_NO_STALE, force::NOSTALE)
+            | on(KnobBits::RC_3D, force::ONLY_3D),
     );
     flags
 }
 
-fn knob_bit(name: &str) -> u128 {
+fn knob_bit(name: &str) -> u64 {
     KNOBS
         .iter()
         .position(|k| *k == name)
-        .map_or(0, |i| 1u128 << i)
+        .map_or(0, |i| 1u64 << i)
 }
 
-fn parse_knobs(list: &str) -> u128 {
+fn parse_knobs(list: &str) -> u64 {
     list.split(',')
         .map(|s| knob_bit(s.trim()))
-        .fold(0u128, |a, b| a | b)
+        .fold(0u64, |a, b| a | b)
 }
 
 /// The pass range `[lo, hi)` of the `nobar` file.
@@ -264,13 +276,14 @@ pub(crate) fn refresh_knobs() {
         .as_ref()
         .and_then(|f| std::fs::read_to_string(f).ok())
     {
-        store_flags(&k.flags, set_pass_options(parse_knobs(&value)));
+        k.flags
+            .store(set_pass_options(parse_knobs(&value)), Ordering::Relaxed);
         return;
     }
     let now = nxkit_abi::live::generation();
     if k.seen.swap(now, Ordering::Relaxed) != now {
         let flags = set_pass_options(parse_knobs(&crate::settings::live().knob));
-        store_flags(&k.flags, flags);
+        k.flags.store(flags, Ordering::Relaxed);
     }
 }
 
@@ -509,10 +522,47 @@ mod tests {
 
     #[test]
     fn every_knob_has_its_own_bit() {
-        assert!(KNOBS.len() <= 128);
+        assert!(KNOBS.len() <= 64);
         for (i, k) in KNOBS.iter().enumerate() {
-            assert_eq!(knob_bit(k), 1u128 << i);
+            assert_eq!(knob_bit(k), 1u64 << i);
         }
+        assert_eq!(KnobBits::NO_DEPTH, knob_bit("nodepth"));
+        assert_eq!(KnobBits::NO_STENCIL, knob_bit("nostencil"));
+        assert_eq!(KnobBits::NO_CULL, knob_bit("nocull"));
+        assert_eq!(KnobBits::NO_SPLIT, knob_bit("nosplit"));
+        assert_eq!(KnobBits::NO_FEEDBACK, knob_bit("nofeedback"));
+        assert_eq!(KnobBits::NO_OFFSET, knob_bit("nooffset"));
+        assert_eq!(KnobBits::FLAT, knob_bit("flat"));
+        assert_eq!(KnobBits::NO_EQ, knob_bit("noeq"));
+        assert_eq!(KnobBits::PAINT, knob_bit("paint"));
+        assert_eq!(KnobBits::PAINT_DIR, knob_bit("paintdir"));
+        assert_eq!(KnobBits::CUBE_ARR, knob_bit("cubearr"));
+        assert_eq!(KnobBits::ALL_BAR, knob_bit("allbar"));
+        assert_eq!(KnobBits::NO_BARRIER, knob_bit("nobarrier"));
+        assert_eq!(KnobBits::NO_WAIT, knob_bit("nowait"));
+        assert_eq!(KnobBits::VS_BAR, knob_bit("vsbar"));
+        assert_eq!(KnobBits::NO_PASS_MERGE, knob_bit("nopassmerge"));
+        assert_eq!(KnobBits::NO_LOAD_STORE, knob_bit("noloadstore"));
+        assert_eq!(KnobBits::COVER_LOAD, knob_bit("coverload"));
+        assert_eq!(KnobBits::RC_FLAG, knob_bit("rcflag"));
+        assert_eq!(KnobBits::RC_UNK, knob_bit("rcunk"));
+        assert_eq!(KnobBits::RC_NO_GPU, knob_bit("rcnogpu"));
+        assert_eq!(KnobBits::RC_ALL, knob_bit("rcall"));
+        assert_eq!(KnobBits::RC_NO_STALE, knob_bit("rcnostale"));
+        assert_eq!(KnobBits::RC_3D, knob_bit("rc3d"));
+        assert_eq!(KnobBits::FRESH_ZERO, knob_bit("freshzero"));
+        assert_eq!(KnobBits::NO_SUPERSEDE, knob_bit("nosupersede"));
+        assert_eq!(KnobBits::NO_BZ, knob_bit("nobz"));
+        assert_eq!(KnobBits::MESH_VIS_ALL, knob_bit("meshvisall"));
+        assert_eq!(KnobBits::NAN_LOAD, knob_bit("nanload"));
+        assert_eq!(KnobBits::NAN_COMP, knob_bit("nancomp"));
+        assert_eq!(KnobBits::UBO_DUMP_ALL, knob_bit("ubodumpall"));
+        assert_eq!(KnobBits::FS_QUIET, knob_bit("fsquiet"));
+        assert_eq!(KnobBits::TUP_JX, knob_bit("tupjx"));
+        assert_eq!(KnobBits::TUP_JY, knob_bit("tupjy"));
+        assert_eq!(KnobBits::TUP_MX, knob_bit("tupmx"));
+        assert_eq!(KnobBits::TUP_MY, knob_bit("tupmy"));
+        assert_eq!(KnobBits::IMG_FULL, knob_bit("imgfull"));
         assert_eq!(knob_bit("unknown"), 0);
         assert_eq!(
             parse_knobs("nocull, noeq"),

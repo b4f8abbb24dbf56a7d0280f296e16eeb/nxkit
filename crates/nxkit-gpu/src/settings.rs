@@ -221,17 +221,9 @@ pub struct GpuEnv {
     pub copyback: bool,
     /// `NXKIT_COPYBACK_MAX_MB` (128): the storage MiB that one frame may copy back.
     pub copyback_max_mb: u64,
-    /// `NXKIT_PRIVATE` as given (`1`, `0`, `track`; defaults to `1`). The mode is read from it in `private`.
-    pub private: Option<String>,
     /// `NXKIT_GPU_BUFFER`: one no-copy Metal buffer per NVN memory pool (`pools`, the default) or one buffer over the whole
     /// guest range (`whole`). Only the pool pages are wired (`docs/plans/gpu-buffer-per-pool.md`).
     pub gpu_buffer_pools: bool,
-    /// `NXKIT_PRIVATE_AHEAD` (1): the frames the mirror may run ahead.
-    pub private_ahead: u64,
-    /// `NXKIT_PRIVATE_LATE` (on unless `0`): results one frame late.
-    pub private_late: bool,
-    /// `NXKIT_PRIVATE_READOPEN` (on unless `0`): reads without a trap.
-    pub private_read_open: bool,
     /// `NXKIT_DIAG_DIR` (`/tmp/fmap`): where the diagnostics write files.
     pub diag_dir: PathBuf,
     /// `NXKIT_KNOB_FILE`: a file with more knobs, read every frame.
@@ -312,17 +304,9 @@ impl GpuEnv {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(128),
-            private: env.var("NXKIT_PRIVATE").ok(),
             gpu_buffer_pools: !env
                 .var("NXKIT_GPU_BUFFER")
                 .is_ok_and(|v| v.trim() == "whole"),
-            private_ahead: env
-                .var("NXKIT_PRIVATE_AHEAD")
-                .ok()
-                .and_then(|v| v.trim().parse::<u64>().ok())
-                .unwrap_or(1),
-            private_late: not_zero("NXKIT_PRIVATE_LATE"),
-            private_read_open: not_zero("NXKIT_PRIVATE_READOPEN"),
             diag_dir: env
                 .var_os("NXKIT_DIAG_DIR")
                 .map_or_else(|| PathBuf::from("/tmp/fmap"), PathBuf::from),

@@ -119,104 +119,6 @@ impl Gpu {
         (first_write, gpu_wrote, dirty)
     }
 
-    /// Registers the early cuts of the frame at the batch: the pages that a cut releases when its prefix is complete.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn register_early_cuts(
-        &self,
-        early: &mut crate::private::EarlyPlan,
-        ends: &[usize],
-        batch: &mut nxkit_metal::Batch,
-        fence: u64,
-        dirty: &FastMap<TexId, (Dirty, usize)>,
-        frame: &Frame,
-        view: &dyn EncodeView,
-    ) {
-        let mut excluded: Vec<(u64, u64)> = Vec::new();
-        let ids = dirty
-            .keys()
-            .copied()
-            .chain(frame.cmds.iter().filter_map(|c| match c {
-                Cmd::CpuRead(id) => Some(*id),
-                _ => None,
-            }));
-        for id in ids {
-            if let Ok(rec) = view.record(id) {
-                excluded.push((rec.address.get(), rec.end()));
-            }
-        }
-        crate::private::early_exclude(&mut early.cuts, &excluded, &self.guest.address_map());
-        let mut registered = Vec::new();
-        for cut in std::mem::take(&mut early.cuts) {
-            let end = cut.after_pass + 1;
-            let count = ends.iter().position(|e| *e == end).map_or(0, |i| i + 2);
-            if batch.on_prefix_complete(
-                count,
-                crate::private::early_release(fence, cut.pages.clone()),
-            ) {
-                registered.push(cut);
-            }
-        }
-        early.cuts = registered;
-    }
-
-    /// `NXKIT_PRIVATE=1`: the pages that the CPU wrote since the frame before go into the mirror.
-    pub(super) fn copy_in_pages(
-        &self,
-        pools: &Arc<GuestPools>,
-        first: &mut CommandBuffer,
-        scratch: &Scratch,
-        stats: &mut EncodeStats,
-    ) {
-        if let Some(o) = pools.overlay() {
-            let (jobs, lost) = crate::private::copy_in_jobs(o);
-            if !jobs.is_empty() || lost > 0 {
-                let done = nxkit_metal::ArgumentTable::new(&self.ctx, 31, 0)
-                    .ok()
-                    .and_then(|t| {
-                        crate::private::encode_copy_in(&self.pipelines, first, &t, scratch, &jobs)
-                            .ok()
-                    });
-                match done {
-                    Some(n) => crate::private::note_copy_in(n, lost),
-                    None => {
-                        stats.skip(Skip::Encode);
-                        crate::private::note_copy_in(0, lost + jobs.len() as u32);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Results one frame late: the copy of the late pages at the start of the frame, with the jobs for its end.
-    pub(super) fn late_copies_start(
-        &self,
-        pools: &Arc<GuestPools>,
-        first: &mut CommandBuffer,
-        scratch: &Scratch,
-        stats: &mut EncodeStats,
-    ) -> Option<(
-        Vec<crate::private::CopyJob>,
-        Vec<crate::private::CopyJob>,
-        u64,
-        u64,
-    )> {
-        let mut late_copies = pools
-            .overlay()
-            .and_then(|o| crate::private::late_copy_jobs(o));
-        if let Some((start, ..)) = &late_copies {
-            let ok = nxkit_metal::ArgumentTable::new(&self.ctx, 31, 0)
-                .ok()
-                .and_then(|t| {
-                    crate::private::encode_copy_in(&self.pipelines, first, &t, scratch, start).ok()
-                });
-            if ok.is_none() {
-                stats.skip(Skip::Encode);
-                late_copies = None;
-            }
-        }
-        late_copies
-    }
-
     /// Uploads the textures that the guest changed, scaled or plain, into the first command buffer. Returns the
     /// textures that were deswizzled.
     pub(super) fn upload_textures(
@@ -230,7 +132,8 @@ impl Gpu {
     ) -> Vec<TexId> {
         let mut deswizzled = Vec::new();
         self.transfer.begin_frame();
-        let mut zeroer = freshzero::Zeroer::new(crate::knob("freshzero"));
+        let mut zeroer =
+            freshzero::Zeroer::new(crate::diag::knob_on(crate::diag::KnobBits::FRESH_ZERO));
         let mut scaled_queued = Vec::new();
         for (id, res) in textures {
             let Ok(rec) = view.record(*id) else { continue };
@@ -350,51 +253,5 @@ impl Gpu {
             }
         }
         deswizzled
-    }
-
-    /// The end of the frame in the private mode: the late stage pages and the late copies go in again.
-    pub(super) fn late_stage_end(
-        &self,
-        pools: &Arc<GuestPools>,
-        first: &mut CommandBuffer,
-        rest: &mut [CommandBuffer],
-        scratch: &Scratch,
-        late_copies: &Option<(
-            Vec<crate::private::CopyJob>,
-            Vec<crate::private::CopyJob>,
-            u64,
-            u64,
-        )>,
-        stats: &mut EncodeStats,
-    ) {
-        if let Some(o) = pools.overlay() {
-            let jobs = crate::private::late_stage(o);
-            if !jobs.is_empty() {
-                let ok = nxkit_metal::ArgumentTable::new(&self.ctx, 31, 0)
-                    .ok()
-                    .and_then(|t| {
-                        crate::private::encode_copy_in(&self.pipelines, first, &t, scratch, &jobs)
-                            .ok()
-                    });
-                if ok.is_none() {
-                    stats.skip(Skip::Encode);
-                }
-            }
-        }
-        if let (Some((_, end, start_at, end_at)), Some(o)) = (&late_copies, pools.overlay()) {
-            let cb = match rest.last_mut() {
-                Some(cb) => cb,
-                None => &mut *first,
-            };
-            let ok = nxkit_metal::ArgumentTable::new(&self.ctx, 31, 0)
-                .ok()
-                .and_then(|t| {
-                    crate::private::encode_copy_in(&self.pipelines, cb, &t, scratch, end).ok()
-                });
-            match ok {
-                Some(_) => crate::private::late_copies_encoded(o.frame(), *start_at, *end_at),
-                None => stats.skip(Skip::Encode),
-            }
-        }
     }
 }

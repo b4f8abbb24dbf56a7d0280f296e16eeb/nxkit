@@ -59,9 +59,6 @@ fn a_capture_after_the_host_parts_starts() {
     let guest = nxkit_metal::GuestMemory::allocate(&ctx, 1 << 30);
     println!("guest {}", guest.is_ok());
     probe("guest", &ctx);
-    let mirror = nxkit_metal::Mirror::new(&ctx, 1 << 30);
-    println!("mirror {}", mirror.is_ok());
-    probe("mirror", &ctx);
     let ring = nxkit_metal::FrameRing::new(&ctx);
     println!("ring {}", ring.is_ok());
     probe("ring", &ctx);

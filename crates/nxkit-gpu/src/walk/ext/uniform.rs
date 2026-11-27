@@ -119,28 +119,8 @@ impl Walker {
             return snapshot.clone();
         }
         let end = addr + u64::from(size);
-        // With the mirror, a range that a frame wrote on the GPU holds stale bytes in guest memory: the draw binds the
-        // mirror, which has the current ones, so there is nothing to copy.
-        if crate::private::mirrored()
-            && let Ok(host) = self.map.host_address(addr, u64::from(size))
-            && crate::private::gpu_owned(host, u64::from(size))
-        {
-            self.snaps.borrow_mut().insert(key, None);
-            return None;
-        }
-        // A partial update does not reduce the bound range. Its unchanged tail can contain constants that the
-        // shader still reads. Copying only the updated prefix makes those reads escape the scratch allocation.
-        // With the overlap on, every bound block gets its copy: the CPU may write it for the next frame while the GPU
-        // still reads this one.
-        // A range whose pages are all private is read from the mirror, which holds the bytes of the flush: only an inline
-        // update makes it a copy.
-        let private = self.copy_all
-            && crate::private::early()
-            && self
-                .map
-                .host_address(addr, u64::from(size))
-                .is_ok_and(|host| crate::private::mirror_covers(host, u64::from(size)));
-        if (!self.copy_all || private) && !self.updated.iter().any(|(s, e)| addr < *e && *s < end) {
+        // Only ranges with inline UpdateUniformBuffer commands get snapshotted.
+        if !self.copy_all && !self.updated.iter().any(|(s, e)| addr < *e && *s < end) {
             // Most bound blocks have no inline updates. Remember that result as well: scanning the update
             // history for every UBO of every draw otherwise dominates the command walker on large frames.
             self.snaps.borrow_mut().insert(key, None);
