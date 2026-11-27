@@ -61,6 +61,7 @@ mod order;
 mod pieces;
 mod vpools;
 mod vwatch;
+mod worker;
 pub(crate) use vpools::VMode;
 
 /// Guest memory for the front end: the range that the host named with `nxkit_abi::guest::set_range`.
@@ -223,6 +224,8 @@ pub(crate) struct Gpu {
     writes_dirty: AtomicBool,
     /// The virtual memory pools (`vpools`).
     vpools: vpools::VPools,
+    /// Persistent worker for speculative prewalk alongside front-end predecode.
+    prewalk_worker: worker::PrewalkWorker,
     /// The guest address of an initialised `NVNtexture` to its id in the resource table. The texture group maintains it.
     pub(crate) textures: Registry<TexId>,
     /// The guest address of an initialised `NVNprogram` to its stages. The program group maintains it.
@@ -262,6 +265,7 @@ impl Gpu {
             queue_flush: super::qflush::QueueFlush::default(),
             pending_writes: Mutex::new(Vec::new()),
             pending_recorded: Mutex::new(Vec::new()),
+            prewalk_worker: worker::PrewalkWorker::new(),
             writes_dirty: AtomicBool::new(false),
             vpools,
             textures: Registry::new(),

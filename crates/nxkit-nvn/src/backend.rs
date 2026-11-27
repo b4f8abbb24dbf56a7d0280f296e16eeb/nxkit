@@ -204,6 +204,16 @@ pub trait Backend: Send + Sync {
     /// is dropped. The default ignores it.
     fn unmap_pool_window(&self, _host: u64, _len: u64) {}
 
+    /// Speculatively walks `handles` for a held submit on `queue` without mutating guest memory or queue state.
+    fn prewalk<'a>(
+        &'a self,
+        _queue: u64,
+        _handles: &'a [CommandHandle],
+        _origin_lower_left: bool,
+    ) -> Option<Deferred<'a>> {
+        None
+    }
+
     /// A frame ends. `fence` is the number of this flush. The backend encodes `frame` as `plan` says and marks
     /// `fence` done when the GPU has finished. `cx` has the textures and the descriptors the frame refers to.
     fn flush_frame(

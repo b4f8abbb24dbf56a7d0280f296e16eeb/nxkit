@@ -156,7 +156,35 @@ impl Gpu {
             );
         }
         let r = self.pump(&mut front, &mut gate);
+        let pre =
+            if r.is_ok() && gate.on && gate.held.iter().filter(|h| h.queue == queue).count() == 1 {
+                gate.held.iter().find(|h| h.queue == queue).and_then(|h| {
+                    if let Op::Submit { handles, origin } = &h.op {
+                        Some((handles.clone(), *origin))
+                    } else {
+                        None
+                    }
+                })
+            } else {
+                None
+            };
         drop(gate);
+        if let Some((pre_handles, pre_origin)) = pre {
+            let deferred = self.backend.prewalk(queue, &pre_handles, pre_origin);
+            let qos = nxkit_hos::sys::current_qos();
+            let bg = deferred.map(|run| {
+                let b: Box<dyn FnOnce() + Send + '_> = Box::new(move || {
+                    if let Some(q) = qos {
+                        nxkit_hos::sys::set_current_qos(q);
+                    }
+                    run();
+                });
+                b
+            });
+            self.prewalk_worker.run_with(bg, || {
+                let _ = front.predecode_on(queue as usize, &pre_handles);
+            });
+        }
         r
     }
 

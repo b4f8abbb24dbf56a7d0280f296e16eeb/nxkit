@@ -8,6 +8,7 @@
 //! runs the pass analysis and keeps the frame for the backend. The next [`FrontEnd::begin_frame`] drops the frame
 //! and keeps its memory.
 
+mod predecode;
 pub mod texlife;
 use std::collections::HashMap;
 

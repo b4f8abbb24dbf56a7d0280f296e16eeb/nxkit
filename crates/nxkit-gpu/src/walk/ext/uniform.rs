@@ -6,6 +6,10 @@ impl Walker {
     /// The command writes its bytes into the buffer when the GPU runs it. The walker writes them now and remembers the
     /// range, so that the draws that bind it get the bytes they saw.
     pub(super) fn update_uniform<M: GuestMem>(&mut self, mem: &mut M, x: &Ext) {
+        if self.prewalking {
+            self.prewalk_aborted = true;
+            return;
+        }
         self.track
             .update(x, self.out.draws.len(), self.out.dispatches.len());
         let mut bytes = std::mem::take(&mut self.update_bytes);
@@ -43,6 +47,7 @@ impl Walker {
         if mem.write(host, bytes).is_err() {
             return;
         }
+        self.updated_epoch = self.updated_epoch.wrapping_add(1);
         let end = at + bytes.len() as u64;
         self.snaps
             .get_mut()
@@ -125,6 +130,11 @@ impl Walker {
             // history for every UBO of every draw otherwise dominates the command walker on large frames.
             self.snaps.borrow_mut().insert(key, None);
             p.count(&p.snap_none, 1);
+            return None;
+        }
+        if self.prewalking {
+            // Defer snapshot capture to `apply_prewalked` so guest memory reads see post-CPU state cleanly.
+            self.prewalk_needs_snaps.set(true);
             return None;
         }
         let host = self.map.host_address(addr, u64::from(size)).ok()?;

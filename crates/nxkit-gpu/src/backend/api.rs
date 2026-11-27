@@ -92,6 +92,17 @@ impl Backend for GpuBackend {
         })
     }
 
+    fn prewalk<'a>(
+        &'a self,
+        queue: u64,
+        handles: &'a [CommandHandle],
+        origin_lower_left: bool,
+    ) -> Option<Deferred<'a>> {
+        self.walk_later(queue, origin_lower_left, move |w, mem| {
+            w.prewalk(mem, queue, handles, origin_lower_left)
+        })
+    }
+
     fn splits(&self) -> bool {
         true
     }

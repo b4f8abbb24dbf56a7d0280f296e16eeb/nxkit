@@ -264,7 +264,7 @@ impl Gpu {
             icbs: Mutex::new(Icbs::default()),
             barriers: BarrierState::default(),
             ring: {
-                let mut ring = BatchRing::new(ctx, threads * CHUNKS_PER_THREAD + 1)?;
+                let mut ring = BatchRing::new(ctx, threads * CHUNKS_PER_THREAD + 2)?;
                 ring.set_hooks(config.batch_hooks);
                 ring
             },

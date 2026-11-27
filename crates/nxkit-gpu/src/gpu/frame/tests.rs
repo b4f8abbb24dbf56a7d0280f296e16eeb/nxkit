@@ -34,3 +34,25 @@ fn no_lead_chunk_for_a_short_frame_one_chunk_a_full_ring_or_a_big_first_pass() {
     );
     assert_eq!(e, vec![1, 6, 10]);
 }
+
+#[test]
+fn lead_chunk_fits_alongside_full_worker_split_and_upload_buffer() {
+    let threads = 6;
+    let max_buffers = threads + 2;
+    let weights = vec![10u32; 180];
+    let mut ends = jobs::split(&weights, threads);
+    assert_eq!(ends.len(), threads);
+    assert!(lead_chunk(&weights, &mut ends, max_buffers));
+    assert_eq!(ends.len(), threads + 1);
+    assert!(ends.len() < max_buffers);
+}
+
+#[test]
+fn already_small_first_chunk_streams_without_adding_a_split() {
+    let mut weights = vec![2u32; 58];
+    weights.extend(vec![100u32; 40]);
+    let mut ends = vec![58, 70, 84, 98];
+    let orig = ends.clone();
+    assert!(lead_chunk(&weights, &mut ends, 8));
+    assert_eq!(ends, orig);
+}

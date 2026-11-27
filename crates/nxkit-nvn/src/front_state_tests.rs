@@ -123,3 +123,28 @@ fn a_hit_skips_the_check_of_its_references_until_a_texture_changes() {
     };
     assert_eq!(f.frame().list(reads), [b]);
 }
+
+#[test]
+fn predecode_on_warms_cache_without_mutating_frame_and_matches_direct_submit() {
+    let mut f = fe();
+    let c = tex(&mut f, 0x10_0000);
+    let t_c = targets(&f, &[c]);
+    let h = record(&mut f, CMD, &[t_c, Record::Draw, Record::Draw]);
+    f.begin_frame();
+    f.predecode_on(0, &[h]).unwrap();
+    assert!(f.frame().cmds.is_empty());
+    let stats_after_predecode = f.cache().stats;
+    assert_eq!(stats_after_predecode.misses, 1);
+
+    f.submit_on(0, h).unwrap();
+    assert_eq!(f.cache().stats.misses, stats_after_predecode.misses);
+    let predecoded = f.frame().cmds.clone();
+
+    let mut g = fe();
+    let gc = tex(&mut g, 0x10_0000);
+    let gt_c = targets(&g, &[gc]);
+    let gh = record(&mut g, CMD, &[gt_c, Record::Draw, Record::Draw]);
+    g.begin_frame();
+    g.submit_on(0, gh).unwrap();
+    assert_eq!(predecoded, g.frame().cmds);
+}

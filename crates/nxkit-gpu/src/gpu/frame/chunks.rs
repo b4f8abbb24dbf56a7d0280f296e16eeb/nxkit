@@ -23,12 +23,11 @@ pub(super) const LEAD_SHARE: u64 = 8;
 /// The frames with fewer passes than this are not streamed: their encode is short.
 pub(super) const STREAM_MIN_PASSES: usize = 8;
 
-/// Puts a lead chunk in front of `ends` (the end of each chunk): the first passes up to about one in [`LEAD_SHARE`] of
-/// the weight. Returns true when the lead was added, which needs at least [`STREAM_MIN_PASSES`] passes, a first chunk
-/// that is larger than the lead, one chunk more after it (the last command buffer is never in the streamed group), and
-/// room for `1 + ends.len() + 1` command buffers within `max_buffers`.
+/// Ensures a small lead chunk stands at the front of `ends` (the end of each chunk): the first passes up to about one
+/// in [`LEAD_SHARE`] of the weight, or the existing first chunk when it is already small enough (`<= total / 4`) to
+/// stream directly. Returns true when streaming is worthwhile and fits `max_buffers`.
 pub(super) fn lead_chunk(weights: &[u32], ends: &mut Vec<usize>, max_buffers: usize) -> bool {
-    if weights.len() < STREAM_MIN_PASSES || ends.len() < 2 || 2 + ends.len() > max_buffers {
+    if weights.len() < STREAM_MIN_PASSES || ends.len() < 2 {
         return false;
     }
     let total: u64 = weights.iter().map(|w| u64::from(*w)).sum();
@@ -41,11 +40,15 @@ pub(super) fn lead_chunk(weights: &[u32], ends: &mut Vec<usize>, max_buffers: us
             break;
         }
     }
-    if lead >= ends[0] {
-        return false;
+    if lead < ends[0] {
+        if 2 + ends.len() > max_buffers {
+            return false;
+        }
+        ends.insert(0, lead);
+        return true;
     }
-    ends.insert(0, lead);
-    true
+    let first_weight: u64 = weights[..ends[0]].iter().map(|w| u64::from(*w)).sum();
+    first_weight <= total / 4 && ends.len() < max_buffers
 }
 
 pub(super) fn run_chunk(

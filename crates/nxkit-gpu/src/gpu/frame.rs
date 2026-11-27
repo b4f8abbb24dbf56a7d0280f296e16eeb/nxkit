@@ -135,8 +135,9 @@ impl Gpu {
             jobs::split(&weights, self.threads * CHUNKS_PER_THREAD)
         };
         // The first part of the frame is committed while the rest is encoded (`stream_commit`): a small lead chunk comes
-        // first, so that the group of the first command buffer (uploads) and the lead chunk is ready early.
-        let max_buffers = self.threads * CHUNKS_PER_THREAD + 1;
+        // first, so that the group of the first command buffer (uploads) and the lead chunk is ready early. The ring
+        // holds one upload buffer, one lead-chunk buffer, and `threads * CHUNKS_PER_THREAD` worker chunk buffers.
+        let max_buffers = self.threads * CHUNKS_PER_THREAD + 2;
         let stream = stream_enabled() && lead_chunk(&weights, &mut ends, max_buffers);
         let t_ring = Instant::now();
         let mut batch = self.ring.begin(1 + ends.len())?;

@@ -24,6 +24,7 @@ mod ext;
 mod feedback;
 mod objects;
 mod origin;
+mod prewalk;
 mod prof;
 mod programs;
 
@@ -220,6 +221,18 @@ pub(crate) struct Walker {
     stopped: bool,
     /// The ranges that transform feedback writes (`feedback`).
     feedback: feedback::FeedbackRanges,
+    /// Monotonic counter incremented when a program is bound or released.
+    prog_epoch: u64,
+    /// Monotonic counter incremented when [`Self::write_update`] mutates guest memory.
+    updated_epoch: u64,
+    /// True during a speculative [`Walker::prewalk`] so side-effecting ops abort instead of mutating guest memory.
+    prewalking: bool,
+    /// Set by side-effecting ops encountered during [`Walker::prewalk`].
+    prewalk_aborted: bool,
+    /// Set during [`Walker::prewalk`] when a bound UBO overlaps `self.updated` and needs snapshot refresh on apply.
+    prewalk_needs_snaps: std::cell::Cell<bool>,
+    /// Cached speculative walk per held queue, consumed by [`Walker::submit`] if all preconditions match.
+    prewalked: FastMap<u64, prewalk::PreWalked>,
 }
 
 impl Walker {
@@ -252,6 +265,12 @@ impl Walker {
             at: Vec::new(),
             stopped: false,
             feedback: feedback::FeedbackRanges::default(),
+            prog_epoch: 0,
+            updated_epoch: 0,
+            prewalking: false,
+            prewalk_aborted: false,
+            prewalk_needs_snaps: std::cell::Cell::new(false),
+            prewalked: FastMap::default(),
         }
         .with_knobs()
     }
@@ -267,10 +286,14 @@ impl Walker {
     }
 
     pub(crate) fn program_set(&mut self, program: u64, keys: &[StageKey]) {
+        self.prog_epoch = self.prog_epoch.wrapping_add(1);
+        self.prewalked.clear();
         self.programs.set(program, keys);
     }
 
     pub(crate) fn program_released(&mut self, program: u64) {
+        self.prog_epoch = self.prog_epoch.wrapping_add(1);
+        self.prewalked.clear();
         self.programs.release(program);
     }
 
@@ -302,6 +325,9 @@ impl Walker {
         self.drain_invalidations();
         self.read_knobs();
         self.feedback.tick();
+        if self.apply_prewalked(mem, queue, handles, started) {
+            return;
+        }
         let records = self.counters.records;
         let (draws, dispatches) = (self.out.draws.len(), self.out.dispatches.len());
         // CPU writes between submits do not have UpdateUniform records to invalidate cached snapshots.
@@ -403,6 +429,7 @@ impl Walker {
     /// The detail of the commands since the last call. The walker starts the next frame empty.
     pub(crate) fn take(&mut self) -> FrameDetail {
         self.frame_snaps.get_mut().clear();
+        self.prewalked.clear();
         std::mem::take(&mut self.out)
     }
 
@@ -423,6 +450,9 @@ impl Walker {
     fn walk_records<M: GuestMem>(&mut self, mem: &mut M, st: &mut State, handle: u64, depth: u32) {
         let mut pos = handle;
         for _ in 0..MAX_RECORDS {
+            if self.prewalking && self.prewalk_aborted {
+                return;
+            }
             if let Some(stop) = &self.stop {
                 let d = depth as usize;
                 self.at.truncate(d);
@@ -449,7 +479,7 @@ impl Walker {
                 }
                 Record::Call(h) => {
                     self.run(mem, st, h, depth + 1);
-                    if self.stopped {
+                    if self.stopped || (self.prewalking && self.prewalk_aborted) {
                         return;
                     }
                 }
@@ -457,6 +487,9 @@ impl Walker {
                     let t = self.prof.start();
                     self.ext(mem, st, &x);
                     self.prof.lap(&self.prof.apply_ns, t);
+                    if self.prewalking && self.prewalk_aborted {
+                        return;
+                    }
                 }
                 other => {
                     let t = self.prof.start();

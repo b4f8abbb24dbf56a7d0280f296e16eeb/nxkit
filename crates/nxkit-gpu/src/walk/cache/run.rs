@@ -44,6 +44,9 @@ impl Walker {
     pub(in crate::walk) fn drain_invalidations(&mut self) {
         let mut ranges = std::mem::take(&mut self.scratch_ranges);
         self.invalidations.drain(&mut ranges);
+        if !ranges.is_empty() {
+            self.prewalked.clear();
+        }
         for (start, end) in ranges.drain(..) {
             self.cache.invalidate(start, end);
         }
@@ -72,7 +75,7 @@ impl Walker {
         st: &mut State,
         handle: u64,
     ) {
-        if self.verify && self.cache_on {
+        if self.verify && self.cache_on && !self.bypass {
             self.verify_top(mem, st, handle);
             return;
         }

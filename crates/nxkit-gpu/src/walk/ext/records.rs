@@ -248,10 +248,18 @@ impl Walker {
             // that their readers are left out. A recording with these records is no template: the walk of each submit
             // must see them.
             ExtCode::TransformFeedbackBuffer => {
+                if self.prewalking {
+                    self.prewalk_aborted = true;
+                    return;
+                }
                 self.track.truncated();
                 self.feedback.bind(x.arg, x.word64(0), x.word64(2));
             }
             ExtCode::TransformFeedback => {
+                if self.prewalking {
+                    self.prewalk_aborted = true;
+                    return;
+                }
                 self.track.truncated();
                 // An end or a pause saves the state after the last capture draw.
                 if let Some(ctl) = self.feedback.control(x.arg, x.word64(0))

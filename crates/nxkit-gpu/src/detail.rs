@@ -511,6 +511,22 @@ pub struct FrameDetail {
     pub reports: Vec<CounterReport>,
 }
 
+impl FrameDetail {
+    /// Appends the walked commands of another detail, offsetting `runs` by the existing draw count.
+    pub(crate) fn append(&mut self, mut other: Self) {
+        let draw_base = self.draws.len() as u32;
+        self.draws.append(&mut other.draws);
+        self.clears.append(&mut other.clears);
+        self.copies.append(&mut other.copies);
+        self.dispatches.append(&mut other.dispatches);
+        self.reports.append(&mut other.reports);
+        self.runs.extend(other.runs.into_iter().map(|mut r| {
+            r.first_draw += draw_base;
+            r
+        }));
+    }
+}
+
 /// The [`CounterReport::kind`] of `nvnCommandBufferReportValue`: the counter is [`CounterReport::value`].
 pub const REPORT_VALUE: u32 = u32::MAX;
 

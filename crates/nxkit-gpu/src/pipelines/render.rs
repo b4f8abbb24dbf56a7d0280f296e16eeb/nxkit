@@ -205,15 +205,10 @@ impl Pipelines {
             let key = swapped_key(key, vs.swap, fs.map_or(0, |f| f.swap));
             return self.render_swapped(key, d, vs, fs, &mut desc);
         }
-        // A draw that tests the depth for `equal` repeats the geometry of a depth prepass. Left out, it leaves the prepass
-        // depth behind with nothing drawn over it, and whatever was there before shows through (in Ocarina of Time the
-        // sky, values 9 to 19, which made the first minute white while the pipelines compiled). It waits for its
-        // pipeline in the encode instead.
         // A draw with rasterizer discard writes buffers that later draws read (Xenoblade Chronicles 3 skins its
-        // characters so): it waits too.
-        let equal_depth = d.depth_stencil.depth_test && d.depth_stencil.depth_func == 3;
-        if !self.sync_only.load(Ordering::Relaxed) && async_on() && !icb && !equal_depth && !discard
-        {
+        // characters so): it waits synchronously. Regular draws (including `equal_depth` post-prepass geometry) compile
+        // asynchronously on the background threads when `async_on()` holds, avoiding multi-second stalls on `nxkit-enc`.
+        if !self.sync_only.load(Ordering::Relaxed) && async_on() && !icb && !discard {
             let fallback =
                 class != TopologyClass::Point && falls_back(&self.topology_fallbacks, key, vertex);
             if let Some(p) =
