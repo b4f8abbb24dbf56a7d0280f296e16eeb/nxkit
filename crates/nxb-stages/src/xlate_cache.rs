@@ -176,6 +176,9 @@ pub(crate) fn translator_id(chain: &str) -> String {
             .unwrap_or_default()
             .as_bytes(),
     );
+    if std::env::var_os("NXB_NO_BORDER").is_some_and(|v| v != "0") {
+        h.update(b"\0no-border");
+    }
     nxb_model::to_hex(&h.finalize().0)
 }
 

@@ -425,7 +425,6 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// The border twins of the samplers that a plain sample uses, then the border block.
     fn border(&mut self, props: &Props) -> R<()> {
         let mut bit = 0u32;
         let keys: Vec<(i32, i32, bool)> = self.usage.plain_sample.iter().copied().collect();
@@ -545,7 +544,9 @@ pub fn build(
             b.image(d)?;
         }
     }
-    b.border(props)?;
+    if std::env::var_os("NXB_NO_BORDER").is_none_or(|v| v == "0") {
+        b.border(props)?;
+    }
     if stage == "ps" {
         b.member("constant uint*", abi::BLENDZ_MEMBER, 1, Kind::BlendZ);
         b.res.blendz = true;
