@@ -55,6 +55,16 @@ impl Default for JobOptions {
     }
 }
 
+impl JobOptions {
+    /// Reads `XLATE_DEBUG` and `XLATE_REDUCED` (`0` disables each flag; both default to `true`).
+    pub fn from_env() -> Self {
+        Self {
+            debug: !matches!(std::env::var("XLATE_DEBUG").as_deref(), Ok("0")),
+            reduced: !matches!(std::env::var("XLATE_REDUCED").as_deref(), Ok("0")),
+        }
+    }
+}
+
 fn u32_at(b: &[u8], o: usize) -> Option<u32> {
     b.get(o..o + 4)
         .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))

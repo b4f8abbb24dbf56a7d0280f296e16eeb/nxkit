@@ -17,14 +17,14 @@ pub struct TargetConv {
 /// `ios_metal.py`). A source within the default limit compiles to the same bytes with it, so the record does not name it.
 pub const BRACKET_DEPTH: &str = "-fbracket-depth=1024";
 
-/// The Mac convention: `metal -c -O1 -fmetal-math-mode=relaxed -fpreserve-invariance -fwrapv`, then `metallib` (RM 3.3).
+/// The Mac convention: `metal -c -O2 -fmetal-math-mode=relaxed -fpreserve-invariance -fwrapv`, then `metallib` (RM 3.3).
 /// Relaxed math keeps NaN and Inf: the shader code of the console relies on them (`0 x Inf`, the `isnan` guard of a
 /// texture coordinate), and fast math may fold both away.
 pub const MAC: TargetConv = TargetConv {
     target: Target::Mac,
     compile_flags: &[
         "-c",
-        "-O1",
+        "-O2",
         "-fmetal-math-mode=relaxed",
         "-fpreserve-invariance",
         "-fwrapv",
@@ -32,12 +32,12 @@ pub const MAC: TargetConv = TargetConv {
     ],
 };
 
-/// The iOS convention (`dm/ios/tools/ios_metal.py`): iOS 18, relaxed math (NaN and Inf kept), invariance, `-O1`.
+/// The iOS convention (`dm/ios/tools/ios_metal.py`): iOS 18, relaxed math (NaN and Inf kept), invariance, `-O2`.
 pub const IOS: TargetConv = TargetConv {
     target: Target::Ios,
     compile_flags: &[
         "-c",
-        "-O1",
+        "-O2",
         "-mios-version-min=18.0",
         "-fmetal-math-mode=relaxed",
         "-fpreserve-invariance",
@@ -81,12 +81,12 @@ mod tests {
     fn mac_record_matches_python() {
         assert_eq!(
             MAC.record(),
-            "xcrun -sdk macosx metal -c -O1 -fmetal-math-mode=relaxed -fpreserve-invariance -fwrapv; xcrun -sdk macosx metallib"
+            "xcrun -sdk macosx metal -c -O2 -fmetal-math-mode=relaxed -fpreserve-invariance -fwrapv; xcrun -sdk macosx metallib"
         );
         assert_eq!(
             MAC.pch_flags(),
             [
-                "-O1",
+                "-O2",
                 "-fmetal-math-mode=relaxed",
                 "-fpreserve-invariance",
                 "-fwrapv",
@@ -95,7 +95,7 @@ mod tests {
         );
         assert_eq!(
             IOS.record(),
-            "xcrun -sdk iphoneos metal -c -O1 -mios-version-min=18.0 -fmetal-math-mode=relaxed -fpreserve-invariance -fwrapv; xcrun -sdk iphoneos metallib"
+            "xcrun -sdk iphoneos metal -c -O2 -mios-version-min=18.0 -fmetal-math-mode=relaxed -fpreserve-invariance -fwrapv; xcrun -sdk iphoneos metallib"
         );
     }
 

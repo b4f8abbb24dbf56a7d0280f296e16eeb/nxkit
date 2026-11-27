@@ -19,7 +19,7 @@ fn job(s: &Shared, k: &str) -> Result<Job, String> {
         &rec,
         s.inputs.facts.get(k),
         &format!("{k}.bin"),
-        JobOptions::default(),
+        JobOptions::from_env(),
     )
     .map_err(|e| e.0)
 }

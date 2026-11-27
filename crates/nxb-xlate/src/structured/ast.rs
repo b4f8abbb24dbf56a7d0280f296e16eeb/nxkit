@@ -275,6 +275,19 @@ impl Ast {
         self.block_mut(b).ty = ty;
     }
 
+    pub fn set_assign_src(&mut self, assign: A, new_src: A) {
+        if let Kind::Assign { src, .. } = &mut self.node_mut(assign).kind {
+            *src = new_src;
+        }
+    }
+
+    pub fn op_sources_mut(&mut self, op: A) -> Option<&mut Vec<A>> {
+        match &mut self.node_mut(op).kind {
+            Kind::Operation(o) => Some(&mut o.sources),
+            _ => None,
+        }
+    }
+
     // ---- list operations (`Add`, `AddFirst`, `AddBefore`, `AddAfter`, `Remove`) ----
 
     fn attach(&mut self, block: A, node: A) -> Result<(), String> {

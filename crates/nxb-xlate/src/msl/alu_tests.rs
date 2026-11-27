@@ -318,6 +318,106 @@ fn pack_half2_alu_lowers_to_native_half2() {
         "{fma_msl}"
     );
 
+    let min_msl = make(Inst::Minimum, false, false);
+    assert!(
+        min_msl.contains("as_type<uint>(min(as_type<half2>("),
+        "{min_msl}"
+    );
+
+    let max_msl = make(Inst::Maximum, false, false);
+    assert!(
+        max_msl.contains("as_type<uint>(max(as_type<half2>("),
+        "{max_msl}"
+    );
+
+    let clamp_msl = make(Inst::Clamp, true, false);
+    assert!(
+        clamp_msl.contains("as_type<uint>(clamp(as_type<half2>("),
+        "{clamp_msl}"
+    );
+
+    let unary = |inst: Inst| -> String {
+        let mut b = B::new(Stage::Vertex, "vs");
+        b.s.props.definitions.attribute_types = vec![0];
+        b.io(StorageKind::Input, IoVariable::UserDefined, 0);
+        b.io(StorageKind::Output, IoVariable::UserDefined, 1);
+        let x = b.load_io(
+            StorageKind::Input,
+            IoVariable::UserDefined,
+            Some(0),
+            0,
+            AggType::U32,
+        );
+        let x0 = b.op(Inst::UnpackHalf2x16, StorageKind::None, 0, vec![x]);
+        let x1 = b.op(Inst::UnpackHalf2x16, StorageKind::None, 1, vec![x]);
+        let fp = Inst(inst.0 | Inst::FP32);
+        let lo = b.op(fp, StorageKind::None, 0, vec![x0]);
+        let hi = b.op(fp, StorageKind::None, 0, vec![x1]);
+        let packed = b.op(Inst::PackHalf2x16, StorageKind::None, 0, vec![lo, hi]);
+        let out = b.def(AggType::U32, packed);
+        b.store_io(IoVariable::UserDefined, Some(1), 0, out);
+        let r = b.op(Inst::Return, StorageKind::None, 0, vec![]);
+        b.put(r);
+        b.msl()
+    };
+    assert!(
+        unary(Inst::Negate).contains("as_type<uint>((-as_type<half2>("),
+        "{}",
+        unary(Inst::Negate)
+    );
+    assert!(
+        unary(Inst::Absolute).contains("as_type<uint>(abs(as_type<half2>("),
+        "{}",
+        unary(Inst::Absolute)
+    );
+
     let mismatch_msl = make(Inst::Add, false, true);
     assert!(mismatch_msl.contains("half2(float2("), "{mismatch_msl}");
+}
+
+#[test]
+fn non_debug_mode_inlines_real_ampere_shader_and_drops_locals() {
+    use crate::front::emit_test_util::AEXIT;
+    use crate::job::parse_jobs;
+    use crate::msl::{Context, translate};
+
+    // S2R R9, SR_TID.X; IMAD R5, R9, 16, RZ; LEA.HI.SX32 R6, R5, RZ, 0x1; STS.U32 [RZ], R6
+    let s2r_r9: (u64, u64) = (0x0000_0000_0009_7919, 0x000e_2600_0000_2100);
+    let imad_r5: (u64, u64) = (0x0000_0010_0905_7824, 0x000f_e200_078e_02ff);
+    let lea_r6: (u64, u64) = (0x0000_00ff_0506_7211, 0x000f_c200_078f_0aff);
+    let ops = [s2r_r9, imad_r5, lea_r6, STS_R6, AEXIT];
+    let mut code = Vec::new();
+    for (lo, hi) in ops {
+        code.extend(lo.to_le_bytes());
+        code.extend((hi | (0x3f << 52)).to_le_bytes());
+    }
+    let j_dbg = parse_jobs(
+        r#"[{"key": "k", "stage": "cs", "arch": "sm86", "local": [32, 1, 1], "shared": 4096, "debug": true}]"#,
+    )
+    .expect("dbg")
+    .remove(0);
+    let j_rel = parse_jobs(
+        r#"[{"key": "k", "stage": "cs", "arch": "sm86", "local": [32, 1, 1], "shared": 4096, "debug": false}]"#,
+    )
+    .expect("rel")
+    .remove(0);
+    let dbg = translate(&j_dbg, &code, &Context::default())
+        .expect("translate dbg")
+        .libraries[0]
+        .msl
+        .clone();
+    let rel = translate(&j_rel, &code, &Context::default())
+        .expect("translate rel")
+        .libraries[0]
+        .msl
+        .clone();
+    assert!(rel.contains("sm0[0] = "), "{rel}");
+    assert!(
+        rel.lines().count() < dbg.lines().count(),
+        "dbg:\n{dbg}\nrel:\n{rel}"
+    );
+    assert!(
+        rel.matches(" = ").count() < dbg.matches(" = ").count(),
+        "dbg:\n{dbg}\nrel:\n{rel}"
+    );
 }

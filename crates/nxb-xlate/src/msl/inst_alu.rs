@@ -151,8 +151,9 @@ impl Em<'_> {
             return Ok(None);
         }
         let arity = match inst {
-            Inst::Add | Inst::Subtract | Inst::Multiply => 2,
-            Inst::FusedMultiplyAdd => 3,
+            Inst::Negate | Inst::Absolute => 1,
+            Inst::Add | Inst::Subtract | Inst::Multiply | Inst::Minimum | Inst::Maximum => 2,
+            Inst::FusedMultiplyAdd | Inst::Clamp => 3,
             _ => return Ok(None),
         };
         if op0.sources.len() < arity || op1.sources.len() < arity {
@@ -229,10 +230,15 @@ impl Em<'_> {
             }
         }
         let expr = match (inst, args.as_slice()) {
+            (Inst::Negate, [x]) => format!("(-{x})"),
+            (Inst::Absolute, [x]) => format!("abs({x})"),
             (Inst::Add, [x, y]) => format!("({x} + {y})"),
             (Inst::Subtract, [x, y]) => format!("({x} - {y})"),
             (Inst::Multiply, [x, y]) => format!("({x} * {y})"),
+            (Inst::Minimum, [x, y]) => format!("min({x}, {y})"),
+            (Inst::Maximum, [x, y]) => format!("max({x}, {y})"),
             (Inst::FusedMultiplyAdd, [x, y, z]) => format!("fma({x}, {y}, {z})"),
+            (Inst::Clamp, [x, y, z]) => format!("clamp({x}, {y}, {z})"),
             _ => return Ok(None),
         };
         Ok(Some(Val::new(format!("as_type<uint>({expr})"), U)))
