@@ -138,7 +138,7 @@ impl Walker {
         // With the overlap on, the storage buffers of a draw get a copy too: the CPU writes some of them for the next
         // frame while the GPU still draws this one (Breath of the Wild's dialog text). The encoder uses the copy only
         // for a binding that the shader does not write. Dispatches keep the buffer itself.
-        if self.snap_sbufs {
+        if self.snap_sbufs && !self.prewalking {
             for b in &mut d.sbufs {
                 b.snapshot = self.snapshot(mem, b.address, b.size);
             }

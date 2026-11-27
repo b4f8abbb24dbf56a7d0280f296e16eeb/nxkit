@@ -65,9 +65,8 @@ impl Walker {
         origin_lower_left: bool,
     ) {
         self.drain_invalidations();
-        self.read_knobs();
         self.prewalked.remove(&queue);
-        if self.copy_all || self.snap_sbufs || self.feedback.active() {
+        if self.feedback.active() {
             return;
         }
         self.snaps.get_mut().clear();
@@ -142,40 +141,39 @@ impl Walker {
         if pw.handles != handles
             || pw.origin_lower_left != self.origin_lower_left
             || pw.prog_epoch != self.prog_epoch
-            || self.copy_all
-            || self.snap_sbufs
             || self.feedback.active()
             || !state_matches
         {
             return false;
         }
-        let mut update_ranges = std::mem::take(&mut self.scratch_ranges);
-        update_ranges.clear();
-        for upd in &pw.updates {
-            let at = upd.ext.word64(0).saturating_add(upd.ext.word64(4));
-            let len =
-                usize::from(upd.ext.arg).min(upd.ext.words().get(6..).map_or(0, |w| w.len() * 4));
-            Self::insert_merged(&mut update_ranges, at, at.saturating_add(len as u64), 0);
-        }
-        let check_existing = pw.needs_snaps || pw.updated_epoch != self.updated_epoch;
-        let mut min_addr = u64::MAX;
-        let mut max_addr = 0u64;
         let mut overlapping = FastSet::default();
-        if check_existing || !update_ranges.is_empty() {
-            for &(addr, size) in &pw.unique_ubos {
-                if (check_existing && self.is_updated_range(addr, size))
-                    || (!update_ranges.is_empty()
-                        && Self::ranges_overlap(&update_ranges, addr, size))
-                {
-                    overlapping.insert((addr, size));
-                    min_addr = min_addr.min(addr);
-                    max_addr = max_addr.max(addr);
+        let (mut min_addr, mut max_addr) = (u64::MAX, 0u64);
+        if !self.copy_all {
+            let mut update_ranges = std::mem::take(&mut self.scratch_ranges);
+            update_ranges.clear();
+            for upd in &pw.updates {
+                let at = upd.ext.word64(0).saturating_add(upd.ext.word64(4));
+                let len = usize::from(upd.ext.arg)
+                    .min(upd.ext.words().get(6..).map_or(0, |w| w.len() * 4));
+                Self::insert_merged(&mut update_ranges, at, at.saturating_add(len as u64), 0);
+            }
+            let check_existing = pw.needs_snaps || pw.updated_epoch != self.updated_epoch;
+            if check_existing || !update_ranges.is_empty() {
+                for &(addr, size) in &pw.unique_ubos {
+                    if (check_existing && self.is_updated_range(addr, size))
+                        || (!update_ranges.is_empty()
+                            && Self::ranges_overlap(&update_ranges, addr, size))
+                    {
+                        overlapping.insert((addr, size));
+                        min_addr = min_addr.min(addr);
+                        max_addr = max_addr.max(addr);
+                    }
                 }
             }
+            self.scratch_ranges = update_ranges;
         }
-        self.scratch_ranges = update_ranges;
         self.snaps.get_mut().clear();
-        if overlapping.is_empty() {
+        if !self.copy_all && !self.snap_sbufs && overlapping.is_empty() {
             if !pw.updates.is_empty() {
                 let mut bytes = std::mem::take(&mut self.update_bytes);
                 for upd in &pw.updates {
@@ -263,17 +261,21 @@ impl Walker {
         min_addr: u64,
         max_addr: u64,
     ) {
-        let hits = |u: &UboDetail| {
-            u.address >= min_addr
-                && u.address <= max_addr
-                && overlapping.contains(&(u.address, u.size))
+        let hit_ubo = |u: &UboDetail| {
+            self.copy_all
+                || (u.address >= min_addr
+                    && u.address <= max_addr
+                    && overlapping.contains(&(u.address, u.size)))
         };
-        if slot.ubos.iter().any(hits) {
+        let need_u = slot.ubos.iter().any(hit_ubo);
+        let need_s = self.snap_sbufs && !slot.sbufs.is_empty();
+        if need_u || need_s {
             let draw = Arc::make_mut(slot);
-            for u in &mut draw.ubos {
-                if hits(u) {
-                    u.snapshot = self.snapshot(mem, u.address, u.size);
-                }
+            for u in draw.ubos.iter_mut().filter(|u| need_u && hit_ubo(u)) {
+                u.snapshot = self.snapshot(mem, u.address, u.size);
+            }
+            for b in draw.sbufs.iter_mut().filter(|_| need_s) {
+                b.snapshot = self.snapshot(mem, b.address, b.size);
             }
         }
     }
@@ -287,9 +289,10 @@ impl Walker {
         max_addr: u64,
     ) {
         let hits = |u: &UboDetail| {
-            u.address >= min_addr
-                && u.address <= max_addr
-                && overlapping.contains(&(u.address, u.size))
+            self.copy_all
+                || (u.address >= min_addr
+                    && u.address <= max_addr
+                    && overlapping.contains(&(u.address, u.size)))
         };
         if dispatch.ubos.iter().any(hits) {
             for u in &mut dispatch.ubos {

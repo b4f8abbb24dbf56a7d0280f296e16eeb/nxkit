@@ -192,10 +192,9 @@ pub(crate) struct Walker {
     frame_snaps: std::cell::RefCell<FastMap<SnapKey, Arc<[u8]>>>,
     /// The bytes of a range that is compared with an earlier copy. It keeps its capacity.
     snap_tmp: std::cell::RefCell<Vec<u8>>,
-    /// Whether every bound uniform buffer gets a copy (when early fences are on and `nosnap` is off). Read once per
-    /// submit, because the knob lookup is a string search.
+    /// Copies every bound UBO when 1-frame-ahead overlap is enabled.
     copy_all: bool,
-    /// Whether the storage buffers of a draw get a copy too (when early fences are on and `nosnapsbuf` is off).
+    /// Copies draw storage buffers when 1-frame-ahead overlap is enabled.
     snap_sbufs: bool,
     prof: prof::Prof,
     /// The bytes of the uniform update that is being written. It keeps its capacity between updates.
@@ -278,17 +277,11 @@ impl Walker {
             prewalk_ubos: std::cell::RefCell::new(Vec::new()),
             prewalked: FastMap::default(),
         }
-        .with_knobs()
     }
 
-    fn with_knobs(mut self) -> Self {
-        self.read_knobs();
-        self
-    }
-
-    fn read_knobs(&mut self) {
-        self.copy_all = false;
-        self.snap_sbufs = false;
+    pub(crate) fn set_overlap(&mut self, overlap: bool) {
+        self.copy_all = overlap;
+        self.snap_sbufs = overlap;
     }
 
     pub(crate) fn program_set(&mut self, program: u64, keys: &[StageKey]) {
@@ -329,7 +322,6 @@ impl Walker {
     ) {
         let started = std::time::Instant::now();
         self.drain_invalidations();
-        self.read_knobs();
         self.feedback.tick();
         if self.apply_prewalked(mem, queue, handles, started) {
             return;
@@ -376,7 +368,6 @@ impl Walker {
         stop: Option<Vec<u64>>,
     ) {
         self.drain_invalidations();
-        self.read_knobs();
         let (draws, dispatches) = (self.out.draws.len(), self.out.dispatches.len());
         self.snaps.get_mut().clear();
         let mut st = self.queues.remove(&queue).unwrap_or_default();

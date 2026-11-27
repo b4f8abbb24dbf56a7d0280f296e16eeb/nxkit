@@ -58,6 +58,7 @@ use util::{fail, matches, report_refused, take_due};
 pub const MAX_PENDING: usize = 3;
 
 const ACQUIRE_WAIT: Duration = Duration::from_millis(100);
+const COPYBACK_SPAN: u64 = 3;
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -141,6 +142,10 @@ pub struct GpuBackend {
     device_lower_left: AtomicBool,
     /// The encoder thread, when `enc_thread` is on.
     enc: Option<Encoder>,
+    /// Allow CPU frame N+1 to run while GPU executes frame N (`overlap`).
+    overlap: bool,
+    /// Newest fence whose encode produced a CPU copyback (subsequent waits stay synchronous for `COPYBACK_SPAN`).
+    copied_fence: AtomicU64,
     /// The newest fence that was flushed.
     flushed: AtomicU64,
     /// The presents of the game, counted when it presents, and the newest present number a tick showed.
@@ -189,7 +194,9 @@ impl GpuBackend {
         let events = events::EventSignals::new(space.clone());
         let gpu = Gpu::with_config(ctx, space.clone(), settings.config())?;
         let pool_hint = gpu.pool_hint();
-        let walker = Walker::new(settings.shader_dir.clone(), space.address_map());
+        let overlap = crate::settings::env().overlap.unwrap_or(settings.overlap);
+        let mut walker = Walker::new(settings.shader_dir.clone(), space.address_map());
+        walker.set_overlap(overlap);
         let invalidations = walker.invalidations();
         let threaded = settings.enc_thread || crate::settings::env().enc_thread;
         Ok(Arc::new_cyclic(|weak: &Weak<Self>| {
@@ -236,6 +243,8 @@ impl GpuBackend {
                 blit_failed: AtomicBool::new(false),
                 device_lower_left: AtomicBool::new(true),
                 enc,
+                overlap,
+                copied_fence: AtomicU64::new(0),
                 flushed: AtomicU64::new(0),
                 asked: AtomicU64::new(0),
                 shown_upto: AtomicU64::new(0),
@@ -365,6 +374,7 @@ impl GpuBackend {
             .collect();
         let synced = report.synced().iter().filter_map(&epoch).collect();
         if !report.copied_back.is_empty() {
+            self.copied_fence.fetch_max(job.fence.0, Ordering::AcqRel);
             self.drain();
         }
         self.note_report(&report);
@@ -410,6 +420,7 @@ impl GpuBackend {
             );
         }
         if !report.copied_back.is_empty() {
+            self.copied_fence.fetch_max(fence.0, Ordering::AcqRel);
             self.drain();
         }
         let synced = report.synced();

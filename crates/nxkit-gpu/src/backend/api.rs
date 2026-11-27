@@ -294,14 +294,29 @@ impl Backend for GpuBackend {
 }
 
 impl GpuBackend {
-    /// Honest fence-scoped wait: waits until the GPU completes `fence` (and earlier frames), leaving newer
-    /// in-flight frames untouched.
+    fn copyback_recent(&self, fence: u64) -> bool {
+        let copied = self.copied_fence.load(Ordering::Acquire);
+        copied != 0 && fence <= copied.saturating_add(COPYBACK_SPAN)
+    }
+
+    /// Fence-scoped wait: waits until `fence` completes, or `flushed - 1` when 1-frame-ahead overlap is active.
     fn wait_fence_now(&self, fence: Fence) -> WaitResult {
         if fence.0 == 0 || fence.0 <= self.done.load(Ordering::Acquire) {
             return WaitResult::AlreadyDone;
         }
         if crate::diag::knob_on(crate::diag::KnobBits::NO_WAIT) {
             return WaitResult::AlreadyDone;
+        }
+        if self.overlap && !self.copyback_recent(fence.0) {
+            let flushed = self.flushed.load(Ordering::Acquire);
+            if fence.0 <= flushed {
+                let older = fence.0.min(flushed.saturating_sub(1));
+                if older > 0 && older > self.done.load(Ordering::Acquire) && !self.wait_done(older)
+                {
+                    return WaitResult::Failed;
+                }
+                return WaitResult::Done;
+            }
         }
         if self.wait_done(fence.0) {
             WaitResult::Done
