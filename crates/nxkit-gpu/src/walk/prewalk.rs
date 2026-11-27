@@ -1,12 +1,22 @@
 //! Speculative walking of held submits while another thread waits for the GPU.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use nxkit_nvn::cmdbuf::CommandHandle;
 use nxkit_nvn::mem::GuestMem;
+use nxkit_nvn::record::ext::Ext;
 
-use super::{State, Walker};
-use crate::detail::FrameDetail;
+use super::{SnapKey, State, Walker};
+use crate::detail::{DispatchDetail, DrawDetail, FrameDetail, UboDetail};
+use crate::fastmap::FastSet;
+
+/// A deferred `UpdateUniform` captured during [`Walker::prewalk`] without mutating guest memory.
+pub(super) struct PreUpdate {
+    pub(super) draw_idx: usize,
+    pub(super) dispatch_idx: usize,
+    pub(super) ext: Ext,
+}
 
 /// Result of a speculative [`Walker::prewalk`] for one held queue.
 pub(super) struct PreWalked {
@@ -18,6 +28,8 @@ pub(super) struct PreWalked {
     updated_epoch: u64,
     needs_snaps: bool,
     spans: Vec<(u64, u64)>,
+    updates: Vec<PreUpdate>,
+    unique_ubos: Vec<SnapKey>,
     detail: FrameDetail,
     records: u32,
 }
@@ -32,6 +44,9 @@ impl PreWalked {
 
 impl Walker {
     pub(super) fn note_prewalk_span(&mut self, start: u64, end: u64) {
+        if !self.prewalking {
+            return;
+        }
         match self.prewalk_spans.last_mut() {
             Some((s, e)) if start <= *e && *s <= end => {
                 *s = (*s).min(start);
@@ -67,6 +82,8 @@ impl Walker {
         self.prewalk_aborted = false;
         self.prewalk_needs_snaps.set(false);
         self.prewalk_spans.clear();
+        self.prewalk_updates.clear();
+        self.prewalk_ubos.borrow_mut().clear();
         for h in handles {
             st.copy_strides = [0; 2];
             self.walk_top(mem, &mut st, h.0);
@@ -81,6 +98,8 @@ impl Walker {
         self.origin_lower_left = saved_origin;
         self.snaps.get_mut().clear();
         let spans = std::mem::take(&mut self.prewalk_spans);
+        let updates = std::mem::take(&mut self.prewalk_updates);
+        let unique_ubos = std::mem::take(&mut *self.prewalk_ubos.borrow_mut());
         let detail = std::mem::replace(&mut self.out, saved_out);
         let records = (self.counters.records - records_before) as u32;
         self.counters.records = records_before;
@@ -96,6 +115,8 @@ impl Walker {
                     updated_epoch: self.updated_epoch,
                     needs_snaps: self.prewalk_needs_snaps.get(),
                     spans,
+                    updates,
+                    unique_ubos,
                     detail,
                     records,
                 },
@@ -106,7 +127,7 @@ impl Walker {
     /// Consumes a matching speculative walk for `(queue, handles)` if all preconditions still hold.
     pub(super) fn apply_prewalked<M: GuestMem>(
         &mut self,
-        mem: &M,
+        mem: &mut M,
         queue: u64,
         handles: &[CommandHandle],
         started: Instant,
@@ -121,7 +142,6 @@ impl Walker {
         if pw.handles != handles
             || pw.origin_lower_left != self.origin_lower_left
             || pw.prog_epoch != self.prog_epoch
-            || pw.updated_epoch != self.updated_epoch
             || self.copy_all
             || self.snap_sbufs
             || self.feedback.active()
@@ -129,18 +149,87 @@ impl Walker {
         {
             return false;
         }
-        if pw.needs_snaps {
-            self.snaps.get_mut().clear();
-            for d in &mut pw.detail.draws {
-                let draw = std::sync::Arc::make_mut(d);
-                for u in &mut draw.ubos {
-                    u.snapshot = self.snapshot(mem, u.address, u.size);
+        let mut update_ranges = std::mem::take(&mut self.scratch_ranges);
+        update_ranges.clear();
+        for upd in &pw.updates {
+            let at = upd.ext.word64(0).saturating_add(upd.ext.word64(4));
+            let len =
+                usize::from(upd.ext.arg).min(upd.ext.words().get(6..).map_or(0, |w| w.len() * 4));
+            Self::insert_merged(&mut update_ranges, at, at.saturating_add(len as u64), 0);
+        }
+        let check_existing = pw.needs_snaps || pw.updated_epoch != self.updated_epoch;
+        let mut min_addr = u64::MAX;
+        let mut max_addr = 0u64;
+        let mut overlapping = FastSet::default();
+        if check_existing || !update_ranges.is_empty() {
+            for &(addr, size) in &pw.unique_ubos {
+                if (check_existing && self.is_updated_range(addr, size))
+                    || (!update_ranges.is_empty()
+                        && Self::ranges_overlap(&update_ranges, addr, size))
+                {
+                    overlapping.insert((addr, size));
+                    min_addr = min_addr.min(addr);
+                    max_addr = max_addr.max(addr);
                 }
             }
-            for d in &mut pw.detail.dispatches {
-                for u in &mut d.ubos {
-                    u.snapshot = self.snapshot(mem, u.address, u.size);
+        }
+        self.scratch_ranges = update_ranges;
+        self.snaps.get_mut().clear();
+        if overlapping.is_empty() {
+            if !pw.updates.is_empty() {
+                let mut bytes = std::mem::take(&mut self.update_bytes);
+                for upd in &pw.updates {
+                    self.write_update(mem, &upd.ext, &mut bytes);
                 }
+                self.update_bytes = bytes;
+            }
+        } else {
+            let mut d_idx = 0usize;
+            let mut disp_idx = 0usize;
+            let mut bytes = std::mem::take(&mut self.update_bytes);
+            for upd in &pw.updates {
+                while d_idx < upd.draw_idx {
+                    self.refresh_draw_ubos(
+                        mem,
+                        &mut pw.detail.draws[d_idx],
+                        &overlapping,
+                        min_addr,
+                        max_addr,
+                    );
+                    d_idx += 1;
+                }
+                while disp_idx < upd.dispatch_idx {
+                    self.refresh_dispatch_ubos(
+                        mem,
+                        &mut pw.detail.dispatches[disp_idx],
+                        &overlapping,
+                        min_addr,
+                        max_addr,
+                    );
+                    disp_idx += 1;
+                }
+                self.write_update(mem, &upd.ext, &mut bytes);
+            }
+            self.update_bytes = bytes;
+            while d_idx < pw.detail.draws.len() {
+                self.refresh_draw_ubos(
+                    mem,
+                    &mut pw.detail.draws[d_idx],
+                    &overlapping,
+                    min_addr,
+                    max_addr,
+                );
+                d_idx += 1;
+            }
+            while disp_idx < pw.detail.dispatches.len() {
+                self.refresh_dispatch_ubos(
+                    mem,
+                    &mut pw.detail.dispatches[disp_idx],
+                    &overlapping,
+                    min_addr,
+                    max_addr,
+                );
+                disp_idx += 1;
             }
         }
         let draws_added = pw.detail.draws.len() as u32;
@@ -164,6 +253,51 @@ impl Walker {
             );
         }
         true
+    }
+
+    fn refresh_draw_ubos<M: GuestMem>(
+        &self,
+        mem: &mut M,
+        slot: &mut Arc<DrawDetail>,
+        overlapping: &FastSet<SnapKey>,
+        min_addr: u64,
+        max_addr: u64,
+    ) {
+        let hits = |u: &UboDetail| {
+            u.address >= min_addr
+                && u.address <= max_addr
+                && overlapping.contains(&(u.address, u.size))
+        };
+        if slot.ubos.iter().any(hits) {
+            let draw = Arc::make_mut(slot);
+            for u in &mut draw.ubos {
+                if hits(u) {
+                    u.snapshot = self.snapshot(mem, u.address, u.size);
+                }
+            }
+        }
+    }
+
+    fn refresh_dispatch_ubos<M: GuestMem>(
+        &self,
+        mem: &mut M,
+        dispatch: &mut DispatchDetail,
+        overlapping: &FastSet<SnapKey>,
+        min_addr: u64,
+        max_addr: u64,
+    ) {
+        let hits = |u: &UboDetail| {
+            u.address >= min_addr
+                && u.address <= max_addr
+                && overlapping.contains(&(u.address, u.size))
+        };
+        if dispatch.ubos.iter().any(hits) {
+            for u in &mut dispatch.ubos {
+                if hits(u) {
+                    u.snapshot = self.snapshot(mem, u.address, u.size);
+                }
+            }
+        }
     }
 }
 
@@ -210,33 +344,74 @@ mod tests {
     }
 
     #[test]
-    fn prewalk_aborts_without_writing_guest_memory_on_update_uniform() {
-        let map = AddressMap::new(0x1000, 0x2000, 0x100).unwrap();
-        let mut w = Walker::new(Default::default(), map);
-        let mut mem = VecMem::new(0x1000, 0x100);
-        // UpdateUniform writes 4 bytes (0xdeadbeef) to GPU address 0x2080 (= host 0x1080).
-        let upd = Ext::new(ExtCode::UpdateUniform, 4)
-            .u64(0x2080)
-            .u64(0x100)
+    fn prewalk_defers_update_uniform_without_mutating_guest_memory_and_matches_direct_submit() {
+        use nxkit_nvn::backend::{ShaderKey, StageKey};
+        use nxkit_nvn::ext::DrawKind;
+
+        let map = AddressMap::new(0x1000, 0x2000, 0x200).unwrap();
+        let mut w_pre = Walker::new(Default::default(), map);
+        let mut w_dir = Walker::new(Default::default(), map);
+        let mut mem_pre = VecMem::new(0x1000, 0x200);
+        let mut mem_dir = VecMem::new(0x1000, 0x200);
+        let sk = [StageKey {
+            index: 0,
+            key: Some(ShaderKey([1; 8])),
+            code: 0,
+            code_len: 0,
+        }];
+        w_pre.program_set(0x2000, &sk);
+        w_dir.program_set(0x2000, &sk);
+
+        let prog = Ext::new(ExtCode::Program, 0).u64(0x2000).u32(0b01);
+        let bind = Ext::new(ExtCode::UniformBuffer, 0).u64(0x2180).u64(16);
+        let upd1 = Ext::new(ExtCode::UpdateUniform, 4)
+            .u64(0x2180)
+            .u64(16)
             .u64(0)
             .u32(0xdead_beef);
-        write_records(
-            &mut mem,
-            0x1000,
-            &[Record::Ext(upd), Record::Draw, Record::End],
-        );
+        let upd2 = Ext::new(ExtCode::UpdateUniform, 4)
+            .u64(0x2180)
+            .u64(16)
+            .u64(0)
+            .u32(0xcafe_babe);
+        let draw = Ext::new(ExtCode::Draw, DrawKind::Arrays as u16)
+            .u32(4)
+            .u32(0)
+            .u32(3);
+        let recs = [
+            Record::Ext(prog),
+            Record::Ext(bind),
+            Record::Ext(upd1),
+            Record::Ext(draw),
+            Record::Ext(upd2),
+            Record::Ext(draw),
+            Record::End,
+        ];
+        write_records(&mut mem_pre, 0x1000, &recs);
+        write_records(&mut mem_dir, 0x1000, &recs);
 
         let h = [CommandHandle(0x1000)];
-        w.prewalk(&mut mem, 1, &h, true);
+        w_pre.prewalk(&mut mem_pre, 1, &h, true);
         let mut buf = [0u8; 4];
-        mem.read(0x1080, &mut buf).unwrap();
+        mem_pre.read(0x1180, &mut buf).unwrap();
         assert_eq!(buf, [0, 0, 0, 0]);
-        assert!(!w.prewalked.contains_key(&1));
+        assert!(w_pre.prewalked.contains_key(&1));
 
-        w.submit(&mut mem, 1, &h);
-        mem.read(0x1080, &mut buf).unwrap();
-        assert_eq!(u32::from_le_bytes(buf), 0xdead_beef);
-        assert_eq!(w.take().draws.len(), 1);
+        w_pre.submit(&mut mem_pre, 1, &h);
+        w_dir.submit(&mut mem_dir, 1, &h);
+        mem_pre.read(0x1180, &mut buf).unwrap();
+        assert_eq!(u32::from_le_bytes(buf), 0xcafe_babe);
+        let d_pre = w_pre.take();
+        let d_dir = w_dir.take();
+        assert_eq!(d_pre.draws, d_dir.draws);
+        assert_eq!(
+            &d_pre.draws[0].ubos[0].snapshot.as_ref().unwrap()[..4],
+            &0xdead_beef_u32.to_le_bytes()
+        );
+        assert_eq!(
+            &d_pre.draws[1].ubos[0].snapshot.as_ref().unwrap()[..4],
+            &0xcafe_babe_u32.to_le_bytes()
+        );
     }
 
     #[test]
@@ -335,5 +510,78 @@ mod tests {
         let snap = d_pre.draws[0].ubos[0].snapshot.as_ref().unwrap();
         assert_eq!(&snap[..4], &0xaabb_ccdd_u32.to_le_bytes());
         assert!(d_pre.draws[0].ubos[1].snapshot.is_none());
+    }
+
+    #[test]
+    fn prewalk_disjoint_update_uniform_takes_fast_path_and_matches_direct_submit() {
+        use nxkit_nvn::backend::{ShaderKey, StageKey};
+        use nxkit_nvn::ext::DrawKind;
+
+        let map = AddressMap::new(0x1000, 0x2000, 0x200).unwrap();
+        let mut w_pre = Walker::new(Default::default(), map);
+        let mut w_dir = Walker::new(Default::default(), map);
+        let mut mem_pre = VecMem::new(0x1000, 0x200);
+        let mut mem_dir = VecMem::new(0x1000, 0x200);
+        let sk = [StageKey {
+            index: 0,
+            key: Some(ShaderKey([1; 8])),
+            code: 0,
+            code_len: 0,
+        }];
+        w_pre.program_set(0x2000, &sk);
+        w_dir.program_set(0x2000, &sk);
+
+        let prog = Ext::new(ExtCode::Program, 0).u64(0x2000).u32(0b01);
+        let bind = Ext::new(ExtCode::UniformBuffer, 0).u64(0x2140).u64(16);
+        let upd = Ext::new(ExtCode::UpdateUniform, 4)
+            .u64(0x2180)
+            .u64(16)
+            .u64(0)
+            .u32(0x1234_5678);
+        let draw = Ext::new(ExtCode::Draw, DrawKind::Arrays as u16)
+            .u32(4)
+            .u32(0)
+            .u32(3);
+        let recs = [
+            Record::Ext(prog),
+            Record::Ext(bind),
+            Record::Ext(upd),
+            Record::Ext(draw),
+            Record::End,
+        ];
+        write_records(&mut mem_pre, 0x1000, &recs);
+        write_records(&mut mem_dir, 0x1000, &recs);
+
+        let h = [CommandHandle(0x1000)];
+        w_pre.prewalk(&mut mem_pre, 1, &h, true);
+        let pw = w_pre.prewalked.get(&1).unwrap();
+        assert!(!pw.needs_snaps);
+        assert_eq!(pw.unique_ubos, vec![(0x2140, 16)]);
+        assert_eq!(pw.updates.len(), 1);
+
+        w_pre.submit(&mut mem_pre, 1, &h);
+        w_dir.submit(&mut mem_dir, 1, &h);
+        let mut buf = [0u8; 4];
+        mem_pre.read(0x1180, &mut buf).unwrap();
+        assert_eq!(u32::from_le_bytes(buf), 0x1234_5678);
+        let d_pre = w_pre.take();
+        let d_dir = w_dir.take();
+        assert_eq!(d_pre.draws, d_dir.draws);
+        assert!(d_pre.draws[0].ubos[0].snapshot.is_none());
+    }
+
+    #[test]
+    fn insert_merged_and_ranges_overlap_coalesce_alternating_writes() {
+        let mut ranges = Vec::new();
+        Walker::insert_merged(&mut ranges, 0x2000, 0x2010, 512);
+        Walker::insert_merged(&mut ranges, 0x4000, 0x4010, 512);
+        Walker::insert_merged(&mut ranges, 0x2010, 0x2020, 512);
+        Walker::insert_merged(&mut ranges, 0x4010, 0x4020, 512);
+        Walker::insert_merged(&mut ranges, 0x2008, 0x2030, 512);
+        assert_eq!(ranges, vec![(0x2000, 0x2030), (0x4000, 0x4020)]);
+        assert!(!Walker::ranges_overlap(&ranges, 0x2030, 16));
+        assert!(Walker::ranges_overlap(&ranges, 0x2028, 16));
+        assert!(Walker::ranges_overlap(&ranges, 0x3ff0, 32));
+        assert!(!Walker::ranges_overlap(&ranges, 0x5000, 64));
     }
 }

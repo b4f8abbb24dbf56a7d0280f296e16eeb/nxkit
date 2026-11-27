@@ -7,7 +7,11 @@ impl Walker {
     /// range, so that the draws that bind it get the bytes they saw.
     pub(super) fn update_uniform<M: GuestMem>(&mut self, mem: &mut M, x: &Ext) {
         if self.prewalking {
-            self.prewalk_aborted = true;
+            self.prewalk_updates.push(crate::walk::prewalk::PreUpdate {
+                draw_idx: self.out.draws.len(),
+                dispatch_idx: self.out.dispatches.len(),
+                ext: *x,
+            });
             return;
         }
         self.track
@@ -15,6 +19,47 @@ impl Walker {
         let mut bytes = std::mem::take(&mut self.update_bytes);
         self.write_update(mem, x, &mut bytes);
         self.update_bytes = bytes;
+    }
+
+    /// Inserts `(at, end)` into a sorted, disjoint, coalesced interval list capped at `cap` entries.
+    pub(in crate::walk) fn insert_merged(
+        ranges: &mut Vec<(u64, u64)>,
+        at: u64,
+        end: u64,
+        cap: usize,
+    ) {
+        if at >= end {
+            return;
+        }
+        let mut lo = ranges.partition_point(|&(_, e)| e < at);
+        let hi = lo + ranges[lo..].partition_point(|&(s, _)| s <= end);
+        if lo < hi {
+            ranges[lo] = (at.min(ranges[lo].0), end.max(ranges[hi - 1].1));
+            if hi > lo + 1 {
+                ranges.drain(lo + 1..hi);
+            }
+        } else {
+            if cap > 0 && ranges.len() >= cap {
+                ranges.remove(0);
+                lo = lo.saturating_sub(1);
+            }
+            ranges.insert(lo, (at, end));
+        }
+    }
+
+    /// True if `(addr, addr + size)` overlaps any interval in sorted, disjoint `ranges`.
+    pub(in crate::walk) fn ranges_overlap(ranges: &[(u64, u64)], addr: u64, size: u32) -> bool {
+        if size == 0 {
+            return false;
+        }
+        let end = addr.saturating_add(u64::from(size));
+        let idx = ranges.partition_point(|&(s, _)| s < end);
+        idx > 0 && ranges[idx - 1].1 > addr
+    }
+
+    /// True if `(addr, addr + size)` overlaps any range in `self.updated`.
+    pub(in crate::walk) fn is_updated_range(&self, addr: u64, size: u32) -> bool {
+        Self::ranges_overlap(&self.updated, addr, size)
     }
 
     /// Writes the bytes of an update record through `bytes` and records the range.
@@ -52,18 +97,7 @@ impl Walker {
         self.snaps
             .get_mut()
             .retain(|(a, s), _| !(*a < end && at < *a + u64::from(*s)));
-        match self.updated.last_mut() {
-            Some((s, e)) if at <= *e && *s <= end => {
-                *s = (*s).min(at);
-                *e = (*e).max(end);
-            }
-            _ => {
-                if self.updated.len() >= 512 {
-                    self.updated.remove(0);
-                }
-                self.updated.push((at, end));
-            }
-        }
+        Self::insert_merged(&mut self.updated, at, end, 512);
     }
 
     /// The uniform buffers of the bank (0 vertex, 1 fragment, 2 compute) that are bound, added to `out`.
@@ -123,18 +157,20 @@ impl Walker {
             p.count(&p.snap_hits, 1);
             return snapshot.clone();
         }
-        let end = addr + u64::from(size);
+        if self.prewalking {
+            self.prewalk_ubos.borrow_mut().push(key);
+            self.snaps.borrow_mut().insert(key, None);
+            if self.copy_all || self.is_updated_range(addr, size) {
+                self.prewalk_needs_snaps.set(true);
+            }
+            return None;
+        }
         // Only ranges with inline UpdateUniformBuffer commands get snapshotted.
-        if !self.copy_all && !self.updated.iter().any(|(s, e)| addr < *e && *s < end) {
+        if !self.copy_all && !self.is_updated_range(addr, size) {
             // Most bound blocks have no inline updates. Remember that result as well: scanning the update
             // history for every UBO of every draw otherwise dominates the command walker on large frames.
             self.snaps.borrow_mut().insert(key, None);
             p.count(&p.snap_none, 1);
-            return None;
-        }
-        if self.prewalking {
-            // Defer snapshot capture to `apply_prewalked` so guest memory reads see post-CPU state cleanly.
-            self.prewalk_needs_snaps.set(true);
             return None;
         }
         let host = self.map.host_address(addr, u64::from(size)).ok()?;

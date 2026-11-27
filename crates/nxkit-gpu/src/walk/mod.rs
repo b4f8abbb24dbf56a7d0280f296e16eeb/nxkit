@@ -221,18 +221,19 @@ pub(crate) struct Walker {
     stopped: bool,
     /// The ranges that transform feedback writes (`feedback`).
     feedback: feedback::FeedbackRanges,
-    /// Monotonic counter incremented when a program is bound or released.
+    /// Monotonic counter incremented on program bind/release (`updated_epoch` for guest writes via [`Self::write_update`]).
     prog_epoch: u64,
-    /// Monotonic counter incremented when [`Self::write_update`] mutates guest memory.
     updated_epoch: u64,
-    /// True during a speculative [`Walker::prewalk`] so side-effecting ops abort instead of mutating guest memory.
     prewalking: bool,
-    /// Set by side-effecting ops encountered during [`Walker::prewalk`].
     prewalk_aborted: bool,
     /// Set during [`Walker::prewalk`] when a bound UBO overlaps `self.updated` and needs snapshot refresh on apply.
     prewalk_needs_snaps: std::cell::Cell<bool>,
     /// Merged recording address ranges `(start, end)` read during the current [`Walker::prewalk`].
     prewalk_spans: Vec<(u64, u64)>,
+    /// Deferred `UpdateUniform` records captured during the current [`Walker::prewalk`] without writing guest memory.
+    prewalk_updates: Vec<prewalk::PreUpdate>,
+    /// Distinct non-overlapping UBO `(address, size)` pairs seen during the current [`Walker::prewalk`].
+    prewalk_ubos: std::cell::RefCell<Vec<SnapKey>>,
     /// Cached speculative walk per held queue, consumed by [`Walker::submit`] if all preconditions match.
     prewalked: FastMap<u64, prewalk::PreWalked>,
 }
@@ -273,6 +274,8 @@ impl Walker {
             prewalk_aborted: false,
             prewalk_needs_snaps: std::cell::Cell::new(false),
             prewalk_spans: Vec::new(),
+            prewalk_updates: Vec::new(),
+            prewalk_ubos: std::cell::RefCell::new(Vec::new()),
             prewalked: FastMap::default(),
         }
         .with_knobs()
@@ -470,16 +473,12 @@ impl Walker {
             self.prof.lap(&self.prof.read_ns, t);
             let Ok((rec, size)) = read else {
                 self.track.span(pos, pos + 8);
-                if self.prewalking {
-                    self.note_prewalk_span(pos, pos + 8);
-                }
+                self.note_prewalk_span(pos, pos + 8);
                 return;
             };
             let end = pos + u64::from(size);
             self.track.span(pos, end);
-            if self.prewalking {
-                self.note_prewalk_span(pos, end);
-            }
+            self.note_prewalk_span(pos, end);
             self.counters.records += 1;
             match rec {
                 Record::End => return,
