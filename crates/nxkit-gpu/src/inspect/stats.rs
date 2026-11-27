@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use crate::stats::EncodeStats;
 
-/// The frames that the ring keeps.
-const KEEP: usize = 120;
+/// The frames that the ring keeps (300 frames ~ 5 s at 60 fps, giving meaningful p99).
+const KEEP: usize = 300;
 
 /// The numbers of one frame.
 #[derive(Clone, Copy, Debug)]
@@ -74,12 +74,13 @@ fn ms(ns: f64) -> f64 {
     ns / 1e6
 }
 
-/// Mean, 95th percentile and maximum of `v` (not empty).
-fn spread(v: &mut [f64]) -> (f64, f64, f64) {
+/// Mean, 95th percentile, 99th percentile and maximum of `v` (not empty).
+fn spread(v: &mut [f64]) -> (f64, f64, f64, f64) {
     v.sort_by(f64::total_cmp);
     let mean = v.iter().sum::<f64>() / v.len() as f64;
     let p95 = v[((v.len() - 1) as f64 * 0.95).round() as usize];
-    (mean, p95, v[v.len() - 1])
+    let p99 = v[((v.len() - 1) as f64 * 0.99).round() as usize];
+    (mean, p95, p99, v[v.len() - 1])
 }
 
 fn describe(s: &[Sample], builds_total: u64, textures_total: u64) -> Vec<String> {
@@ -98,16 +99,16 @@ fn describe(s: &[Sample], builds_total: u64, textures_total: u64) -> Vec<String>
             .windows(2)
             .map(|w| ms(w[1].at.duration_since(w[0].at).as_nanos() as f64))
             .collect();
-        let (mean, p95, max) = spread(&mut gaps);
+        let (mean, p95, p99, max) = spread(&mut gaps);
         out.push(format!(
-            "frame time ms: mean {mean:.2} p95 {p95:.2} max {max:.2} ({:.1} fps)",
+            "frame time ms: mean {mean:.2} p95 {p95:.2} p99 {p99:.2} max {max:.2} ({:.1} fps)",
             1000.0 / mean.max(1e-9)
         ));
     }
     let mut enc: Vec<f64> = s.iter().map(|x| ms(x.encode_ns as f64)).collect();
-    let (mean, p95, max) = spread(&mut enc);
+    let (mean, p95, p99, max) = spread(&mut enc);
     out.push(format!(
-        "encode ms: mean {mean:.2} p95 {p95:.2} max {max:.2}"
+        "encode ms: mean {mean:.2} p95 {p95:.2} p99 {p99:.2} max {max:.2}"
     ));
     if n > 1 {
         // The GPU time that completed between the first and the last note, over the frames between them.
@@ -167,7 +168,8 @@ mod tests {
         let lines = describe(&s, 7, 9);
         assert_eq!(lines[0], "frames 5 (frame 1 to 5), 0.1 s");
         assert!(
-            lines[1].starts_with("frame time ms: mean 20.00 p95 20.00 max 20.00 (50.0 fps)"),
+            lines[1]
+                .starts_with("frame time ms: mean 20.00 p95 20.00 p99 20.00 max 20.00 (50.0 fps)"),
             "{}",
             lines[1]
         );

@@ -107,6 +107,8 @@ pub struct GpuConfig {
     pub temporal_upscale: Option<crate::TemporalUpscale>,
     /// The meeting point with the control socket for the shader hot swap (W37).
     pub shader_hub: Option<crate::ShaderHub>,
+    /// The CPU runs one frame ahead of the GPU (`game.json` key `overlap`).
+    pub overlap: bool,
     /// Compile missing render and mesh pipelines synchronously instead of skipping draws as `Skip::Pending`.
     pub sync_pipelines: bool,
 }
@@ -138,6 +140,7 @@ impl crate::GpuSettings {
             prewarm_screen: self.prewarm_screen.clone(),
             temporal_upscale: self.temporal_upscale.clone(),
             shader_hub: self.shader_hub.clone(),
+            overlap: crate::settings::env().overlap.unwrap_or(self.overlap),
             sync_pipelines: false,
             batch_hooks: self.batch_hooks.map(|h| nxkit_metal::BatchHooks {
                 done: h.done,
@@ -163,6 +166,7 @@ impl Default for GpuConfig {
             batch_hooks: None,
             temporal_upscale: None,
             shader_hub: None,
+            overlap: false,
             sync_pipelines: false,
         }
     }
@@ -207,6 +211,7 @@ pub struct Gpu {
     barriers: BarrierState,
     ring: BatchRing,
     threads: usize,
+    overlap: bool,
     last: Option<SubmittedBatch>,
     /// The registered pools, one entry per registration that was not finalized yet.
     pools: Vec<(u64, u64)>,
@@ -214,6 +219,8 @@ pub struct Gpu {
     native: crate::native::Native,
     /// The visibility result buffers of the GPU counters (`queries`).
     vis_pool: Arc<crate::queries::VisPool>,
+    /// The learner and the per-slot copies of storage ranges that overlap renames (`rename`).
+    rename: Arc<crate::rename::Renamer>,
     /// The temporal upscale of `game.json`, when it is on (`tupscale`).
     tupscale: Option<crate::tupscale::Tupscale>,
     /// Cached sampler descriptors from the latest flush that sent them (`enc_thread = true` omits unchanged tables).
@@ -243,6 +250,7 @@ impl Gpu {
             pipelines.runtime_start(plan, &config.shader_dir, &config.prewarm_screen);
         }
         let transfer = Transfer::new(ctx, pipelines.cache(), config.gob_order)?;
+        let rename = Arc::new(crate::rename::Renamer::new(ctx, guest.clone()));
         Ok(Self {
             ctx: ctx.clone(),
             guest,
@@ -269,14 +277,21 @@ impl Gpu {
                 ring
             },
             threads,
+            overlap: config.overlap,
             last: None,
             pools: Vec::new(),
             copyback: CopyBack::default(),
             native: crate::native::Native::new(),
             vis_pool: Arc::default(),
+            rename,
             tupscale: crate::tupscale::Tupscale::new(ctx, config.temporal_upscale),
             samplers_cache: Vec::new(),
         })
+    }
+
+    /// The learner and copies of renamed storage ranges; backend captures at flush and writes back in waits.
+    pub(crate) fn renamer(&self) -> Arc<crate::rename::Renamer> {
+        self.rename.clone()
     }
 
     /// The texture ids that shaders read through the pool table and the sampler epoch of the table. The front end reads

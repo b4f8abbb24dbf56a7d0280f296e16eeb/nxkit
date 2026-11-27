@@ -345,9 +345,9 @@ impl Pipelines {
                 d.program.fragment.as_deref()
             )
         };
-        // As for a vertex draw: a mesh draw that tests the depth for `equal` waits for its pipeline.
-        let equal_depth = d.depth_stencil.depth_test && d.depth_stencil.depth_func == 3;
-        if !self.sync_only.load(Ordering::Relaxed) && async_on() && !equal_depth {
+        // Mesh draws (including `equal_depth` post-prepass geometry) compile asynchronously on background threads,
+        // matching `render`, so first-seen mesh PSOs never stall `nxkit-enc` for multi-second compiles.
+        if !self.sync_only.load(Ordering::Relaxed) && async_on() {
             stats::pending_draw();
             if self.builds.touch(key) {
                 return Err(Skip::Pending);

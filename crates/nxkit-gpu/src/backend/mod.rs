@@ -158,6 +158,8 @@ pub struct GpuBackend {
     events: Arc<events::EventSignals>,
     /// Writes the reports of a frame when its batch completes (`landing`).
     lander: Arc<landing::Lander>,
+    /// Renamer and snapshot manager for storage buffers and indirect args under `overlap`.
+    rename: Arc<crate::rename::Renamer>,
     /// The backend itself, for the completion callbacks of `landing`.
     this: Weak<Self>,
 }
@@ -194,6 +196,7 @@ impl GpuBackend {
         let events = events::EventSignals::new(space.clone());
         let gpu = Gpu::with_config(ctx, space.clone(), settings.config())?;
         let pool_hint = gpu.pool_hint();
+        let rename = gpu.renamer();
         let overlap = crate::settings::env().overlap.unwrap_or(settings.overlap);
         let mut walker = Walker::new(settings.shader_dir.clone(), space.address_map());
         walker.set_overlap(overlap);
@@ -251,6 +254,7 @@ impl GpuBackend {
                 inflight: Mutex::new(std::collections::VecDeque::new()),
                 events,
                 lander: Arc::default(),
+                rename,
                 this: weak.clone(),
             }
         }))
@@ -281,6 +285,18 @@ impl GpuBackend {
         self.write_counters(upto, &finished);
         self.done.fetch_max(upto, Ordering::AcqRel);
         result.is_ok()
+    }
+
+    pub(super) fn renamed_wait(&self, waited: u64, who: std::fmt::Arguments<'_>) {
+        if !self.overlap {
+            return;
+        }
+        self.rename.after_wait(
+            waited,
+            self.done.load(Ordering::Acquire),
+            self.flushed.load(Ordering::Acquire),
+            who,
+        );
     }
 
     /// Keeps the timestamp reports and the GPU counters of a frame until the GPU is seen to finish it. The event

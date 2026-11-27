@@ -148,6 +148,11 @@ impl Backend for GpuBackend {
                 ..FrameDetail::default()
             };
         }
+        if self.overlap {
+            let (capture, check) = self.rename.at_flush(&detail, fence.0);
+            detail.rename = capture.map(Arc::new);
+            detail.rename_check = check;
+        }
         // The snapshot of the flush: a pool the game finalizes after this point still serves the frame.
         let pools = self.pools.current();
         let pools = match cx.vpools.clone() {
@@ -229,7 +234,12 @@ impl Backend for GpuBackend {
         if let Some(enc) = &self.enc {
             enc.wait_idle();
         }
-        self.drain();
+        if self.drain() {
+            let upto = self.done.load(Ordering::Acquire);
+            if upto > 0 {
+                self.renamed_wait(upto, format_args!("wait_idle upto {upto}"));
+            }
+        }
     }
 
     fn program_set(&self, program: u64, stages: &[StageKey]) {
@@ -301,24 +311,45 @@ impl GpuBackend {
 
     /// Fence-scoped wait: waits until `fence` completes, or `flushed - 1` when 1-frame-ahead overlap is active.
     fn wait_fence_now(&self, fence: Fence) -> WaitResult {
+        if self.overlap && fence.0 != 0 {
+            self.rename.note_wait();
+            self.rename.before_wait(fence.0);
+        }
         if fence.0 == 0 || fence.0 <= self.done.load(Ordering::Acquire) {
+            if fence.0 != 0 {
+                self.renamed_wait(
+                    fence.0,
+                    format_args!("wait done already for fence {}", fence.0),
+                );
+            }
             return WaitResult::AlreadyDone;
         }
         if crate::diag::knob_on(crate::diag::KnobBits::NO_WAIT) {
             return WaitResult::AlreadyDone;
         }
-        if self.overlap && !self.copyback_recent(fence.0) {
+        if self.overlap && !self.copyback_recent(fence.0) && !self.rename.honest(fence.0) {
             let flushed = self.flushed.load(Ordering::Acquire);
             if fence.0 <= flushed {
                 let older = fence.0.min(flushed.saturating_sub(1));
+                self.rename.count_wait(fence.0, true);
                 if older > 0 && older > self.done.load(Ordering::Acquire) && !self.wait_done(older)
                 {
                     return WaitResult::Failed;
+                }
+                if older > 0 {
+                    self.renamed_wait(
+                        older,
+                        format_args!("wait older={older} for fence {}", fence.0),
+                    );
                 }
                 return WaitResult::Done;
             }
         }
         if self.wait_done(fence.0) {
+            if self.overlap {
+                self.rename.count_wait(fence.0, false);
+                self.renamed_wait(fence.0, format_args!("wait full for fence {}", fence.0));
+            }
             WaitResult::Done
         } else {
             WaitResult::Failed
