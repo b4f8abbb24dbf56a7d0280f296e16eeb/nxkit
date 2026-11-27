@@ -69,7 +69,10 @@ pub(super) fn start(
     let scratch = scratch.clone();
     std::thread::Builder::new()
         .name("nxkit-preload".into())
-        .spawn(move || upload_all(&scratch, &snaps))
+        .spawn(move || {
+            nxkit_metal::thread::set_user_interactive();
+            upload_all(&scratch, &snaps)
+        })
         .map(|h| Some(Preload::Thread(h)))
 }
 

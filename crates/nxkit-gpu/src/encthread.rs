@@ -155,6 +155,7 @@ fn panic_text(p: &(dyn Any + Send)) -> String {
 }
 
 fn run(rx: Receiver<Msg>, shared: Arc<Shared>, mut handler: impl FnMut(Msg) -> Reply) {
+    nxkit_metal::thread::set_user_interactive();
     for msg in rx {
         let is_job = matches!(msg, Msg::Job(_));
         match catch_unwind(AssertUnwindSafe(|| handler(msg))) {

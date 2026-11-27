@@ -80,10 +80,19 @@ pub(crate) fn build_table(pools: impl IntoIterator<Item = (u64, u64, u64)>) -> T
         bytes[k * ENTRY_BYTES..k * ENTRY_BYTES + 8].fill(0xff);
     }
     let mut ranges = vec![(0u64, 0u64)];
-    let (mut end, mut over) = (0u64, 0u32);
+    let (mut end, mut over, mut prev_delta) = (0u64, 0u32, 0u64);
     for (start, hi, delta) in pools {
         let lo = start.max(end);
         if lo >= hi {
+            continue;
+        }
+        // Adjacent pools with identical guest-to-host offset coalesce into one entry so the shader binary search
+        // and last-entry register cache cover whole contiguous regions with fewer table slots.
+        if lo == end && ranges.len() > 1 && delta == prev_delta {
+            let last_idx = ranges.len() - 1;
+            ranges[last_idx].1 = hi;
+            put_u64(&mut bytes, last_idx * ENTRY_BYTES + 8, hi);
+            end = hi;
             continue;
         }
         if ranges.len() == ENTRIES {
@@ -96,6 +105,7 @@ pub(crate) fn build_table(pools: impl IntoIterator<Item = (u64, u64, u64)>) -> T
         put_u64(&mut bytes, at + 16, delta);
         ranges.push((lo, hi));
         end = hi;
+        prev_delta = delta;
     }
     // Each 2 MiB chunk that lies wholly inside an entry gets a hint. A later entry replaces the hint of a colliding
     // chunk, and the shader's tag check sends the other chunk to the search.

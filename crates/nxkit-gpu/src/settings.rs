@@ -250,7 +250,7 @@ pub struct GpuEnv {
     pub stream_commit: bool,
     /// `NXKIT_PIPELINE_THREADS` (above 0): the threads that compile pipelines, else from the cores.
     pub pipeline_threads: Option<usize>,
-    /// `NXKIT_PIPELINE_QOS=utility`: the compile threads run at the utility class.
+    /// `NXKIT_PIPELINE_QOS=initiated`: run background compile threads at user-initiated QoS instead of utility (E-cores).
     pub pipeline_qos_utility: bool,
     /// `NXKIT_PIPELINE_ASYNC` (on unless `0`): pipelines compile in the background.
     pub pipeline_async: bool,
@@ -339,7 +339,9 @@ impl GpuEnv {
                 .ok()
                 .and_then(|v| v.parse::<usize>().ok())
                 .filter(|n| *n > 0),
-            pipeline_qos_utility: env.var("NXKIT_PIPELINE_QOS").is_ok_and(|v| v == "utility"),
+            pipeline_qos_utility: !env
+                .var("NXKIT_PIPELINE_QOS")
+                .is_ok_and(|v| v == "initiated"),
             pipeline_async: on("NXKIT_PIPELINE_ASYNC"),
             pull: env.var("NXKIT_PULL").ok().as_deref() == Some("1"),
             pipeline_cache: on("NXKIT_PIPELINE_CACHE"),

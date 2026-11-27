@@ -127,9 +127,9 @@ fn compile_threads() -> usize {
     })
 }
 
-/// Puts a compile thread in its QoS class, which carries over to the compiler service. User-initiated by default: a
-/// pending pipeline leaves draws out of the frame on screen, and at the utility class the service ran on the
-/// efficiency cores. `NXKIT_PIPELINE_QOS=utility` brings back the old class.
+/// Puts a compile thread in its QoS class, which carries over to the compiler service. Utility (efficiency cores) by
+/// default so background pipeline builds never steal P-core time from encoding; `NXKIT_PIPELINE_QOS=initiated` restores
+/// user-initiated QoS.
 fn set_compile_qos() {
     if crate::settings::env().pipeline_qos_utility {
         nxkit_metal::thread::set_utility();

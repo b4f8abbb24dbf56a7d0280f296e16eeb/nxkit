@@ -228,3 +228,23 @@ fn logs_come_back_through_the_table_of_their_batch() {
     assert!(logs.drain(1).is_empty());
     assert_eq!(logs.take(1), a);
 }
+
+#[test]
+fn adjacent_same_delta_pools_coalesce_into_one_entry() {
+    let t = build_table([
+        (0x1000, 0x2000, 0x9000),
+        (0x2000, 0x5000, 0x9000),
+        (0x5000, 0x7000, 0xa000),
+        (0x8000, 0x9000, 0x9000),
+    ]);
+    assert_eq!(
+        t.ranges,
+        vec![(0, 0), (0x1000, 0x5000), (0x5000, 0x7000), (0x8000, 0x9000)]
+    );
+    assert_eq!(u64_at(&t.bytes, 32), 0x1000);
+    assert_eq!(u64_at(&t.bytes, 40), 0x5000);
+    assert_eq!(u64_at(&t.bytes, 48), 0x9000);
+    assert_eq!(u64_at(&t.bytes, 64), 0x5000);
+    assert_eq!(u64_at(&t.bytes, 72), 0x7000);
+    assert_eq!(u64_at(&t.bytes, 80), 0xa000);
+}
