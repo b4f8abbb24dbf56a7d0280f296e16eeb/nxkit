@@ -15,7 +15,7 @@ pub fn optimize(ctx: &mut Context) -> Result<(), String> {
     if !ctx.debug_mode {
         propagate_and_prune(&mut ctx.ast, main, &mut ctx.cur.locals);
     }
-    remove_empty_blocks(&mut ctx.ast, main)
+    remove_empty_blocks(&mut ctx.ast, main, ctx.debug_mode)
 }
 
 fn is_pure_inst(inst: Inst) -> bool {
@@ -439,7 +439,7 @@ fn propagate_and_prune(ast: &mut Ast, main: A, locals: &mut Vec<A>) {
         .retain(|l| defs.get(l).copied().unwrap_or(0) > 0 || uses.get(l).copied().unwrap_or(0) > 0);
 }
 
-fn remove_empty_blocks(ast: &mut Ast, main: A) -> Result<(), String> {
+fn remove_empty_blocks(ast: &mut Ast, main: A, allow_else_if: bool) -> Result<(), String> {
     let mut pending: VecDeque<A> = VecDeque::new();
     pending.push_back(main);
     while let Some(block) = pending.pop_front() {
@@ -466,7 +466,8 @@ fn remove_empty_blocks(ast: &mut Ast, main: A) -> Result<(), String> {
             } else if ast.block_type(block) == Some(BlockType::Else) {
                 ast.remove(parent, block);
             }
-        } else if is_if
+        } else if allow_else_if
+            && is_if
             && ast.block_type(parent) == Some(BlockType::Else)
             && ast.count(parent) == if has_else { 2 } else { 1 }
         {
