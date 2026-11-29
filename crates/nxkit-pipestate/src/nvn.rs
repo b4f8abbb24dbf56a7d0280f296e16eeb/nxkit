@@ -366,7 +366,7 @@ pub fn needs_default_vertex<S: StreamState>(
 /// The vertex input registers of Maxwell have no type: an attribute of 32-bit floats that the shader reads as
 /// integers hands over the bits of the floats. Metal refuses a pipeline whose attribute format and shader type differ
 /// in kind, so a 32-bit format takes the kind of the shader, which keeps the bits. The other formats convert their
-/// values on fetch and have no bit-exact equivalent; they stay as they are.
+/// values on fetch and have no bit-exact equivalent. They stay as they are.
 pub fn as_read(format: VertexFormat, read: VertexFormat) -> VertexFormat {
     use VertexFormat as V;
     let width = match format {
@@ -425,7 +425,7 @@ pub enum LayoutError {
 
 /// The vertex descriptor of a draw. A stream with stride 0 steps as a constant. A stream with a divisor steps per
 /// instance. Shader inputs without a bound attribute read a constant zero stream. Metal requires a descriptor
-/// even for those inputs; omitting one makes the entire pipeline fail to compile.
+/// even for those inputs. Without one, the entire pipeline fails to compile.
 ///
 /// Only the attributes that the shader reads (`inputs`) and their streams are in the descriptor. The others change
 /// nothing that the pipeline draws, and leaving them out gives two draws that differ only in them one pipeline. It
@@ -483,7 +483,7 @@ pub fn vertex_descriptor<S: StreamState>(
             (StepFunction::PerVertex, 1)
         };
         // Metal refuses a layout with stride 0, also for a constant step that never moves (an assertion in the archive,
-        // "references a buffer ... that has no stride"; Ocarina of Time after its opening). The stride of a constant
+        // "references a buffer ... that has no stride", Ocarina of Time after its opening). The stride of a constant
         // step is not read, so any value that covers the attributes does: their furthest end, at least 16, in 4s.
         let stride = if s.stride() == 0 {
             let end = read

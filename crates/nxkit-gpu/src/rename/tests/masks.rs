@@ -45,12 +45,26 @@ fn a_gpu_word_that_went_back_before_the_wait_is_not_a_cpu_word() {
 fn a_range_that_only_the_gpu_writes_is_not_given_up_for_a_quiet_frame_but_settles() {
     let g = Guest(RefCell::new(vec![0; 0x400]));
     let mut st = never_range();
+    st.cands.get_mut(&SUM).unwrap().quiet = 0;
     st.fast_only = true;
-    let mut fence = 0;
-    // The CPU writes nothing in 29 judged frames: the range stays undecided, judged at every judged flush.
+    let mut fence = 0u64;
+    // The CPU writes nothing in 29 judged frames: the range stays undecided, judged on fast/watch frames.
     for _ in 0..SETTLE_PROBES - 1 {
-        fence += LEARN_PERIOD;
-        run_to(&mut st, &g, fence - 1);
+        loop {
+            fence += 1;
+            let fast =
+                st.cands[&SUM].quiet < NEVER_FAST_PROBES && fence.is_multiple_of(NEVER_FAST_PERIOD);
+            if fence.is_multiple_of(LEARN_PERIOD) || fast {
+                break;
+            }
+            st.flush(
+                fence,
+                &[(SUM, 0x40)],
+                &|r| vec![false; r.len()],
+                &|| Vec::new(),
+                &|a, b| g.read(a, b),
+            );
+        }
         judged_rw(&mut st, &g, fence, NO_CPU, 2, false);
     }
     assert_eq!(st.cands[&SUM].learn.class(), Class::Never);
@@ -59,7 +73,7 @@ fn a_range_that_only_the_gpu_writes_is_not_given_up_for_a_quiet_frame_but_settle
     st.push_keys(SUM);
     assert!(st.keys.is_empty());
     // The 30th quiet frame settles it: it rests, and the key is taught.
-    fence += LEARN_PERIOD;
+    fence = (fence / LEARN_PERIOD + 1) * LEARN_PERIOD;
     run_to(&mut st, &g, fence - 1);
     judged_rw(&mut st, &g, fence, NO_CPU, 2, false);
     assert!(st.cands[&SUM].rest_until >= st.frame + REPROBE - 1);
@@ -99,9 +113,9 @@ fn words_that_both_write_are_written_back_by_the_host_and_the_others_by_the_gpu(
     assert_eq!(x.cmask, vec![0b0010]);
     assert_eq!(x.gmask, vec![0b1000], "P: the GPU only");
     assert_eq!(x.rmask, vec![0b0010], "R: both");
-    // Only the words of the CPU are captured, packed.
-    assert_eq!(x.cvals.len(), 1);
-    assert!(x.start.is_empty());
+    // Small Merge ranges (<= MAX_BYTES) snapshot full `start` so unlearned CPU offsets cannot race.
+    assert_eq!(x.start.len(), 0x40);
+    assert!(x.cvals.is_empty());
 }
 
 #[test]
@@ -111,7 +125,7 @@ fn a_merge_range_whose_gpu_words_keep_growing_stays_a_merge_range() {
     let g = Guest(RefCell::new(vec![0; 0x400]));
     let mut st = never_range();
     st.fast_only = true;
-    let mut fence = 0;
+    let mut fence = 0u64;
     for k in 0..12u32 {
         fence += LEARN_PERIOD;
         run_to(&mut st, &g, fence - 1);
@@ -128,7 +142,7 @@ fn a_merge_range_whose_shared_words_keep_growing_stays_a_merge_range() {
     let g = Guest(RefCell::new(vec![0; 0x400]));
     let mut st = never_range();
     st.fast_only = true;
-    let mut fence = 0;
+    let mut fence = 0u64;
     for k in 0..12u32 {
         fence += LEARN_PERIOD;
         run_to(&mut st, &g, fence - 1);
@@ -144,7 +158,7 @@ fn with_the_knob_a_merge_range_whose_shared_words_keep_growing_is_a_conflict_tha
     let mut st = never_range();
     st.fast_only = true;
     st.grow_conflict = true;
-    let mut fence = 0;
+    let mut fence = 0u64;
     // Each judged frame the CPU and the GPU both write another word.
     for k in 0..12u32 {
         if st.cands[&SUM].learn.class() == Class::Conflict {
@@ -267,4 +281,96 @@ fn ranges_are_blocked_by_the_items_that_overlap_them() {
     );
     assert_eq!(b, vec![true, true, true, false]);
     assert_eq!(blocked_flags(&ranges, []), vec![false; 4]);
+}
+
+#[test]
+fn learning_to_never_does_not_sleep_and_fast_probe_catches_8_frame_write() {
+    let g = Guest(RefCell::new(vec![0; 0x400]));
+    let mut st = State {
+        fast_only: true,
+        frame: LEARN_PERIOD - 1,
+        ..State::default()
+    };
+    st.candidate(SUM, 0x40);
+    // Honest learning frame: GPU writes word 2; before_wait sees no CPU write (n == 0).
+    let f = st.flush(
+        LEARN_PERIOD,
+        &[(SUM, 0x40)],
+        &|r| vec![false; r.len()],
+        &|| Vec::new(),
+        &|a, b| g.read(a, b),
+    );
+    assert!(f.sampling);
+    st.before_wait(LEARN_PERIOD, &|a, b| g.read(a, b));
+    g.set(SUM + 8, &[7]);
+    st.waited(LEARN_PERIOD, LEARN_PERIOD, &|a, b| g.read(a, b));
+    // Next flush sees Dirty -> Class::Never; rest_until must stay 0 (not WATCH_PAUSE).
+    let f2 = st.flush(
+        LEARN_PERIOD + 1,
+        &[(SUM, 0x40)],
+        &|r| vec![false; r.len()],
+        &|| Vec::new(),
+        &|a, b| g.read(a, b),
+    );
+    assert!(f2.news.iter().any(|n| n.2 == Class::Never));
+    assert_eq!(st.cands[&SUM].learn.class(), Class::Never);
+    assert_eq!(st.cands[&SUM].rest_until, 0);
+
+    // Fast probe runs at NEVER_FAST_PERIOD (= 3) and catches a CPU write before LEARN_PERIOD.
+    let mut st2 = never_range();
+    st2.cands.get_mut(&SUM).unwrap().quiet = 0;
+    st2.frame = 0;
+    let first = st2.flush(
+        1,
+        &[(SUM, 0x40)],
+        &|r| vec![false; r.len()],
+        &|| Vec::new(),
+        &|a, b| g.read(a, b),
+    );
+    assert!(first.renamed.is_empty());
+    let next_fast = NEVER_FAST_PERIOD;
+    run_to(&mut st2, &g, next_fast - 1);
+    let fp = st2.flush(
+        next_fast,
+        &[(SUM, 0x40)],
+        &|r| vec![false; r.len()],
+        &|| Vec::new(),
+        &|a, b| g.read(a, b),
+    );
+    assert_eq!(fp.renamed.len(), 1);
+    assert_eq!(fp.renamed[0].kind, Kind::Probe);
+    g.set(SUM + 4, &[1]);
+    st2.before_wait(next_fast, &|a, b| g.read(a, b));
+    st2.probed(next_fast, SUM, &words(&[0, 0, 2, 0]), &words(&[0; 4]));
+    assert_eq!(st2.cands[&SUM].learn.class(), Class::Merge);
+}
+
+#[test]
+fn probe_ignores_previous_frame_gpu_write_matching_start_copy() {
+    let g = Guest(RefCell::new(vec![0; 0x400]));
+    let mut st = never_range();
+    st.frame = LEARN_PERIOD - 1;
+    let f = st.flush(
+        LEARN_PERIOD,
+        &[(SUM, 0x40)],
+        &|r| vec![false; r.len()],
+        &|| Vec::new(),
+        &|a, b| g.read(a, b),
+    );
+    assert_eq!(f.renamed.len(), 1);
+    assert_eq!(f.renamed[0].kind, Kind::Probe);
+    // Frame N-1 completes on GPU and writes 0x1111 to word 0 before before_wait(N).
+    g.set(SUM, &[0x1111]);
+    st.before_wait(LEARN_PERIOD, &|a, b| g.read(a, b));
+    // Probe copy started at 0x1111 (captured after N-1) and ended at 0x2222 (written by frame N).
+    st.probed(
+        LEARN_PERIOD,
+        SUM,
+        &words(&[0x2222, 0, 0, 0]),
+        &words(&[0x1111, 0, 0, 0]),
+    );
+    let c = &st.cands[&SUM];
+    assert_eq!(c.learn.class(), Class::Never);
+    assert_eq!(c.hits, 0);
+    assert!(is_empty_mask(&c.cmask));
 }

@@ -211,6 +211,23 @@ impl Kernels {
         tex: &Texture,
         r: &TextureRegion,
     ) -> Result<()> {
+        self.region_with(pass, scratch, guest, guest_offset, surface, tex, r, |v| {
+            tex.view(v)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn region_with(
+        &self,
+        pass: &mut ComputePass<'_>,
+        scratch: &Scratch,
+        guest: &Arc<GuestMemory>,
+        guest_offset: u64,
+        surface: &SurfaceLayout,
+        tex: &Texture,
+        r: &TextureRegion,
+        make_view: impl FnOnce(&ViewDesc) -> Result<Texture>,
+    ) -> Result<()> {
         let d = tex.desc();
         let level = surface.level(r.level)?;
         let want = Format::uint_for_block_bytes(surface.bytes_per_block);
@@ -243,7 +260,7 @@ impl Kernels {
         let target = if plain {
             tex.clone()
         } else {
-            tex.view(&ViewDesc {
+            make_view(&ViewDesc {
                 format: uint,
                 kind: if three_d {
                     TextureKind::D3
@@ -555,5 +572,23 @@ impl Swizzler {
     ) -> Result<()> {
         self.k
             .region(pass, scratch, guest, guest_offset, surface, src, region)
+    }
+
+    /// Like [`Swizzler::encode_region`], using `make_view` so callers can cache views across frames.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_region_with(
+        &self,
+        pass: &mut ComputePass<'_>,
+        scratch: &Scratch,
+        guest: &Arc<GuestMemory>,
+        guest_offset: u64,
+        surface: &SurfaceLayout,
+        src: &Texture,
+        region: &TextureRegion,
+        make_view: impl FnOnce(&ViewDesc) -> Result<Texture>,
+    ) -> Result<()> {
+        let g = guest_offset;
+        self.k
+            .region_with(pass, scratch, guest, g, surface, src, region, make_view)
     }
 }

@@ -6,9 +6,7 @@ impl State {
     /// The CPU waited and the GPU is done with the frames up to `done`. `newest` is the newest flushed fence. Reads the
     /// bytes after the frame of each sample that no later flush has overtaken.
     pub(super) fn waited(&mut self, done: u64, newest: u64, read: &dyn Fn(u64, &mut [u8]) -> bool) {
-        let now = self.frame;
         let mut found: Vec<(u64, Inflight, usize)> = Vec::new();
-        let mut news: Vec<u64> = Vec::new();
         for (addr, c) in &mut self.cands {
             // A written range that is judged on a copy is measured in `probed`.
             if c.ro || matches!(c.learn.class(), Class::Never | Class::Merge) {
@@ -19,7 +17,7 @@ impl State {
                 && s.fence == newest
                 && done >= s.fence
             {
-                let mut post = vec![0u8; c.size as usize];
+                let mut post = vec![0u8; sample_len(c.size, c.ro) as usize];
                 if read(*addr, &mut post) {
                     if let Some(aw) = &s.atwait {
                         let cm = cpu_mask(&s.pre, aw);
@@ -34,25 +32,11 @@ impl State {
                             },
                             n,
                         ));
-                        if n > 0 {
-                            c.hits += 1;
-                            // A range that shaders only read and the CPU writes while frames run is a snapshot.
-                            if c.ro
-                                && matches!(c.learn.class(), Class::Watch | Class::Never)
-                                && c.hits >= SNAPSHOT_HITS
-                            {
-                                c.learn.set(Class::Snapshot);
-                                news.push(*addr);
-                            }
-                        } else {
-                            c.rest_until = now + WATCH_PAUSE;
-                        }
                     }
                     s.post = Some(post);
                 }
             }
         }
-        self.pending_news.extend(news);
         self.classify();
         for (addr, f, n) in found {
             let e = self.inflight.entry(addr).or_default();
@@ -90,7 +74,7 @@ impl State {
                     note_n(Reason::OverlapMergeConflict, 1);
                     news.push(*addr);
                 }
-            } else if probeable(*addr, c.size) {
+            } else if probeable(*addr, c.size) && !is_empty_mask(&c.cmask) {
                 c.learn.set(Class::Merge);
                 c.grown = 0;
                 c.rest_until = now + WATCH_PAUSE;
@@ -118,8 +102,13 @@ impl State {
         };
         let gm = gpu_words(end, start);
         let mut cm = cpu_mask(&s.pre, aw);
-        for (i, (a, e)) in aw.chunks(4).zip(end.chunks(4)).enumerate() {
-            if gm[i / 32] >> (i % 32) & 1 != 0 && a == e {
+        for (i, ((a, e), st)) in aw
+            .chunks(4)
+            .zip(end.chunks(4))
+            .zip(start.chunks(4))
+            .enumerate()
+        {
+            if gm[i / 32] >> (i % 32) & 1 != 0 && (a == e || a == st) {
                 cm[i / 32] &= !(1 << (i % 32));
             }
         }
@@ -130,6 +119,7 @@ impl State {
         union_mask(&mut c.cmask, &cm);
         union_mask(&mut c.gmask, &gm);
         let grew = shared_words(&c.cmask, &c.gmask) > before;
+        c.sample = None;
         if grew && c.learn.class() == Class::Merge {
             c.grown += 1;
         }
@@ -174,10 +164,10 @@ impl State {
         let mut seen: Vec<(u64, usize)> = Vec::new();
         for (addr, c) in &mut self.cands {
             if let Some(s) = &mut c.sample
-                && s.fence == fence
+                && s.fence <= fence
                 && s.atwait.is_none()
             {
-                let mut b = vec![0u8; c.size as usize];
+                let mut b = vec![0u8; sample_len(c.size, c.ro) as usize];
                 if read(*addr, &mut b) {
                     if c.ro {
                         let n = cpu_mask(&s.pre, &b)
@@ -208,6 +198,8 @@ impl State {
                 c.quiet += 1;
                 c.rest_until = if c.quiet >= SETTLE_PROBES {
                     now + REPROBE
+                } else if c.quiet < WATCH_FAST_PROBES {
+                    0
                 } else {
                     now + period
                 };
@@ -224,6 +216,20 @@ impl State {
             }
         }
         self.pending_news.extend(news);
+    }
+
+    /// Oldest pending sample fence that is waiting for `before_wait`.
+    pub(super) fn min_watching_fence(&self) -> u64 {
+        self.cands
+            .values()
+            .filter_map(|c| {
+                c.sample
+                    .as_ref()
+                    .filter(|s| s.atwait.is_none() && (s.probe || c.ro))
+                    .map(|s| s.fence)
+            })
+            .min()
+            .unwrap_or(0)
     }
 
     /// The classes of the candidates: learning, rename, never, idle.

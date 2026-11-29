@@ -24,7 +24,7 @@ mod tests;
 mod tick;
 mod util;
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
@@ -102,11 +102,17 @@ pub struct GpuBackend {
     /// The texture ids that shaders read through the pool table, and the samplers the table holds. The encoder writes
     /// it, `flush_frame` reads it without the lock of `gpu`.
     pool_hint: Arc<crate::bindless::marks::PoolHint>,
-    walker: Mutex<Walker>,
+    walker: Arc<Mutex<Walker>>,
+    /// Sequence counter bumped on every `submit`, `submit_range`, and `flush_frame` to cancel stale background prewalks.
+    prewalk_seq: Arc<AtomicU64>,
     /// The memory writes that the walker has not seen yet. It has a lock of its own, so a write never waits for a walk.
     invalidations: Arc<Invalidations>,
     /// Frees the detail of a frame off the game's render thread.
     dropper: util::Dropper,
+    /// Recycles one cleared [`Snapshot`] across frames so `Snapshot::capture_into` retains map capacities.
+    snap_pool: Mutex<Option<Snapshot>>,
+    /// Recycles one cleared `(Frame, PassPlan)` pair across frames so front-end/analyse Vec capacities are retained.
+    frame_pool: Mutex<Option<(Frame, PassPlan)>>,
     /// The diagnostics of the present path.
     diag: presdiag::PresentDiag,
     /// What the screen showed of the presents, shared with the NVN present (W26).
@@ -162,6 +168,10 @@ pub struct GpuBackend {
     rename: Arc<crate::rename::Renamer>,
     /// The backend itself, for the completion callbacks of `landing`.
     this: Weak<Self>,
+    /// Tracks pool generation quiescence for background slab compaction.
+    last_pool_gen: AtomicU64,
+    compacted_pool_gen: AtomicU64,
+    compact_waits: AtomicU32,
 }
 
 impl GpuBackend {
@@ -223,9 +233,12 @@ impl GpuBackend {
                 gpu: Mutex::new(gpu),
                 pool_ops: poolops::PoolOps::default(),
                 pool_hint,
-                walker: Mutex::new(walker),
+                walker: Arc::new(Mutex::new(walker)),
+                prewalk_seq: Arc::new(AtomicU64::new(0)),
                 invalidations,
                 dropper: util::Dropper::default(),
+                snap_pool: Mutex::new(None),
+                frame_pool: Mutex::new(None),
                 diag: presdiag::PresentDiag::default(),
                 screen: settings.screen.clone(),
                 scale: settings.scale,
@@ -256,6 +269,9 @@ impl GpuBackend {
                 lander: Arc::default(),
                 rename,
                 this: weak.clone(),
+                last_pool_gen: AtomicU64::new(0),
+                compacted_pool_gen: AtomicU64::new(0),
+                compact_waits: AtomicU32::new(0),
             }
         }))
     }
@@ -330,7 +346,19 @@ impl GpuBackend {
     /// Serves one message on the encoder thread.
     fn serve(&self, msg: Msg) -> Reply {
         match msg {
-            Msg::Job(job) => Reply::Job(self.encode_job(&job)),
+            Msg::Job(mut job) => {
+                let r = self.encode_job(&job);
+                job.frame.clear();
+                job.plan.clear();
+                job.snapshot.clear();
+                *locked(&self.frame_pool) = Some((
+                    std::mem::replace(&mut job.frame, Frame::new()),
+                    std::mem::take(&mut job.plan),
+                ));
+                *locked(&self.snap_pool) = Some(std::mem::take(&mut job.snapshot));
+                self.dropper.drop_later(job);
+                Reply::Job(r)
+            }
             Msg::Present {
                 present,
                 origin_lower_left,
@@ -347,10 +375,44 @@ impl GpuBackend {
         }
     }
 
+    /// Compacts adjacent and near-adjacent pool backings into contiguous arenas once registrations settle or 30 frames elapse.
+    fn maybe_compact_pools(&self) {
+        const COMPACT_GAP: u64 = 2u64 << 20;
+        const COMPACT_MAX_BUF: u64 = 1024u64 << 20;
+        const COMPACT_BUDGET: u64 = 512u64 << 20;
+        let cur_gen = self.pools.current().generation();
+        if cur_gen == 0 || cur_gen == self.compacted_pool_gen.load(Ordering::Relaxed) {
+            return;
+        }
+        let prev = self.last_pool_gen.swap(cur_gen, Ordering::Relaxed);
+        if prev != cur_gen && self.compact_waits.fetch_add(1, Ordering::Relaxed) < 30 {
+            return;
+        }
+        self.compact_waits.store(0, Ordering::Relaxed);
+        if !self.pools.has_compact_work(COMPACT_GAP, COMPACT_MAX_BUF) {
+            self.compacted_pool_gen.store(cur_gen, Ordering::Relaxed);
+            return;
+        }
+        self.drain();
+        self.pools.drain_graveyard();
+        if self
+            .pools
+            .compact(COMPACT_GAP, COMPACT_MAX_BUF, COMPACT_BUDGET)
+            > 0
+        {
+            let next_gen = self.pools.current().generation();
+            self.last_pool_gen.store(next_gen, Ordering::Relaxed);
+            self.compact_waits.store(30, Ordering::Relaxed);
+        } else {
+            self.compacted_pool_gen.store(cur_gen, Ordering::Relaxed);
+        }
+    }
+
     /// Encodes a job and waits for the copy-back that its report asks for. The result tells the front end what to change
     /// in its table.
     fn encode_job(&self, job: &Job) -> Result<TableUpdate, String> {
         self.pools.drain_graveyard();
+        self.maybe_compact_pools();
         let (result, submitted) = {
             let mut gpu = self.lock_gpu();
             let r = gpu.encode_frame(
@@ -412,6 +474,7 @@ impl GpuBackend {
             descriptors: cx.descriptors,
         };
         self.pools.drain_graveyard();
+        self.maybe_compact_pools();
         let (result, submitted) = {
             let mut gpu = self.lock_gpu();
             let r = gpu.encode_frame(frame, plan, &view, pools, detail, self.scale);

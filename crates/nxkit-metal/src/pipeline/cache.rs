@@ -518,8 +518,10 @@ impl PipelineCache {
             .read()
             .map_err(|_| MetalError::Invalid("pipeline cache lock poisoned"))?;
         let found = map.get(&key).map(|ce| {
-            let tick = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
-            ce.last_used.store(tick, Ordering::Relaxed);
+            if self.max_entries > 0 {
+                let tick = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
+                ce.last_used.store(tick, Ordering::Relaxed);
+            }
             match &ce.entry {
                 Entry::Compute(p) => Entry::Compute(p.clone()),
                 Entry::Render(p) => Entry::Render(p.clone()),

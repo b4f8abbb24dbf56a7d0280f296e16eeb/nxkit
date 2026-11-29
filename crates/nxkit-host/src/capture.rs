@@ -77,6 +77,14 @@ pub fn add_verbs(control: &mut Control) {
             inspect::gpu_trace(frames, path)?.wait(Duration::from_secs(30))
         }),
     );
+    control.verb(
+        "flicker [N] [DIR]",
+        "captures N consecutive frames (default 120) non-blocking without waits, measures flicker and mesh visibility drops",
+        Box::new(|args| {
+            let (frames, dir) = parse_flicker(args)?;
+            inspect::flicker_request(frames, dir)?.wait(Duration::from_secs(60))
+        }),
+    );
 }
 
 fn dir_of(rest: &str) -> Option<PathBuf> {
@@ -125,6 +133,20 @@ pub(crate) fn parse_trace(args: &str) -> Result<(u32, Option<PathBuf>), String> 
     }
 }
 
+/// `[N] [DIR]`: frame count (4 to 300, default 120) and output folder.
+pub(crate) fn parse_flicker(args: &str) -> Result<(u32, Option<PathBuf>), String> {
+    let args = args.trim();
+    if args.is_empty() {
+        return Ok((120, None));
+    }
+    let (first, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
+    match first.parse::<u32>() {
+        Ok(n) if (4..=300).contains(&n) => Ok((n, dir_of(rest))),
+        Ok(_) => Err("flicker takes 4 to 300 frames".to_owned()),
+        Err(_) => Ok((120, dir_of(args))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,5 +189,21 @@ mod tests {
         );
         assert!(parse_trace("0").is_err());
         assert!(parse_trace("601").is_err());
+    }
+
+    #[test]
+    fn flicker_takes_frame_count_and_dir() {
+        assert_eq!(parse_flicker("").unwrap(), (120, None));
+        assert_eq!(parse_flicker("60").unwrap(), (60, None));
+        assert_eq!(
+            parse_flicker("90 /tmp/flick").unwrap(),
+            (90, Some(PathBuf::from("/tmp/flick")))
+        );
+        assert_eq!(
+            parse_flicker("/tmp/flick").unwrap(),
+            (120, Some(PathBuf::from("/tmp/flick")))
+        );
+        assert!(parse_flicker("3").is_err());
+        assert!(parse_flicker("301").is_err());
     }
 }

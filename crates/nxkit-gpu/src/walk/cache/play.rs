@@ -20,7 +20,7 @@ impl Walker {
         self.out.copies.extend_from_slice(&t.copies);
         self.out.reports.extend_from_slice(&t.reports);
         if t.updates.is_empty() && self.ranges_hold(mem, t) {
-            self.out.draws.extend(t.draws.iter().cloned());
+            self.out.extend_draws_with_flags(&t.draws, t.draw_flags);
             self.out.dispatches.extend(t.dispatches.iter().cloned());
         } else {
             self.play_in_order(mem, t);
@@ -59,6 +59,9 @@ impl Walker {
             }
         }
         self.apply_delta(st, t, dep_base);
+        if self.copy_all || !self.updated.is_empty() {
+            self.has_snapshots.set(true);
+        }
         if let Some(parent) = self.track.open.last_mut() {
             parent.absorb(
                 &t.needs,
@@ -91,7 +94,7 @@ impl Walker {
             for draw in &mut t.draws[d..de] {
                 let a = self.fresh_draw(mem, draw);
                 *draw = a.clone();
-                self.out.draws.push(a);
+                self.out.push_draw(a);
             }
             for dispatch in &mut t.dispatches[p..pe] {
                 let x = self.fresh_dispatch(mem, dispatch);
@@ -122,6 +125,7 @@ impl Walker {
         for u in &mut d.ubos {
             u.snapshot = self.snapshot(mem, u.address, u.size);
         }
+        d.has_snapshot = d.ubos.iter().chain(&d.sbufs).any(|u| u.snapshot.is_some());
         Arc::new(d)
     }
 
@@ -176,19 +180,19 @@ impl Walker {
             match *d {
                 Delta::Program(i, v) => st.program[usize::from(i)] = v,
                 Delta::VertexBuffer(i, v) => st.vertex_buffer[usize::from(i)] = v,
-                Delta::Ubo(i, v) => st.ubo[usize::from(i) / 16][usize::from(i) % 16] = v,
-                Delta::Sbo(i, v) => st.sbuf[usize::from(i) / 16][usize::from(i) % 16] = v,
-                Delta::Attribute(i, v) => st.attribute[usize::from(i)] = v,
+                Delta::Ubo(i, v) => st.set_ubo(usize::from(i) / 16, usize::from(i) % 16, v),
+                Delta::Sbo(i, v) => st.set_sbuf(usize::from(i) / 16, usize::from(i) % 16, v),
+                Delta::Attribute(i, v) => st.set_attribute(usize::from(i), v),
                 Delta::Stream(i, v) => st.stream[usize::from(i)] = v,
                 Delta::Blend(i, v) => st.blends.set_raw(usize::from(i), v),
                 Delta::Texture(i, v) => {
-                    st.texture[usize::from(i)] = v;
+                    st.set_texture(usize::from(i), v);
                     self.track.tex_dep[usize::from(i)] = NO_DEP;
                     self.track.prov &= !(1u128 << i);
                 }
                 Delta::TextureDeferred(i, rel) => {
                     let at = dep_base + rel as usize;
-                    st.texture[usize::from(i)] = self.track.dep_list[at].handle;
+                    st.set_texture(usize::from(i), self.track.dep_list[at].handle);
                     self.track.tex_dep[usize::from(i)] = at as u32;
                     self.track.prov |= 1u128 << i;
                 }

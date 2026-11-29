@@ -87,9 +87,28 @@ impl Backend for GpuBackend {
         handles: &'a [CommandHandle],
         origin_lower_left: bool,
     ) -> Option<Deferred<'a>> {
+        self.prewalk_seq.fetch_add(1, Ordering::Release);
         self.walk_later(queue, origin_lower_left, move |w, mem| {
             w.submit(mem, queue, handles)
         })
+    }
+
+    fn submit_owned(
+        &self,
+        queue: u64,
+        handles: Vec<CommandHandle>,
+        origin_lower_left: bool,
+    ) -> Option<Box<dyn FnOnce() + Send + 'static>> {
+        self.prewalk_seq.fetch_add(1, Ordering::Release);
+        let device = self.device_lower_left.load(Ordering::Acquire);
+        let walker = Arc::clone(&self.walker);
+        let guest = self.guest.clone();
+        Some(Box::new(move || {
+            let mut w = locked(&*walker);
+            w.device_origin(device);
+            w.queue_origin(queue, origin_lower_left);
+            w.submit(&mut GuestView(guest), queue, &handles);
+        }))
     }
 
     fn prewalk<'a>(
@@ -101,6 +120,31 @@ impl Backend for GpuBackend {
         self.walk_later(queue, origin_lower_left, move |w, mem| {
             w.prewalk(mem, queue, handles, origin_lower_left)
         })
+    }
+
+    fn prewalk_owned(
+        &self,
+        queue: u64,
+        handles: Vec<CommandHandle>,
+        origin_lower_left: bool,
+    ) -> Option<Box<dyn FnOnce() + Send + 'static>> {
+        let device = self.device_lower_left.load(Ordering::Acquire);
+        let seq = self.prewalk_seq.load(Ordering::Acquire);
+        let walker = Arc::clone(&self.walker);
+        let guest = self.guest.clone();
+        let prewalk_seq = Arc::clone(&self.prewalk_seq);
+        Some(Box::new(move || {
+            if prewalk_seq.load(Ordering::Acquire) != seq {
+                return;
+            }
+            let mut w = locked(&*walker);
+            if prewalk_seq.load(Ordering::Acquire) != seq {
+                return;
+            }
+            w.device_origin(device);
+            w.queue_origin(queue, origin_lower_left);
+            w.prewalk(&mut GuestView(guest), queue, &handles, origin_lower_left);
+        }))
     }
 
     fn splits(&self) -> bool {
@@ -115,6 +159,7 @@ impl Backend for GpuBackend {
         stop: Option<Vec<u64>>,
         origin_lower_left: bool,
     ) -> Option<Deferred<'_>> {
+        self.prewalk_seq.fetch_add(1, Ordering::Release);
         self.walk_later(queue, origin_lower_left, move |w, mem| {
             w.submit_range(mem, queue, handle.0, &start, stop)
         })
@@ -124,20 +169,36 @@ impl Backend for GpuBackend {
         &self,
         frame: &Frame,
         plan: &PassPlan,
+        reason: FlushReason,
+        fence: Fence,
+        cx: FlushCx<'_>,
+    ) -> BackendResult<()> {
+        self.flush_frame_owned(frame.clone(), plan.clone(), reason, fence, cx)
+    }
+
+    fn take_recycled_frame(&self) -> Option<(Frame, PassPlan)> {
+        locked(&self.frame_pool).take()
+    }
+
+    fn flush_frame_owned(
+        &self,
+        frame: Frame,
+        plan: PassPlan,
         _reason: FlushReason,
         fence: Fence,
         cx: FlushCx<'_>,
     ) -> BackendResult<()> {
+        self.prewalk_seq.fetch_add(1, Ordering::Release);
         self.flushed.fetch_max(fence.0, Ordering::AcqRel);
         let mut detail = {
-            let mut walker = locked(&self.walker);
+            let mut walker = locked(&*self.walker);
             let counters = walker.take_counters();
             if self.diag.stats() && self.reports.load(Ordering::Relaxed).is_multiple_of(30) {
                 eprintln!("nxkit-gpu: walk: {counters:?}");
             }
             walker.take()
         };
-        if !matches(frame, &detail) {
+        if !matches(&frame, &detail) {
             eprintln!(
                 "nxkit-gpu: the walked detail does not match the frame, its draws are skipped"
             );
@@ -148,26 +209,27 @@ impl Backend for GpuBackend {
                 ..FrameDetail::default()
             };
         }
-        if self.overlap {
-            let (capture, check) = self.rename.at_flush(&detail, fence.0);
-            detail.rename = capture.map(Arc::new);
-            detail.rename_check = check;
-        }
         // The snapshot of the flush: a pool the game finalizes after this point still serves the frame.
         let pools = self.pools.current();
         let pools = match cx.vpools.clone() {
             Some(t) => Arc::new(pools.with_vpools(t)),
             None => pools,
         };
+        if self.overlap {
+            let (capture, check) = self.rename.at_flush(&detail, fence.0);
+            detail.rename = capture.map(Arc::new);
+            detail.rename_check = check;
+        }
         if let Some(enc) = &self.enc {
             let settled = enc.settle();
             if let Some(update) = &settled.update {
                 update.apply(cx.table);
             }
             if !enc.is_dead() {
-                let snapshot = Snapshot::capture(
-                    frame,
-                    plan,
+                let mut snapshot = locked(&self.snap_pool).take().unwrap_or_default();
+                snapshot.capture_into(
+                    &frame,
+                    &plan,
                     &detail,
                     cx.table,
                     cx.descriptors,
@@ -175,8 +237,8 @@ impl Backend for GpuBackend {
                     self.pool_hint.sampler_epoch(),
                 );
                 let job = Box::new(Job {
-                    frame: frame.clone(),
-                    plan: plan.clone(),
+                    frame,
+                    plan,
                     detail,
                     snapshot,
                     pools,
@@ -188,8 +250,8 @@ impl Backend for GpuBackend {
                 return settled.error.map_or(Ok(()), |e| Err(BackendError(e)));
             }
         }
-        let r = self.flush_sync(frame, plan, &pools, fence, &detail, cx);
-        self.dropper.drop_later(detail);
+        let r = self.flush_sync(&frame, &plan, &pools, fence, &detail, cx);
+        self.dropper.drop_later((frame, plan, detail));
         r
     }
 
@@ -243,11 +305,11 @@ impl Backend for GpuBackend {
     }
 
     fn program_set(&self, program: u64, stages: &[StageKey]) {
-        locked(&self.walker).program_set(program, stages);
+        locked(&*self.walker).program_set(program, stages);
     }
 
     fn program_released(&self, program: u64) {
-        locked(&self.walker).program_released(program);
+        locked(&*self.walker).program_released(program);
     }
 
     fn recording_invalidated(&self, start: u64, end: u64) {
@@ -313,10 +375,12 @@ impl GpuBackend {
     fn wait_fence_now(&self, fence: Fence) -> WaitResult {
         if self.overlap && fence.0 != 0 {
             self.rename.note_wait();
-            self.rename.before_wait(fence.0);
         }
         if fence.0 == 0 || fence.0 <= self.done.load(Ordering::Acquire) {
             if fence.0 != 0 {
+                if self.overlap {
+                    self.rename.before_wait(fence.0);
+                }
                 self.renamed_wait(
                     fence.0,
                     format_args!("wait done already for fence {}", fence.0),
@@ -332,11 +396,11 @@ impl GpuBackend {
             if fence.0 <= flushed {
                 let older = fence.0.min(flushed.saturating_sub(1));
                 self.rename.count_wait(fence.0, true);
-                if older > 0 && older > self.done.load(Ordering::Acquire) && !self.wait_done(older)
-                {
-                    return WaitResult::Failed;
-                }
                 if older > 0 {
+                    self.rename.before_wait(older);
+                    if older > self.done.load(Ordering::Acquire) && !self.wait_done(older) {
+                        return WaitResult::Failed;
+                    }
                     self.renamed_wait(
                         older,
                         format_args!("wait older={older} for fence {}", fence.0),
@@ -344,6 +408,9 @@ impl GpuBackend {
                 }
                 return WaitResult::Done;
             }
+        }
+        if self.overlap && fence.0 != 0 {
+            self.rename.before_wait(fence.0);
         }
         if self.wait_done(fence.0) {
             if self.overlap {

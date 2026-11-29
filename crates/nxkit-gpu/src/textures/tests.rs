@@ -282,8 +282,8 @@ fn a_texture_that_another_one_overwrote_is_superseded() {
     store
         .ensure(table.get(second).unwrap(), 1.0, Use::default(), &mut stats)
         .unwrap();
-    store.end_frame();
     store.mark_written(second);
+    store.end_frame();
     let mut dropped = 0;
     while store.frame < evict::SCAN_EVERY {
         dropped += store.end_frame();

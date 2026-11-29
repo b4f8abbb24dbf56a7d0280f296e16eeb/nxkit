@@ -428,10 +428,14 @@ impl Em<'_> {
             .ok_or("call to an unknown function")?;
         let ret = f.return_type;
         let inputs = f.in_arguments.clone();
+        let by_val = super::gmem_raw::by_value_inputs(self.info, id as usize);
         let mut args = Vec::new();
         for i in 1..o.sources.len() {
             let a = self.src(o, i)?;
             match inputs.get(i - 1) {
+                Some(ty) if by_val => {
+                    args.push(self.get(*ty, a)?.s);
+                }
                 // A parameter is a reference: a literal or an expression goes through a variable.
                 Some(ty) => {
                     let v = self.get(*ty, a)?;

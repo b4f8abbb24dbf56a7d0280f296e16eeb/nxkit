@@ -135,10 +135,17 @@ pub fn run(cfg: &ReplayConfig) -> Result<ReplayResult, String> {
     write_guest_chunks(&space, &dump.chunks)?;
 
     let pool_set = per_pool(&ctx, &space, Arc::new(NoPins));
-    for &(addr, len, flags) in &dump.pools {
+    for (i, &(addr, len, flags)) in dump.pools.iter().enumerate() {
         if len > 0 {
             let _ = pool_set.register(addr, len, flags);
+            if (i + 1) % 64 == 0 {
+                pool_set.drain_graveyard();
+            }
         }
+    }
+    pool_set.drain_graveyard();
+    while pool_set.compact(0, 1024u64 << 20, 1024u64 << 20) > 0 {
+        pool_set.drain_graveyard();
     }
     let pools = pool_set.current();
     ctx.commit_residency();

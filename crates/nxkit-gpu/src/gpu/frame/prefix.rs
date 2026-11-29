@@ -1,0 +1,155 @@
+//! Overlaps prefix setup (texture uploads, kpass/merge/barrier planning) with parallel mega-pass draw prep.
+
+use super::*;
+
+pub(super) struct PrefixInput<'a> {
+    pub(super) ctx: &'a Context,
+    pub(super) guest: &'a GuestSpace,
+    pub(super) view: &'a dyn EncodeView,
+    pub(super) frame: &'a Frame,
+    pub(super) plan: &'a PassPlan,
+    pub(super) detail: &'a FrameDetail,
+    pub(super) ords: &'a [crate::ordinal::Ordinal],
+    pub(super) pools: &'a Arc<GuestPools>,
+    pub(super) textures: &'a FastMap<TexId, Res>,
+    pub(super) pass_images: &'a [crate::images::PassImages],
+    pub(super) clear_fold: &'a crate::clearfold::ClearFold,
+    pub(super) queries: Option<&'a crate::queries::FrameQueries>,
+    pub(super) reads_scratch: &'a crate::barriers::reads::ReadsScratch,
+    pub(super) programs: &'a Programs,
+    pub(super) pipelines: &'a Pipelines,
+    pub(super) copyback: &'a CopyBack,
+    pub(super) scratch: &'a Scratch,
+    pub(super) merge_table: &'a Option<nxkit_metal::ArgumentTable>,
+    pub(super) merges: &'a [crate::rename::MergeRun],
+    pub(super) ends: &'a [usize],
+    pub(super) any_upload: bool,
+    pub(super) last_done: bool,
+    pub(super) has_tupscale: bool,
+    pub(super) overlap: bool,
+    pub(super) carries: Vec<(Texture, Res)>,
+}
+
+pub(super) struct PrefixOutput {
+    pub(super) deswizzled: Vec<TexId>,
+    pub(super) kpass_plan: crate::kpass::KpassPlan,
+    pub(super) pass_merge: crate::passmerge::PassMerge,
+    pub(super) barrier_plan: crate::barriers::BarrierPlan,
+    pub(super) first_frag_mem_write_pass: Option<usize>,
+}
+
+/// Executes the mutable GPU prefix chain using disjoint fields so `prepare_mega_passes` can run in parallel.
+pub(super) fn run_prefix(
+    inp: PrefixInput<'_>,
+    barriers: &mut BarrierState,
+    transfer: &mut Transfer,
+    first: &mut CommandBuffer,
+    stats: &mut EncodeStats,
+    rename: &crate::rename::Renamer,
+) -> PrefixOutput {
+    if inp.last_done {
+        barriers.clear_completed();
+    }
+    let deswizzled = Gpu::upload_textures_with(
+        inp.ctx,
+        inp.guest,
+        transfer,
+        barriers,
+        inp.copyback,
+        inp.carries,
+        inp.view,
+        first,
+        inp.scratch,
+        inp.pools,
+        inp.textures,
+        inp.any_upload,
+        stats,
+    );
+    let mut aliases: FastMap<TexId, TexId> = FastMap::default();
+    for (id, res) in inp.textures {
+        if res.barrier_id != *id {
+            aliases.insert(*id, res.barrier_id);
+        }
+    }
+    kpass_diag(inp.frame, inp.plan, inp.detail, inp.ords, inp.textures);
+    let has_query = |_idx: usize, r: std::ops::Range<u32>| {
+        inp.queries
+            .is_some_and(|q| q.has_gpu_conds() && r.into_iter().any(|n| q.gpu_cond(n).is_some()))
+    };
+    let kpass_plan = crate::kpass::plan(
+        inp.frame,
+        inp.plan,
+        inp.detail,
+        inp.ords,
+        inp.textures,
+        inp.programs,
+        inp.clear_fold,
+        &has_query,
+        inp.has_tupscale,
+    );
+    let pass_merge = crate::passmerge::plan(
+        inp.frame,
+        inp.plan,
+        inp.detail,
+        inp.ords,
+        inp.textures,
+        inp.programs,
+        inp.reads_scratch,
+        inp.pass_images,
+        inp.clear_fold,
+        &has_query,
+        inp.has_tupscale,
+        &kpass_plan.is_kpass,
+        nxkit_nvn::passes::merge_on() && !crate::nanscan::active() && !crate::diag("watch"),
+    );
+    let t_barrier = Instant::now();
+    let blit_written: FastSet<TexId> = inp
+        .textures
+        .values()
+        .filter(|r| r.desc.format.is_compressed())
+        .map(|r| r.barrier_id)
+        .collect();
+    let barrier_plan = barriers.plan_ordered(
+        inp.frame,
+        inp.plan,
+        &aliases,
+        Some(inp.reads_scratch),
+        inp.pass_images,
+        &blit_written,
+        inp.clear_fold,
+        &pass_merge.order,
+        &pass_merge.tails,
+        &kpass_plan.is_kpass,
+    );
+    let first_frag_mem_write_pass =
+        first_frag_mem_write_pass(inp.programs, inp.plan, inp.detail, inp.ords, inp.overlap);
+    stats.barrier_ns = stats
+        .barrier_ns
+        .saturating_add(nanos(t_barrier, Instant::now()));
+    passdiag::barr_diag(&barrier_plan);
+    let t_merge = crate::diag("rename").then(Instant::now);
+    if let Some(table) = inp.merge_table
+        && !inp.ends.is_empty()
+        && crate::rename::merge_encode(
+            inp.pipelines,
+            first,
+            table,
+            inp.scratch,
+            inp.merges,
+            crate::rename::Phase::In,
+        )
+        .is_err()
+    {
+        stats.skip(Skip::Encode);
+    }
+    if let Some(t) = t_merge {
+        rename.cost_add(7, nanos(t, Instant::now()));
+    }
+    PrefixOutput {
+        deswizzled,
+        kpass_plan,
+        pass_merge,
+        barrier_plan,
+        first_frag_mem_write_pass,
+    }
+}

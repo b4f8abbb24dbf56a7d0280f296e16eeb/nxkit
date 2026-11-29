@@ -80,14 +80,20 @@ pub(crate) fn prepare(
         );
         return Err(Skip::Program);
     }
-    let fs = match &d.program.fragment {
+    let mut fs = match &d.program.fragment {
         Some(k) => Some(stages.stage(sh.programs, k, false)?),
         None => None,
     };
+    if pc.targets.colors.iter().all(Option::is_none)
+        && !d.raster.alpha_to_coverage
+        && fs.as_deref().is_some_and(|f| f.depth_only_noop)
+    {
+        fs = None;
+    }
     let (pipeline, pkey) = sh
         .pipelines
         .mesh(d, ts.as_deref(), &ms, fs.as_deref(), &pc.targets)?;
-    let f = fixed(sh, pc, d, cull)?;
+    let f = fixed(sh, pc, stages, d, cull)?;
     let task = ts.is_some();
     let (object_threads, mesh_threads) = (ti.map_or(1, |t| t.threads), mi.threads);
     let geom = match d.args {
@@ -101,13 +107,20 @@ pub(crate) fn prepare(
                 }
             } else {
                 let n = splits(count, task).max(1);
-                let mut words = Vec::with_capacity(n as usize * FIRST_STRIDE as usize);
-                for k in 0..n {
-                    words.extend(first.wrapping_add(k * MAX_GRID).to_le_bytes());
-                    words.extend([0u8; FIRST_STRIDE as usize - 4]);
-                }
+                let first_addr = if n == 1 {
+                    let mut words = [0u8; FIRST_STRIDE as usize];
+                    words[..4].copy_from_slice(&first.to_le_bytes());
+                    sink.put(&words)?
+                } else {
+                    let mut words = Vec::with_capacity(n as usize * FIRST_STRIDE as usize);
+                    for k in 0..n {
+                        words.extend(first.wrapping_add(k * MAX_GRID).to_le_bytes());
+                        words.extend([0u8; FIRST_STRIDE as usize - 4]);
+                    }
+                    sink.put(&words)?
+                };
                 Geom::Mesh {
-                    first: sink.put(&words)?,
+                    first: first_addr,
                     count,
                     object_threads,
                     mesh_threads,
@@ -172,9 +185,9 @@ pub(crate) fn prepare(
         object_args,
         streams: StreamList::new(),
         pulled: false,
-        pooled: crate::bindless::binds_pool(&ms)
-            || ts.as_deref().is_some_and(crate::bindless::binds_pool)
-            || fs.as_deref().is_some_and(crate::bindless::binds_pool),
+        pooled: ms.binds_pool
+            || ts.as_deref().is_some_and(|t| t.binds_pool)
+            || fs.as_deref().is_some_and(|f| f.binds_pool),
         cull: f.cull,
         winding: f.winding,
         fill: f.fill,

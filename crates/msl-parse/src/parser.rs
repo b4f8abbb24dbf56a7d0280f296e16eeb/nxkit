@@ -715,7 +715,7 @@ impl<'a> Parser<'a> {
                 && prev.kind == TokKind::Id
                 && !matches!(
                     prev.text,
-                    "__attribute__" | "always_inline" | "METAL_CONST_ARG"
+                    "__attribute__" | "always_inline" | "noinline" | "METAL_CONST_ARG"
                 )
             {
                 nm = prev.text;
@@ -889,6 +889,7 @@ impl<'a> Parser<'a> {
         }
         let mut is_static = false;
         let mut always_inline = false;
+        let mut noinline = false;
         let mut is_inline = false;
         while matches!(self.peek()?, "static" | "inline" | "__attribute__") {
             if self.next()? == "__attribute__" {
@@ -897,10 +898,13 @@ impl<'a> Parser<'a> {
                 let a = self.ident()?;
                 self.expect(")")?;
                 self.expect(")")?;
-                if a != "always_inline" {
+                if a == "always_inline" {
+                    always_inline = true;
+                } else if a == "noinline" {
+                    noinline = true;
+                } else {
                     return reject(format!("gnu-attr:{a}"));
                 }
-                always_inline = true;
             } else {
                 if self.toks[self.i - 1].text == "inline" {
                     is_inline = true;
@@ -1023,6 +1027,7 @@ impl<'a> Parser<'a> {
             is_static,
             is_inline,
             always_inline,
+            noinline,
             body,
             span: self.span_from(start),
         })))
@@ -2663,7 +2668,10 @@ impl<'a> Parser<'a> {
             self.expect(",")?;
             let val = self.expr_assign()?;
             self.expect(",")?;
-            if ptr.ty.strip() != Ty::ThreadgroupAtomicUintPtr {
+            if !matches!(
+                ptr.ty.strip(),
+                Ty::ThreadgroupAtomicUintPtr | Ty::DeviceAtomicUintPtr
+            ) {
                 self.expr_assign()?;
                 self.expect(")")?;
                 return reject(format!("call:{name}"));

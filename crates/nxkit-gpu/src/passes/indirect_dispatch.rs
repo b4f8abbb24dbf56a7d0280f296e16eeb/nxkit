@@ -9,7 +9,7 @@ use crate::encode::EncodeCtx;
 use nxkit_metal::{ComputeCommand, ComputePass, Dependency, Scope, Scratch, Stages, Visibility};
 
 use crate::bindless::{DRV_DISPATCH, PUSH_BANK};
-use crate::programs::{BindKind, StageProgram};
+use crate::programs::{Bind, BindKind, StageProgram};
 use crate::skip::Skip;
 
 /// The driver block pointers a job can patch.
@@ -32,13 +32,19 @@ kernel void nxkit_dispatch_size(constant job &j [[buffer(0)]]) {
 
 /// The member indices of the argument buffer that hold the driver block pointer of a program, which is the only
 /// place the dispatch size is read from. Push constants (bank 24) are not the driver block.
-pub(super) fn drv_slots(p: &StageProgram) -> Vec<u32> {
-    p.binds
-        .iter()
-        .filter(|b| b.kind == BindKind::DrvCb && b.bank != PUSH_BANK)
-        .map(|b| b.arg_id)
-        .take(SLOTS)
-        .collect()
+pub(super) fn drv_slots(binds: &[Bind]) -> ([u32; SLOTS], usize) {
+    let mut slots = [0u32; SLOTS];
+    let mut n = 0usize;
+    for b in binds {
+        if b.kind == BindKind::DrvCb && b.bank != PUSH_BANK {
+            slots[n] = b.arg_id;
+            n += 1;
+            if n == SLOTS {
+                break;
+            }
+        }
+    }
+    (slots, n)
 }
 
 /// The bytes of the job for the kernel.
@@ -56,6 +62,7 @@ pub(super) fn job_bytes(args: u64, rec: u64, slots: &[u32]) -> [u8; JOB_BYTES] {
 
 /// Encodes the indirect dispatch of the counts at guest address `indirect`. The pipeline and the argument buffer `args`
 /// of the dispatch are bound by the caller's next commands, so this binds them itself after the size kernel ran.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn encode(
     sh: &EncodeCtx<'_>,
     cp: &mut ComputePass<'_>,
@@ -64,43 +71,56 @@ pub(super) fn encode(
     pipeline: nxkit_metal::ComputePipeline,
     args: u64,
     indirect: u64,
+    pass_index: usize,
+    barriers: &mut super::ComputeBarriers,
 ) -> Result<(), Skip> {
     let rec = sh.sh.indirect_real(indirect, 12)?;
-    let kernel = sh
-        .pipelines
-        .host_compute("nxkit-dispatch-size", MSL, "nxkit_dispatch_size")?;
-    let job = scratch
-        .push(&job_bytes(args, rec, &drv_slots(p)))
-        .map_err(|e| crate::buf_skip(format_args!("indirect dispatch job: {e:?}")))?;
+    let (slots, slot_count) = drv_slots(&p.binds);
     let enc = |cp: &mut ComputePass<'_>, c| cp.encode(&c).map_err(|_| Skip::Encode);
     // Dispatches of one pass overlap and passes overlap too: the counts come from an earlier dispatch or pass, so wait
-    // for all earlier work, then for the size kernel.
-    enc(
-        cp,
-        ComputeCommand::Depend(Dependency {
+    // for earlier GPU work that could have produced the indirect count buffer.
+    let after = if sh.fragment_wrote_before(pass_index) {
+        Stages::DISPATCH | Stages::BLIT | Stages::FRAGMENT
+    } else {
+        Stages::DISPATCH | Stages::BLIT
+    };
+    if !barriers.waited_device.contains(after) {
+        let dep = Dependency {
             scope: Scope::FromEarlierPasses,
-            after: Stages::ALL,
+            after,
             before: Stages::DISPATCH | Stages::BLIT,
             visibility: Visibility::Device,
-        }),
-    )?;
-    enc(cp, ComputeCommand::Barrier)?;
-    enc(cp, ComputeCommand::SetPipeline(kernel))?;
-    enc(
-        cp,
-        ComputeCommand::SetBuffer {
-            index: 0,
-            gpu_addr: job,
-        },
-    )?;
-    enc(
-        cp,
-        ComputeCommand::DispatchThreadgroups {
-            groups: [1; 3],
-            threads: [1; 3],
-        },
-    )?;
-    enc(cp, ComputeCommand::Barrier)?;
+        };
+        enc(cp, ComputeCommand::Depend(dep))?;
+        barriers.note_earlier(dep);
+    }
+    if barriers.has_dispatched && !barriers.just_within_device {
+        enc(cp, ComputeCommand::Barrier)?;
+    }
+    if slot_count > 0 && p.reads_drv_dispatch {
+        let kernel =
+            sh.pipelines
+                .host_compute("nxkit-dispatch-size", MSL, "nxkit_dispatch_size")?;
+        let job = scratch
+            .push(&job_bytes(args, rec, &slots[..slot_count]))
+            .map_err(|e| crate::buf_skip(format_args!("indirect dispatch job: {e:?}")))?;
+        enc(cp, ComputeCommand::SetPipeline(kernel))?;
+        enc(
+            cp,
+            ComputeCommand::SetBuffer {
+                index: 0,
+                gpu_addr: job,
+            },
+        )?;
+        enc(
+            cp,
+            ComputeCommand::DispatchThreadgroups {
+                groups: [1; 3],
+                threads: [1; 3],
+            },
+        )?;
+        enc(cp, ComputeCommand::Barrier)?;
+    }
     enc(cp, ComputeCommand::SetPipeline(pipeline))?;
     enc(
         cp,
@@ -115,7 +135,9 @@ pub(super) fn encode(
             gpu_addr: rec,
             threads: p.threadgroup,
         },
-    )
+    )?;
+    barriers.note_dispatch();
+    Ok(())
 }
 
 #[cfg(test)]
@@ -140,5 +162,67 @@ mod tests {
     fn the_job_takes_at_most_eight_slots() {
         let b = job_bytes(0, 0, &[1; 12]);
         assert_eq!(u32::from_le_bytes(b[16..20].try_into().unwrap()), 8);
+    }
+
+    #[test]
+    fn drv_slots_skips_push_constants_and_non_drvcb() {
+        let mk_bind = |kind, bank, arg_id| Bind {
+            kind,
+            reg: 0,
+            bank,
+            arg_id,
+            dim: None,
+            ubo: None,
+            rw: false,
+            img: None,
+            rscale: None,
+        };
+        let binds = [
+            mk_bind(BindKind::DrvCb, PUSH_BANK, 1),
+            mk_bind(BindKind::Cbuf, 3, 2),
+            mk_bind(BindKind::DrvCb, 0, 5),
+        ];
+        let (slots, n) = drv_slots(&binds);
+        assert_eq!(&slots[..n], &[5]);
+        assert_eq!(drv_slots(&[mk_bind(BindKind::DrvCb, PUSH_BANK, 1)]).1, 0);
+    }
+
+    #[test]
+    fn compute_barriers_track_device_and_within_state() {
+        let mut cb = super::super::ComputeBarriers::default();
+        assert!(!cb.has_dispatched);
+        let d_none = Dependency {
+            scope: Scope::FromEarlierPasses,
+            after: Stages::DISPATCH,
+            before: Stages::DISPATCH,
+            visibility: Visibility::None,
+        };
+        cb.note_earlier(d_none);
+        assert!(cb.waited_order.contains(Stages::DISPATCH));
+        assert!(!cb.waited_device.contains(Stages::DISPATCH));
+
+        let d_dev = Dependency {
+            visibility: Visibility::Device,
+            after: Stages::DISPATCH | Stages::BLIT,
+            ..d_none
+        };
+        cb.note_earlier(d_dev);
+        assert!(cb.waited_device.contains(Stages::DISPATCH | Stages::BLIT));
+
+        cb.note_dispatch();
+        assert!(cb.has_dispatched);
+        assert!(!cb.just_within_device);
+
+        let w_dev = Dependency {
+            scope: Scope::WithinPass,
+            after: Stages::DISPATCH | Stages::BLIT,
+            before: Stages::DISPATCH | Stages::BLIT,
+            visibility: Visibility::Device,
+        };
+        cb.note_within(w_dev);
+        assert!(cb.just_within_device);
+
+        cb.note_dispatch();
+        assert!(!cb.just_within_device);
     }
 }

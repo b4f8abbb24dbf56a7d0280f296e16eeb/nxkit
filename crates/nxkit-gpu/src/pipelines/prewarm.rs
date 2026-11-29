@@ -82,6 +82,7 @@ struct Work {
     counts: [AtomicUsize; 7],
     libs: Mutex<HashMap<String, Option<ShaderLibrary>>>,
     cache: Arc<PipelineCache>,
+    has_fallbacks: Arc<AtomicBool>,
     fallbacks: Arc<Mutex<FastSet<u64>>>,
     ctx: Context,
     dir: PathBuf,
@@ -149,16 +150,22 @@ impl Work {
                 .unwrap_or_else(PoisonError::into_inner);
             set.insert(key);
             set.insert(vertex_key);
+            self.has_fallbacks.store(true, Ordering::Release);
         }
         Some(
-            build_render(&self.cache, &self.fallbacks, key, vertex_key, &mut desc).map_or(
-                Outcome::Failed,
-                |(_, s)| {
-                    // `NXKIT_DIAG=stats` or `pipe`: a compile says why the archive missed
-                    crate::pipelines::coverage::record(&self.cache, s, Some(&desc), "prewarm");
-                    s.into()
-                },
-            ),
+            build_render(
+                &self.cache,
+                &self.has_fallbacks,
+                &self.fallbacks,
+                key,
+                vertex_key,
+                &mut desc,
+            )
+            .map_or(Outcome::Failed, |(_, s)| {
+                // `NXKIT_DIAG=stats` or `pipe`: a compile says why the archive missed
+                crate::pipelines::coverage::record(&self.cache, s, Some(&desc), "prewarm");
+                s.into()
+            }),
         )
     }
 
@@ -329,6 +336,7 @@ impl Pipelines {
             counts: Default::default(),
             libs: Mutex::new(HashMap::new()),
             cache: self.cache.clone(),
+            has_fallbacks: self.has_topology_fallbacks.clone(),
             fallbacks: self.topology_fallbacks.clone(),
             ctx: self.ctx.clone(),
             dir: shader_dir.to_path_buf(),

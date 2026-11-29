@@ -53,7 +53,12 @@ pub(crate) use iface::{
 };
 use run::{Compare, PendingCompare, count_fallback, count_native, make_compare};
 pub(crate) use run::{encode, health_lines};
-use util::{ane_on, bind_of, blob_start, compare_on, enabled, hash_blobs, run_commands, sbuf_of};
+#[cfg(test)]
+use util::hash_blobs;
+use util::{
+    ane_on, bind_of, blob_start, compare_on, enabled, locate_and_hash_blobs, read_guest_blobs,
+    run_commands, sbuf_of,
+};
 
 use crate::lru::Lru;
 use std::collections::{HashMap, HashSet};
@@ -247,65 +252,26 @@ impl Native {
         })?;
         let info = RunInfo::new(&*self.nets[net], run, cx);
         let shape = self.nets[net].shape(&info);
-        let mut starts = Vec::with_capacity(shape.blobs.len());
-        self.blobs.clear();
-        if shape.refusal.is_none() {
-            self.blobs.resize_with(shape.blobs.len(), Vec::new);
-        }
-        for (spec, bytes) in shape.blobs.iter().zip(&mut self.blobs) {
-            let dd = dispatches
-                .get(run.start + spec.dispatch)
-                .filter(|_| spec.dispatch < run.len)
-                .ok_or_else(|| {
-                    Refusal(
-                        "binding",
-                        format!("{name}: no dispatch {} in the run", spec.dispatch),
-                    )
-                })?;
-            let sbuf = sbuf_of(dd, spec.slot).ok_or_else(|| {
-                Refusal(
-                    "binding",
-                    format!(
-                        "{name}: dispatch {} binds no storage buffer {}",
-                        spec.dispatch, spec.slot
-                    ),
-                )
-            })?;
-            let start = blob_start(sbuf.address, spec.offset).ok_or_else(|| {
-                Refusal(
-                    "binding",
-                    format!(
-                        "{name}: address {:#x} is below offset {:#x}",
-                        sbuf.address, spec.offset
-                    ),
-                )
-            })?;
-            let at = cx.guest_offset(start, spec.len).ok_or_else(|| {
-                Refusal(
-                    "memory",
-                    format!(
-                        "{name}: blob {start:#x} + {:#x} is outside guest memory",
-                        spec.len
-                    ),
-                )
-            })?;
-            bytes.resize(spec.len as usize, 0);
-            cx.guest
-                .read(at, bytes)
-                .map_err(|e| Refusal("memory", format!("{name}: blob read: {e}")))?;
-            starts.push(start);
-        }
-        let hash = hash_blobs(&self.blobs);
+        let (starts, ranges, hash) = if shape.refusal.is_none() {
+            locate_and_hash_blobs(name, shape.blobs, dispatches, run, cx)?
+        } else {
+            (Vec::new(), Vec::new(), 0)
+        };
         let first_time = crate::diag(name) && self.captured.insert((net, hash, shape.tag.clone()));
         if let Some(why) = shape.refusal.clone() {
             if first_time {
+                self.blobs.clear();
                 capture(&*self.nets[net], &shape, run, cx, hash, anchor_cmd);
                 eprintln!("DIAG {name} {name}: refused (shape): {why}");
             }
             return refuse("shape", why);
         }
         let key: (usize, Key) = (net, (starts, hash, shape.tag.clone()));
-        let verdict = match self.cache.get(&key).cloned() {
+        let cached = self.cache.get(&key).cloned();
+        if first_time || cached.is_none() {
+            read_guest_blobs(name, &ranges, cx, &mut self.blobs)?;
+        }
+        let verdict = match cached {
             Some(v) => v,
             None => {
                 let blobs: Vec<&[u8]> = self.blobs.iter().map(Vec::as_slice).collect();
@@ -584,6 +550,15 @@ impl Prepared {
     /// True for the dispatch where the plan is encoded.
     pub(crate) fn is_anchor(&self, dispatch: u32) -> bool {
         dispatch == self.anchor
+    }
+
+    /// Inclusive dispatch range skipped or anchored in `reads::collect`.
+    pub(crate) fn skip_or_anchor_range(&self) -> (u32, u32) {
+        if self.compare.is_none() {
+            (self.first, self.anchor)
+        } else {
+            (self.anchor, self.anchor)
+        }
     }
 }
 

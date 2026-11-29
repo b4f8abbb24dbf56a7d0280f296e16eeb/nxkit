@@ -173,6 +173,15 @@ impl ResourceManager {
     /// array of `words` words for each helper (the entry's index and a copy of its range and delta, see
     /// `opt/gts_raw.rs`), zero at the start.
     pub fn add_raw_last_entry_memory(&mut self, words: i32) -> i32 {
+        if let Some((idx, _)) = self
+            .properties
+            .local_memories
+            .iter()
+            .enumerate()
+            .find(|(_, m)| m.name.starts_with("gmem_last_") && m.array_length == words)
+        {
+            return idx as i32;
+        }
         let name = format!("gmem_last_{}", self.properties.local_memories.len());
         let mut m =
             MemoryDefinition::new(&name, AggregateType::ARRAY.or(AggregateType::U32), words);

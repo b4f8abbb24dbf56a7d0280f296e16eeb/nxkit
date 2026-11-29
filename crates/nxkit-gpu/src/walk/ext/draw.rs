@@ -76,11 +76,13 @@ impl Walker {
             self.track.truncated();
         }
         fixed_function(st, &mut d);
-        d.attributes
-            .reserve_exact(st.attribute.iter().flatten().count());
+        let mut am = st.occ.attr;
+        d.attributes.reserve_exact(am.count_ones() as usize);
         let mut used = 0u32;
-        for (location, a) in st.attribute.iter().enumerate().take(ATTRIBUTES) {
-            if let Some((format, offset, stream)) = *a {
+        while am != 0 {
+            let location = am.trailing_zeros() as usize;
+            am &= am - 1;
+            if let Some((format, offset, stream)) = st.attribute[location] {
                 if stream < STREAMS as u32 {
                     used |= 1 << stream;
                 }
@@ -93,12 +95,13 @@ impl Walker {
             }
         }
         d.streams.reserve_exact(used.count_ones() as usize);
-        for index in 0..STREAMS {
+        let mut sm = used;
+        while sm != 0 {
+            let index = sm.trailing_zeros() as usize;
+            sm &= sm - 1;
             let (address, size) = st.vertex_buffer[index];
-            if used >> index & 1 != 0 {
-                self.track.read_bit(cache::vertex_buffer_bit(index));
-            }
-            if used >> index & 1 != 0 && address != 0 {
+            self.track.read_bit(cache::vertex_buffer_bit(index));
+            if address != 0 {
                 self.track.read_bit(cache::stream_bit(index));
                 let (stride, divisor) = st.stream[index];
                 d.streams.push(StreamDetail {
@@ -112,7 +115,7 @@ impl Walker {
             }
         }
         d.ubos
-            .reserve_exact(bound_count(&st.ubo[0]) + bound_count(&st.ubo[1]));
+            .reserve_exact((st.occ.ubo[0].count_ones() + st.occ.ubo[1].count_ones()) as usize);
         self.ubos_into(mem, st, 0, Stage::Vertex, &mut d.ubos);
         self.ubos_into(mem, st, 1, Stage::Fragment, &mut d.ubos);
         // A capture through a geometry shader runs its kernel, which reads the buffers of the geometry stage.
@@ -132,7 +135,7 @@ impl Walker {
             );
         }
         d.sbufs
-            .reserve_exact(bound_count(&st.sbuf[0]) + bound_count(&st.sbuf[1]));
+            .reserve_exact((st.occ.sbuf[0].count_ones() + st.occ.sbuf[1].count_ones()) as usize);
         sbufs_into(st, 0, Stage::Vertex, &mut d.sbufs);
         sbufs_into(st, 1, Stage::Fragment, &mut d.sbufs);
         // With the overlap on, the storage buffers of a draw get a copy too: the CPU writes some of them for the next
@@ -140,7 +143,9 @@ impl Walker {
         // for a binding that the shader does not write. Dispatches keep the buffer itself.
         if self.snap_sbufs && !self.prewalking {
             for b in &mut d.sbufs {
-                b.snapshot = self.snapshot(mem, b.address, b.size);
+                if b.size <= crate::rename::SNAPSHOT_MAX_BYTES {
+                    b.snapshot = self.snapshot(mem, b.address, b.size);
+                }
             }
         }
         d.textures
@@ -154,6 +159,7 @@ impl Walker {
         if !d.images.is_empty() {
             self.track.truncated();
         }
+        d.has_snapshot = d.ubos.iter().chain(&d.sbufs).any(|u| u.snapshot.is_some());
         d
     }
 
@@ -219,9 +225,17 @@ impl Walker {
             samplers_into(st, textures, stage, &mut d.samplers);
             images_into(st, textures, stage, &mut d.images);
         }
+        if self.snap_sbufs && !self.prewalking {
+            for b in &mut d.sbufs {
+                if b.size <= crate::rename::SNAPSHOT_MAX_BYTES {
+                    b.snapshot = self.snapshot(mem, b.address, b.size);
+                }
+            }
+        }
         if !d.images.is_empty() {
             self.track.truncated();
         }
+        d.has_snapshot = d.ubos.iter().chain(&d.sbufs).any(|u| u.snapshot.is_some());
         d
     }
 }

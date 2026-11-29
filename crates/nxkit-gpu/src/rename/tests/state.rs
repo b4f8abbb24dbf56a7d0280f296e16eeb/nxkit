@@ -118,17 +118,8 @@ fn a_watched_range_reports_what_the_cpu_wrote_while_its_frame_ran() {
         ..State::default()
     };
     st.watch_read_only(SUM, 0x40);
-    // The frame that is judged: the 16th flush.
-    for fence in 1..LEARN_PERIOD {
-        st.flush(
-            fence,
-            &[(SUM, 0x40)],
-            &|r| vec![false; r.len()],
-            &|| Vec::new(),
-            &|a, b| g.read(a, b),
-        );
-    }
-    let fence = LEARN_PERIOD;
+    // A new read-only `Watch` range is sampled right away on flush 1 (`WATCH_FAST_PROBES`).
+    let fence = 1;
     let f = st.flush(
         fence,
         &[(SUM, 0x40)],
@@ -151,13 +142,12 @@ fn a_read_only_range_that_the_cpu_writes_in_flight_becomes_a_snapshot() {
     let g = Guest(RefCell::new(vec![0; 0x400]));
     let mut st = State::default();
     st.watch_read_only(SUM, 0x40);
-    run_to(&mut st, &g, LEARN_PERIOD - 1);
-    judged_frame(&mut st, &g, LEARN_PERIOD, true);
+    judged_frame(&mut st, &g, 1, true);
     // One judged frame with a CPU write in flight is enough.
     assert_eq!(st.cands[&SUM].learn.class(), Class::Snapshot);
     // The next flush announces it and copies the range.
     let f = st.flush(
-        LEARN_PERIOD + 1,
+        2,
         &[(SUM, 0x40)],
         &|r| vec![false; r.len()],
         &|| Vec::new(),
@@ -178,12 +168,18 @@ fn a_read_only_range_that_the_cpu_leaves_alone_is_watched_and_then_rests() {
     };
     st.watch_read_only(SUM, 0x40);
     let mut fence = 0;
-    // A range that the CPU writes only in some frames is not given up for one quiet frame.
-    for _ in 0..SETTLE_PROBES {
-        fence += LEARN_PERIOD;
+    // First WATCH_FAST_PROBES consecutive flushes are probed without waiting for LEARN_PERIOD.
+    for _ in 0..WATCH_FAST_PROBES {
+        fence += 1;
+        let f = judged_frame(&mut st, &g, fence, false);
+        assert!(f.watching && !f.sampling);
+    }
+    // Then remaining quiet probes up to SETTLE_PROBES run at LEARN_PERIOD intervals once `rest_until` expires.
+    for _ in WATCH_FAST_PROBES..SETTLE_PROBES {
+        let ready = st.cands[&SUM].rest_until.max(fence + 1);
+        fence = ready.div_ceil(LEARN_PERIOD) * LEARN_PERIOD;
         run_to(&mut st, &g, fence - 1);
         let f = judged_frame(&mut st, &g, fence, false);
-        // A read-only range needs no full wait.
         assert!(f.watching && !f.sampling);
     }
     // After that it rests.
@@ -285,12 +281,10 @@ fn probe_cursor_rotates_touched_when_watch_budget_is_exceeded() {
         b.fill(0);
         true
     };
-    run_to_bound(&mut st, &bound, LEARN_PERIOD - 1, &read);
     for a in addrs {
-        let c = st.cands.get_mut(&a).unwrap();
-        c.sample = None;
-        c.rest_until = 0;
+        st.cands.get_mut(&a).unwrap().quiet = WATCH_FAST_PROBES;
     }
+    st.frame = LEARN_PERIOD - 1;
     st.flush(
         LEARN_PERIOD,
         &bound,
@@ -302,12 +296,12 @@ fn probe_cursor_rotates_touched_when_watch_budget_is_exceeded() {
     assert!(st.cands[&addrs[1]].sample.is_some());
     assert!(st.cands[&addrs[2]].sample.is_none());
     assert_eq!(st.probe_cursor, addrs[2]);
-    run_to_bound(&mut st, &bound, 2 * LEARN_PERIOD - 1, &read);
     for a in addrs {
         let c = st.cands.get_mut(&a).unwrap();
         c.sample = None;
         c.rest_until = 0;
     }
+    st.frame = 2 * LEARN_PERIOD - 1;
     st.flush(
         2 * LEARN_PERIOD,
         &bound,
@@ -316,23 +310,6 @@ fn probe_cursor_rotates_touched_when_watch_budget_is_exceeded() {
         &read,
     );
     assert!(st.cands[&addrs[2]].sample.is_some());
-}
-
-fn run_to_bound(
-    st: &mut State,
-    bound: &[(u64, u32)],
-    last: u64,
-    read: &dyn Fn(u64, &mut [u8]) -> bool,
-) {
-    for fence in st.frame + 1..=last {
-        st.flush(
-            fence,
-            bound,
-            &|r| vec![false; r.len()],
-            &|| Vec::new(),
-            read,
-        );
-    }
 }
 
 #[test]
@@ -467,6 +444,7 @@ fn large_rw_buffer_up_to_max_bytes_stays_candidate_and_demote_stops_snapshot_osc
     assert!(ro_st.demote(SUM));
     assert_eq!(ro_st.cands[&SUM].learn.class(), Class::Never);
     assert!(!ro_st.cands[&SUM].ro);
+    assert_eq!(ro_st.cands[&SUM].hits, 0);
     assert!(ro_st.cands[&SUM].sample.is_none());
 
     let bound = [(SUM, size)];
@@ -482,4 +460,98 @@ fn large_rw_buffer_up_to_max_bytes_stays_candidate_and_demote_stops_snapshot_osc
         assert!(!ro_st.is_snapshot(SUM));
         assert_eq!(ro_st.cands[&SUM].learn.class(), Class::Never);
     }
+}
+
+#[test]
+fn begin_slot_demotes_learned_gmem_ranges_and_clears_hits() {
+    let Ok(ctx) = nxkit_metal::Context::system_default() else {
+        return;
+    };
+    let mem = Arc::new(nxkit_metal::GuestMemory::allocate(&ctx, 1 << 20).unwrap());
+    let guest = nxkit_metal::GuestSpace::over(&mem).unwrap();
+    let base = guest.address_map().gpu_base();
+    let renamer = Renamer::new(&ctx, guest);
+
+    let merge_addr = base + 0x1_0000;
+    let snap_addr = base + 0x2_0000;
+    {
+        let mut st = lock(&renamer.state);
+        st.candidate(merge_addr, 0x4000);
+        let mc = st.cands.get_mut(&merge_addr).unwrap();
+        mc.hits = 2;
+        mc.learn.set(Class::Merge);
+        st.watch_read_only(snap_addr, 0x4000);
+        let sc = st.cands.get_mut(&snap_addr).unwrap();
+        sc.hits = 1;
+        sc.learn.set(Class::Snapshot);
+    }
+    let cap = Arc::new(Capture {
+        fence: 1,
+        sampled: false,
+        epoch: 1,
+        ranges: vec![
+            crate::detail::CapRange {
+                addr: merge_addr,
+                len: 0x4000,
+                start: Vec::new(),
+                kind: Kind::Merge,
+                cmask: vec![1],
+                gmask: vec![2],
+                rmask: Vec::new(),
+                cvals: vec![0xaa],
+                cprefix: vec![0],
+            },
+            crate::detail::CapRange {
+                addr: snap_addr,
+                len: 0x4000,
+                start: vec![0; 0x4000],
+                kind: Kind::Snapshot,
+                cmask: Vec::new(),
+                gmask: Vec::new(),
+                rmask: Vec::new(),
+                cvals: Vec::new(),
+                cprefix: Vec::new(),
+            },
+        ],
+        indirects: Vec::new(),
+    });
+    let learned = [
+        (merge_addr, merge_addr + 0x5000),
+        (snap_addr, snap_addr + 0x5000),
+    ];
+    let slotted = renamer.begin_slot(0, Some(&cap), &learned, &[]);
+    assert!(slotted.map.resolve(merge_addr, 0x4000).is_none());
+    assert!(slotted.map.resolve(snap_addr, 0x4000).is_none());
+    assert!(slotted.merges.is_empty());
+    let st = lock(&renamer.state);
+    assert_eq!(st.cands[&merge_addr].learn.class(), Class::Never);
+    assert_eq!(st.cands[&merge_addr].hits, 0);
+    assert_eq!(st.cands[&snap_addr].learn.class(), Class::Never);
+    assert_eq!(st.cands[&snap_addr].hits, 0);
+}
+
+#[test]
+fn honest_period_bursts_on_scene_load_then_settles_to_slow_period() {
+    let mut st = State::default();
+    assert_eq!(st.honest_period(), LEARN_PERIOD);
+    st.frame = 500;
+    assert_eq!(st.honest_period(), SLOW_PERIOD);
+
+    // Inserting 8 brand-new rw candidates at scene load starts a 128-frame learning burst.
+    st.frame = 1700;
+    for i in 0..8u64 {
+        st.candidate(0x5000_0000 + i * 0x1000, 0x1000);
+    }
+    assert_eq!(st.honest_period(), LEARN_PERIOD);
+    st.frame = 1827;
+    assert_eq!(st.honest_period(), LEARN_PERIOD);
+    st.frame = 1828;
+    assert_eq!(st.honest_period(), SLOW_PERIOD);
+
+    // Only 3 stray new rw candidates later must not trigger another burst.
+    st.frame = 2000;
+    for i in 0..3u64 {
+        st.candidate(0x6000_0000 + i * 0x1000, 0x1000);
+    }
+    assert_eq!(st.honest_period(), SLOW_PERIOD);
 }

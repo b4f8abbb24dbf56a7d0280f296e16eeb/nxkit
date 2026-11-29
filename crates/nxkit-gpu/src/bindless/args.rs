@@ -32,6 +32,8 @@ pub(crate) struct Env<'a> {
     pub(crate) handles: &'a crate::fastmap::FastMap<u64, Resolved>,
     /// The views of [`Handles::fits`].
     pub(crate) fits: &'a crate::fastmap::FastMap<(u64, nxkit_metal::TextureKind), u64>,
+    /// 1024-bit bloom filter for `fits` so common misses skip the hash lookup.
+    pub(crate) fits_bits: &'a [u64; 16],
     /// The views of [`Handles::images`].
     pub(crate) images: &'a crate::fastmap::FastMap<ImageKey, ImageRes>,
     /// The raw global memory table and logs.
@@ -158,9 +160,9 @@ fn put_f32(buf: &mut [u8], at: usize, v: f32) {
 /// A uniform buffer of a stage as the argument buffer and the driver block see it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct UboWord {
-    slot: u32,
+    pub(super) slot: u32,
     /// The address a shader dereferences: a real address, or the scratch copy of a snapshot.
-    word: u64,
+    pub(super) word: u64,
     /// The guest address for the c0 table of a compute stage (0 when the buffer is outside every pool).
     guest: u64,
     /// The size for the c0 table, cut to the end of its pool.
@@ -244,7 +246,7 @@ fn sbuf_word<B: Backing>(
         return Ok(real);
     }
     match &s.snapshot {
-        Some(bytes) if !rw => put(bytes),
+        Some(bytes) if !rw && !rename.is_gpu_written(s.address, s.size) => put(bytes),
         _ => Ok(locate(pools, s.address, s.size).map_or(zero, |(real, _)| real)),
     }
 }
@@ -315,57 +317,20 @@ fn build_args_in(
     let stamp = scratch.next_stamp();
     scratch.args.clear();
     scratch.args.resize((p.arg_bytes as usize).max(8), 0);
-    ubo_words(
-        &mut scratch.ubos,
-        env.guest_pools,
-        inp.stage,
-        inp.ubos,
-        env.statics.1,
-        &mut |bytes| sink.put_shared(bytes),
-    )?;
-    for u in &scratch.ubos {
-        let s = u.slot as usize;
-        if s < UBO_STAMP_SLOTS {
-            scratch.ubo_stamp[s] = stamp;
-            scratch.ubo_word[s] = u.word;
-        }
+    let mask = p.bind_mask;
+    if mask & crate::programs::BIT_UBO != 0 {
+        ubo_words(
+            &mut scratch.ubos,
+            env.guest_pools,
+            inp.stage,
+            inp.ubos,
+            env.statics.1,
+            &mut |bytes| sink.put_shared(bytes),
+        )?;
+    } else {
+        scratch.ubos.clear();
     }
-    for t in inp.textures.iter().filter(|t| t.stage == inp.stage) {
-        let s = t.slot as usize;
-        if s < TEX_STAMP_SLOTS && scratch.tex_stamp[s] != stamp {
-            scratch.tex_stamp[s] = stamp;
-            scratch.tex_handle[s] = t.handle;
-        }
-    }
-    for t in inp.images.iter().filter(|t| t.stage == inp.stage) {
-        let s = t.slot as usize;
-        if s < IMG_STAMP_SLOTS && scratch.img_stamp[s] != stamp {
-            scratch.img_stamp[s] = stamp;
-            scratch.img_handle[s] = t.handle;
-        }
-    }
-    for s in inp.samplers.iter().filter(|s| s.stage == inp.stage) {
-        let slot = s.slot as usize;
-        if slot < SAMP_STAMP_SLOTS
-            && scratch.samp_stamp[slot] != stamp
-            && let Some(&res) = env.samplers.get(&s.id)
-        {
-            scratch.samp_stamp[slot] = stamp;
-            scratch.samp_val[slot] = res;
-        }
-    }
-    for (idx, s) in inp.sbufs.iter().enumerate() {
-        if s.stage == inp.stage {
-            let slot = s.slot as usize;
-            if slot < SBUF_STAMP_SLOTS
-                && scratch.sbuf_stamp[slot] != stamp
-                && let Ok(i) = u16::try_from(idx)
-            {
-                scratch.sbuf_stamp[slot] = stamp;
-                scratch.sbuf_idx[slot] = i;
-            }
-        }
-    }
+    scratch.stamp_stage_inputs(stamp, mask, inp, env.samplers);
     let handle_of = |slot: u32| -> Option<u64> {
         let s = slot as usize;
         if s < TEX_STAMP_SLOTS {
@@ -404,6 +369,16 @@ fn build_args_in(
                 .map_or(env.statics.1, |u| u.word)
         }
     };
+    let has_fits = !env.fits.is_empty();
+    let mut last_handle: (u64, Option<Resolved>) = (0, None);
+    let mut resolve_handle = |h: u64| -> Option<Resolved> {
+        if h != 0 && h == last_handle.0 {
+            return last_handle.1;
+        }
+        let r = env.handles.get(&h).copied();
+        last_handle = (h, r);
+        r
+    };
     for b in &p.binds {
         let at = 8 * b.arg_id as usize;
         let v = match b.kind {
@@ -415,10 +390,17 @@ fn build_args_in(
                     .map_or(0, |r| r.id)
             }),
             BindKind::Tex => handle_of(b.reg).map_or(0, |h| {
-                b.dim
-                    .and_then(|k| env.fits.get(&(h, k)).copied())
-                    .or_else(|| env.handles.get(&h).map(|r| r.texture))
-                    .unwrap_or(0)
+                if has_fits
+                    && let Some(k) = b.dim
+                    && {
+                        let bit = super::fit_bit(h, k);
+                        (env.fits_bits[bit >> 6] & (1u64 << (bit & 63))) != 0
+                    }
+                    && let Some(&fit) = env.fits.get(&(h, k))
+                {
+                    return fit;
+                }
+                resolve_handle(h).map_or(0, |r| r.texture)
             }),
             // `samp` reads the separate sampler table of the stage. A game that binds no separate sampler there keeps
             // the sampler of the combined handle in the same slot, as before.
@@ -431,13 +413,13 @@ fn build_args_in(
                 };
                 sep.or_else(|| {
                     handle_of(b.reg)
-                        .and_then(|h| env.handles.get(&h))
+                        .and_then(&mut resolve_handle)
                         .map(|r| r.sampler)
                 })
                 .unwrap_or(env.default_sampler)
             }
             BindKind::SampTex => handle_of(b.reg)
-                .and_then(|h| env.handles.get(&h))
+                .and_then(&mut resolve_handle)
                 .map_or(env.default_sampler, |r| r.sampler),
             BindKind::TexPool => {
                 note_n(Reason::BindTexPool, 1);
@@ -540,6 +522,7 @@ fn build_args_in(
                     note_n(Reason::ImgUnbound, 1);
                     env.statics.1
                 }),
+            BindKind::C1 if p.c1_gpu != 0 => p.c1_gpu,
             BindKind::C1 if p.c1.is_empty() => env.statics.1,
             BindKind::C1 => sink.put(&p.c1)?,
         };

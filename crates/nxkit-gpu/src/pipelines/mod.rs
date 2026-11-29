@@ -10,6 +10,7 @@ mod builds;
 mod carry;
 pub(crate) mod coverage;
 mod keys;
+mod memo;
 mod prewarm;
 mod record;
 mod render;
@@ -26,7 +27,6 @@ pub(crate) use runtime::lookup_archives as runtime_lookup_archives;
 pub(crate) use runtime::plan as runtime_plan;
 pub(crate) use stats::frame_done;
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,6 +45,7 @@ use crate::translate;
 
 use builds::{Builds, Job, JobKind, MeshJob, RenderJob, async_on};
 use keys::{MeshKey, RenderKey, compute_key, mesh_key, point_size_key, render_key};
+use memo::{LAST_DEPTH, LAST_MESH_PIPELINE, LAST_PIPELINE};
 
 /// Counts a pipeline that Metal did not build for the health report and prints it under the `pipe` category (at most
 /// 300 lines). Gives back `Skip::Pipeline`.
@@ -73,211 +74,6 @@ type FastSet<K> = HashSet<K, foldhash::fast::RandomState>;
 /// The numbers of the [`Pipelines`] made so far, which tell the thread memos apart.
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Everything of a draw that goes into the pipeline key, and the pipeline that came out. The encoder asks for the
-/// pipeline of every draw and nearly always gets the answer of the draw before, so one compare replaces building the
-/// descriptor and hashing it. A memo belongs to one thread.
-struct Last {
-    owner: u64,
-    icb: bool,
-    /// The depth mode 0 to 1 of the device (`Pipelines::depth_zero_to_one`).
-    zero_to_one: bool,
-    topology: u32,
-    alpha_to_coverage: bool,
-    /// Rasterizer discard: the pipeline runs the stores of the vertex function only.
-    discard: bool,
-    program: ProgramRef,
-    targets: Targets,
-    blend: [BlendDetail; 8],
-    write_masks: [u8; 8],
-    /// The vertex function pulls: the attributes and streams are not part of the pipeline and stay empty.
-    pull: bool,
-    /// The swaps of the vertex and the fragment program (`StageProgram::swap`). A new swap makes the memo miss.
-    swaps: (u32, u32),
-    attributes: Vec<AttributeDetail>,
-    /// The index, stride and divisor of each stream. The address does not matter for the pipeline.
-    streams: Vec<(u32, u32, u32)>,
-    pipeline: RenderPipeline,
-    key: u64,
-}
-
-impl Last {
-    fn matches(
-        &self,
-        owner: u64,
-        d: &DrawDetail,
-        targets: &Targets,
-        icb: bool,
-        zero_to_one: bool,
-        swaps: (u32, u32),
-    ) -> bool {
-        self.owner == owner
-            && self.swaps == swaps
-            && self.icb == icb
-            && self.zero_to_one == zero_to_one
-            && self.topology == d.topology
-            && self.alpha_to_coverage == d.raster.alpha_to_coverage
-            && self.discard == d.raster.discard
-            && self.write_masks == d.write_masks
-            && self.blend == d.blend
-            && self.program == d.program
-            && self.targets == *targets
-            && (self.pull
-                || self.attributes == d.attributes
-                    && self.streams.len() == d.streams.len()
-                    && self
-                        .streams
-                        .iter()
-                        .zip(&d.streams)
-                        .all(|(m, s)| *m == (s.index, s.stride, s.divisor)))
-    }
-
-    /// Update `Last` in place to reuse existing `targets`, `attributes`, and `streams` buffers.
-    #[allow(clippy::too_many_arguments)]
-    fn assign(
-        &mut self,
-        owner: u64,
-        d: &DrawDetail,
-        targets: &Targets,
-        icb: bool,
-        zero_to_one: bool,
-        pull: bool,
-        swaps: (u32, u32),
-        pipeline: RenderPipeline,
-        key: u64,
-    ) {
-        self.owner = owner;
-        self.icb = icb;
-        self.zero_to_one = zero_to_one;
-        self.topology = d.topology;
-        self.alpha_to_coverage = d.raster.alpha_to_coverage;
-        self.discard = d.raster.discard;
-        self.program = d.program.clone();
-        self.targets.colors.clone_from(&targets.colors);
-        self.targets.samples = targets.samples;
-        self.blend = d.blend;
-        self.write_masks = d.write_masks;
-        self.pull = pull;
-        self.swaps = swaps;
-        if pull {
-            self.attributes.clear();
-            self.streams.clear();
-        } else {
-            self.attributes.clone_from(&d.attributes);
-            self.streams.clear();
-            self.streams
-                .extend(d.streams.iter().map(|s| (s.index, s.stride, s.divisor)));
-        }
-        self.pipeline = pipeline;
-        self.key = key;
-    }
-}
-
-/// 4-entry LRU thread-local pipeline memo that reuses allocations across pipeline switches.
-#[derive(Default)]
-pub(super) struct LastCache {
-    entries: Vec<(u64, Last)>,
-    clock: u64,
-}
-
-impl LastCache {
-    pub(super) fn lookup(
-        &mut self,
-        owner: u64,
-        d: &DrawDetail,
-        targets: &Targets,
-        icb: bool,
-        zero_to_one: bool,
-        swaps: (u32, u32),
-    ) -> Option<(RenderPipeline, u64)> {
-        let pos = self
-            .entries
-            .iter()
-            .position(|(_, m)| m.matches(owner, d, targets, icb, zero_to_one, swaps))?;
-        self.clock = self.clock.wrapping_add(1);
-        self.entries[pos].0 = self.clock;
-        let m = &self.entries[pos].1;
-        Some((m.pipeline.clone(), m.key))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn record(
-        &mut self,
-        owner: u64,
-        d: &DrawDetail,
-        targets: &Targets,
-        icb: bool,
-        zero_to_one: bool,
-        pull: bool,
-        swaps: (u32, u32),
-        pipeline: RenderPipeline,
-        key: u64,
-    ) {
-        self.clock = self.clock.wrapping_add(1);
-        let stamp = self.clock;
-        if self.entries.len() < 4 {
-            self.entries.push((
-                stamp,
-                Last {
-                    owner,
-                    icb,
-                    zero_to_one,
-                    topology: d.topology,
-                    alpha_to_coverage: d.raster.alpha_to_coverage,
-                    discard: d.raster.discard,
-                    program: d.program.clone(),
-                    targets: targets.clone(),
-                    blend: d.blend,
-                    write_masks: d.write_masks,
-                    pull,
-                    swaps,
-                    attributes: if pull {
-                        Vec::new()
-                    } else {
-                        d.attributes.clone()
-                    },
-                    streams: if pull {
-                        Vec::new()
-                    } else {
-                        d.streams
-                            .iter()
-                            .map(|s| (s.index, s.stride, s.divisor))
-                            .collect()
-                    },
-                    pipeline,
-                    key,
-                },
-            ));
-            return;
-        }
-        if let Some((slot_stamp, entry)) = self.entries.iter_mut().min_by_key(|(s, _)| *s) {
-            *slot_stamp = stamp;
-            entry.assign(
-                owner,
-                d,
-                targets,
-                icb,
-                zero_to_one,
-                pull,
-                swaps,
-                pipeline,
-                key,
-            );
-        }
-    }
-}
-
-/// The depth and stencil state that the last draw of a thread used.
-struct LastDepth {
-    owner: u64,
-    desc: DepthStencilDesc,
-    state: DepthStencilState,
-}
-
-thread_local! {
-    static LAST_PIPELINE: RefCell<LastCache> = RefCell::new(LastCache::default());
-    static LAST_DEPTH: RefCell<Option<LastDepth>> = const { RefCell::new(None) };
-}
-
 /// The pipeline cache and the depth and stencil states.
 pub(crate) struct Pipelines {
     id: u64,
@@ -290,6 +86,7 @@ pub(crate) struct Pipelines {
     /// The libraries of the host's own kernels, by name.
     host: Mutex<FastMap<&'static str, ShaderLibrary>>,
     topology_fallbacks: Arc<Mutex<FastSet<u64>>>,
+    has_topology_fallbacks: Arc<AtomicBool>,
     /// Render pipelines that compile on the background threads, and those that failed there.
     builds: Arc<Builds>,
     /// The device's depth mode is 0 to 1 (`NVN_DEPTH_MODE_NEAR_IS_ZERO`): the vertex and mesh functions keep the clip
@@ -317,7 +114,15 @@ pub(super) fn swapped_key(key: u64, vertex: u32, fragment: u32) -> u64 {
 const FALLBACK_KEY: u64 = 0x9e37_79b9_7f4a_7c15;
 
 /// Whether the pipeline `key` of the vertex function `vertex` (its [`point_size_key`]) is built without a class.
-fn falls_back(fallbacks: &Mutex<FastSet<u64>>, key: u64, vertex: u64) -> bool {
+fn falls_back(
+    has_fallbacks: &AtomicBool,
+    fallbacks: &Mutex<FastSet<u64>>,
+    key: u64,
+    vertex: u64,
+) -> bool {
+    if !has_fallbacks.load(Ordering::Acquire) {
+        return false;
+    }
     let set = fallbacks.lock().unwrap_or_else(PoisonError::into_inner);
     set.contains(&key) || set.contains(&vertex)
 }
@@ -328,16 +133,18 @@ fn falls_back(fallbacks: &Mutex<FastSet<u64>>, key: u64, vertex: u64) -> bool {
 /// function used with many states paid one per state before.
 fn build_render(
     cache: &PipelineCache,
+    has_fallbacks: &AtomicBool,
     fallbacks: &Mutex<FastSet<u64>>,
     key: u64,
     vertex: u64,
     desc: &mut RenderPipelineDesc<'_>,
 ) -> Result<(RenderPipeline, Source), nxkit_metal::MetalError> {
-    let built = build_render_uncounted(cache, fallbacks, key, vertex, desc);
+    let built = build_render_uncounted(cache, has_fallbacks, fallbacks, key, vertex, desc);
     if let Ok((_, source)) = &built
         && record::armed()
     {
-        let fb = desc.topology != TopologyClass::Point && falls_back(fallbacks, key, vertex);
+        let fb = desc.topology != TopologyClass::Point
+            && falls_back(has_fallbacks, fallbacks, key, vertex);
         record::render(key, vertex, fb, desc, *source);
     }
     built
@@ -345,12 +152,13 @@ fn build_render(
 
 fn build_render_uncounted(
     cache: &PipelineCache,
+    has_fallbacks: &AtomicBool,
     fallbacks: &Mutex<FastSet<u64>>,
     key: u64,
     vertex: u64,
     desc: &mut RenderPipelineDesc<'_>,
 ) -> Result<(RenderPipeline, Source), nxkit_metal::MetalError> {
-    if desc.topology != TopologyClass::Point && falls_back(fallbacks, key, vertex) {
+    if desc.topology != TopologyClass::Point && falls_back(has_fallbacks, fallbacks, key, vertex) {
         desc.topology = TopologyClass::Unspecified;
         return cache.render_traced(key ^ FALLBACK_KEY, desc);
     }
@@ -365,6 +173,7 @@ fn build_render_uncounted(
         let mut set = fallbacks.lock().unwrap_or_else(PoisonError::into_inner);
         set.insert(key);
         set.insert(vertex);
+        has_fallbacks.store(true, Ordering::Release);
         Ok(pipeline)
     })
 }
@@ -385,6 +194,7 @@ impl Pipelines {
             paint: Mutex::new(None),
             host: Mutex::new(FastMap::default()),
             topology_fallbacks: Arc::new(Mutex::new(FastSet::default())),
+            has_topology_fallbacks: Arc::new(AtomicBool::new(false)),
             builds: Arc::new(Builds::default()),
             depth_zero_to_one: AtomicBool::new(false),
             sync_only: AtomicBool::new(false),
@@ -476,6 +286,19 @@ impl Pipelines {
             .map_err(|e| pipe_failed(format_args!("host render {name}: {e}")))
     }
 
+    /// The compute pipeline of a `_bk` kpass variant.
+    pub(crate) fn kpass_compute(
+        &self,
+        key: &str,
+        kp: &crate::programs::KpassProgram,
+    ) -> Result<ComputePipeline, Skip> {
+        let mut h = DefaultHasher::new();
+        ("kpass", key, &kp.entry).hash(&mut h);
+        let pipe_key = h.finish();
+        let made = self.cache.compute(pipe_key, &kp.lib, &kp.entry);
+        made.map_err(|e| pipe_failed(format_args!("kpass {key} {}: {e}", kp.entry)))
+    }
+
     /// The compute pipeline of a program.
     pub(crate) fn compute(&self, key: &str, p: &StageProgram) -> Result<ComputePipeline, Skip> {
         let key = compute_key(key);
@@ -496,23 +319,11 @@ impl Pipelines {
 
     /// The depth and stencil state object of a description, made once.
     pub(crate) fn depth_stencil(&self, d: &DepthStencilDesc) -> Result<DepthStencilState, Skip> {
-        let hit = LAST_DEPTH.with(|l| {
-            l.borrow()
-                .as_ref()
-                .filter(|m| m.owner == self.id && m.desc == *d)
-                .map(|m| m.state.clone())
-        });
-        if let Some(s) = hit {
+        if let Some(s) = LAST_DEPTH.with(|l| l.borrow_mut().get(self.id, d)) {
             return Ok(s);
         }
         let state = self.depth_stencil_uncached(d)?;
-        LAST_DEPTH.with(|l| {
-            *l.borrow_mut() = Some(LastDepth {
-                owner: self.id,
-                desc: *d,
-                state: state.clone(),
-            })
-        });
+        LAST_DEPTH.with(|l| l.borrow_mut().put(self.id, *d, state.clone()));
         Ok(state)
     }
 

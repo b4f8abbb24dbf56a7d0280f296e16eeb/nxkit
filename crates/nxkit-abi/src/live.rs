@@ -4,7 +4,7 @@
 //! looks at, not what the host builds, so it can change while the game runs. A person or an agent then turns it on in
 //! the scene that shows the problem, without a new start of the game.
 //!
-//! - [`Live`]: the live part of the settings of one crate. A read gives a `&'static` value with one read lock. A
+//! - [`Live`]: the live part of the settings of one crate. A read gives a `&'static` value with one atomic load. A
 //!   change puts a new value in its place. The old value stays in memory, so a reader that holds it keeps a
 //!   consistent value. The host changes a value only on a command of a person, so the cost is small.
 //! - [`Memo`]: a value that code derives from live settings (a category check on a hot path), kept until the next
@@ -15,7 +15,7 @@
 //!   on one board, which checks a change of a key and applies it to every crate that reads the key.
 
 use std::ffi::OsString;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{OnceLock, PoisonError, RwLock};
 
 use crate::env::{Env, PREFIX};
@@ -31,6 +31,8 @@ pub fn generation() -> u64 {
 /// The live part of the settings of one crate. A crate keeps one in a `static` and fills it from the snapshot at the
 /// start and from the board after a change.
 pub struct Live<T: 'static> {
+    first: OnceLock<&'static T>,
+    changed: AtomicBool,
     value: RwLock<Option<&'static T>>,
     defaults: OnceLock<T>,
 }
@@ -39,13 +41,22 @@ impl<T: Default + Send + Sync + 'static> Live<T> {
     /// An empty cell. It gives the defaults until the first [`Live::set`].
     pub const fn new() -> Self {
         Live {
+            first: OnceLock::new(),
+            changed: AtomicBool::new(false),
             value: RwLock::new(None),
             defaults: OnceLock::new(),
         }
     }
 
     /// The value now (the defaults before the first set).
+    #[inline]
     pub fn get(&'static self) -> &'static T {
+        if !self.changed.load(Ordering::Acquire) {
+            if let Some(&v) = self.first.get() {
+                return v;
+            }
+            return self.defaults.get_or_init(T::default);
+        }
         let now = *self.value.read().unwrap_or_else(PoisonError::into_inner);
         now.unwrap_or_else(|| self.defaults.get_or_init(T::default))
     }
@@ -53,7 +64,12 @@ impl<T: Default + Send + Sync + 'static> Live<T> {
     /// Puts `value` in place of the value now and counts a change. The old value stays in memory (see the module).
     pub fn set(&self, value: T) {
         let value: &'static T = Box::leak(Box::new(value));
-        *self.value.write().unwrap_or_else(PoisonError::into_inner) = Some(value);
+        let mut guard = self.value.write().unwrap_or_else(PoisonError::into_inner);
+        *guard = Some(value);
+        if self.first.set(value).is_err() {
+            self.changed.store(true, Ordering::Release);
+        }
+        drop(guard);
         GENERATION.fetch_add(1, Ordering::AcqRel);
     }
 }

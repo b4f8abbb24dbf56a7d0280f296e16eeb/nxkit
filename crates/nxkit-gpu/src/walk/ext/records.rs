@@ -78,16 +78,22 @@ impl Walker {
             ExtCode::UniformBuffer => {
                 let slot = usize::from(x.arg & 0xff);
                 if let (Some(stage), true) = (ubo_stage(x.arg >> 8), slot < UBOS) {
-                    st.ubo[stage][slot] =
-                        (x.word64(0), x.word64(2).min(u64::from(u32::MAX)) as u32);
+                    st.set_ubo(
+                        stage,
+                        slot,
+                        (x.word64(0), x.word64(2).min(u64::from(u32::MAX)) as u32),
+                    );
                     self.track.write(cache::ubo_bit(stage, slot));
                 }
             }
             ExtCode::StorageBuffer => {
                 let slot = usize::from(x.arg & 0xff);
                 if let (Some(stage), true) = (ubo_stage(x.arg >> 8), slot < UBOS) {
-                    st.sbuf[stage][slot] =
-                        (x.word64(0), x.word64(2).min(u64::from(u32::MAX)) as u32);
+                    st.set_sbuf(
+                        stage,
+                        slot,
+                        (x.word64(0), x.word64(2).min(u64::from(u32::MAX)) as u32),
+                    );
                     self.track.write(cache::sbo_bit(stage, slot));
                 }
             }
@@ -127,15 +133,11 @@ impl Walker {
             // The template cache does not follow the separate tables, so a recording that binds one is not a
             // template, as for an image bind.
             ExtCode::SeparateTexture => {
-                if let Some(t) = st.separate_texture.get_mut(usize::from(x.arg)) {
-                    *t = x.word64(0);
-                }
+                st.set_separate_texture(usize::from(x.arg), x.word64(0));
                 self.track.truncated();
             }
             ExtCode::SeparateSampler => {
-                if let Some(t) = st.separate_sampler.get_mut(usize::from(x.arg)) {
-                    *t = x.word(0);
-                }
+                st.set_separate_sampler(usize::from(x.arg), x.word(0));
                 self.track.truncated();
             }
             ExtCode::State => self.state_object(st, x),
@@ -277,7 +279,7 @@ impl Walker {
                     .patches_of(&d.textures, self.out.draws.len(), false);
                 let t = self.prof.start();
                 self.prof.draw_built(&d);
-                self.out.draws.push(Arc::new(d));
+                self.out.push_draw(Arc::new(d));
                 self.prof.lap(&self.prof.alloc_draw_ns, t);
             }
             ExtCode::Dispatch => {
@@ -331,9 +333,9 @@ impl Walker {
         for i in 0..count {
             let at = first + i;
             if x.arg == 0 {
-                if let Some(slot) = st.attribute.get_mut(at) {
+                if at < ATTRIBUTES {
                     let (format, offset, stream) = objects::attribute(x.word(2 + i));
-                    *slot = (format != 0).then_some((format, offset, stream));
+                    st.set_attribute(at, (format != 0).then_some((format, offset, stream)));
                     self.track.write(cache::attribute_bit(at));
                 }
             } else if let Some(slot) = st.stream.get_mut(at) {

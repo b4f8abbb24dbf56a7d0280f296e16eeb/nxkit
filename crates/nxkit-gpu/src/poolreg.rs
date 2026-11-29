@@ -131,14 +131,23 @@ impl<V> Registry<V> {
         self.by_start.values().map(Vec::len).sum()
     }
 
-    /// Every registration `(start, end)`, sorted by start. For equal starts, the longer one comes first.
-    pub(crate) fn sorted(&self) -> Vec<(u64, u64)> {
-        let mut out = Vec::with_capacity(self.len());
+    /// Writes every registration `(start, end)`, sorted by start (longer first for equal starts), into `out`.
+    pub(crate) fn sorted_into(&self, out: &mut Vec<(u64, u64)>) {
+        out.clear();
         for (s, es) in &self.by_start {
             let first = out.len();
             out.extend(es.iter().map(|e| (*s, e.end)));
-            out[first..].sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
+            if es.len() > 1 {
+                out[first..].sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
+            }
         }
+    }
+
+    /// Every registration `(start, end)`, sorted by start. For equal starts, the longer one comes first.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn sorted(&self) -> Vec<(u64, u64)> {
+        let mut out = Vec::with_capacity(self.len());
+        self.sorted_into(&mut out);
         out
     }
 }

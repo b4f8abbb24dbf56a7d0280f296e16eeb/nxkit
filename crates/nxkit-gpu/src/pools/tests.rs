@@ -463,3 +463,132 @@ fn the_counters_follow_the_buffers() {
     assert_eq!((s.graveyard, s.pins, s.pin_bytes), (0, 1, K16));
     assert_eq!((s.live, s.live_bytes), (1, K16));
 }
+
+#[test]
+fn with_slabs_shares_one_backing_and_falls_back_on_error() {
+    const SLAB: u64 = 2 << 20;
+    let log: Log = Arc::default();
+    let l = log.clone();
+    let reject_at = host(VA + SLAB);
+    let maker = move |start: u64, len: u64| {
+        if start == reject_at && len == SLAB {
+            return Err("unmapped slab edge".to_string());
+        }
+        l.lock().unwrap().push(Ev::Make(start, len));
+        Ok(Fake {
+            start,
+            log: l.clone(),
+        })
+    };
+    let set = PoolSet::new(VA, HOST, maker, Arc::new(Pins(log.clone()))).with_slabs(16 << 20, SLAB);
+    let a = set.register(VA + 0x1_0000, 0x8000, 0x1).unwrap();
+    let b = set.register(VA + 0x8_0000, 0x8000, 0x2).unwrap();
+    let snap = set.current();
+    assert_eq!(snap.entries().len(), 2);
+    assert!(Arc::ptr_eq(&snap.entries()[0].buf, &snap.entries()[1].buf));
+    assert_eq!(
+        (snap.entries()[0].flags(), snap.entries()[1].flags()),
+        (0x1, 0x2)
+    );
+    assert_eq!(
+        events(&log),
+        vec![Ev::Pin(host(VA), host(VA) + SLAB), Ev::Make(host(VA), SLAB)]
+    );
+    let st = set.stats();
+    assert_eq!(
+        (st.live, st.live_bytes, st.pins, st.pin_bytes),
+        (1, SLAB, 1, SLAB)
+    );
+
+    // Rejecting a 2 MiB slab unpins it cleanly and falls back to 16 KiB rounding.
+    set.register(VA + SLAB + K16, K16, 0x4).unwrap();
+    assert_eq!(
+        events(&log),
+        vec![
+            Ev::Pin(reject_at, reject_at + SLAB),
+            Ev::Unpin(reject_at, reject_at + SLAB),
+            Ev::Pin(reject_at + K16, reject_at + 2 * K16),
+            Ev::Make(reject_at + K16, K16),
+        ]
+    );
+
+    // Multi-slab pool aligns to 2 MiB boundaries; unloading small pools keeps the slab until both unregister & drop.
+    set.register(VA + 2 * SLAB + K16, SLAB + K16, 0x8).unwrap();
+    assert_eq!(
+        events(&log),
+        vec![
+            Ev::Pin(host(VA + 2 * SLAB), host(VA + 4 * SLAB)),
+            Ev::Make(host(VA + 2 * SLAB), 2 * SLAB),
+        ]
+    );
+    drop(snap);
+    assert!(set.unregister_id(a));
+    set.drain_graveyard();
+    assert!(events(&log).is_empty());
+    assert!(set.unregister_id(b));
+    set.drain_graveyard();
+    assert_eq!(
+        events(&log),
+        vec![Ev::Drop(host(VA)), Ev::Unpin(host(VA), host(VA) + SLAB)]
+    );
+}
+
+#[test]
+fn with_slabs_merges_straddling_pool_and_bumps_rebound_ids() {
+    const SLAB: u64 = 2 << 20;
+    let log: Log = Arc::default();
+    let l = log.clone();
+    let maker = move |start: u64, len: u64| {
+        l.lock().unwrap().push(Ev::Make(start, len));
+        Ok(Fake {
+            start,
+            log: l.clone(),
+        })
+    };
+    let set = PoolSet::new(VA, HOST, maker, Arc::new(Pins(log.clone()))).with_slabs(16 << 20, SLAB);
+    let a = set.register(VA + 0x1_0000, 0x8000, 0x1).unwrap();
+    let b = set.register(VA + 0x1f_0000, 0x6_0000, 0x2).unwrap();
+    let snap = set.current();
+    assert_eq!(snap.entries().len(), 2);
+    assert!(Arc::ptr_eq(&snap.entries()[0].buf, &snap.entries()[1].buf));
+    assert_eq!(snap.entries()[0].buf.va_start(), VA);
+    assert_eq!(snap.entries()[0].buf.len(), 2 * SLAB);
+    assert_ne!(snap.entries()[0].id, a);
+    assert_eq!(snap.entries()[1].id, b);
+    // Rebinding replaced the initial single-slab buffer; draining the graveyard frees and unpins it.
+    set.drain_graveyard();
+    assert_eq!(
+        events(&log),
+        vec![
+            Ev::Pin(host(VA), host(VA) + SLAB),
+            Ev::Make(host(VA), SLAB),
+            Ev::Pin(host(VA), host(VA) + 2 * SLAB),
+            Ev::Make(host(VA), 2 * SLAB),
+            Ev::Drop(host(VA)),
+            Ev::Unpin(host(VA), host(VA) + SLAB),
+        ]
+    );
+}
+
+#[test]
+fn with_slabs_caps_overlapping_merge_span() {
+    const SLAB: u64 = 2 << 20;
+    let log: Log = Arc::default();
+    let l = log.clone();
+    let maker = move |start: u64, len: u64| {
+        l.lock().unwrap().push(Ev::Make(start, len));
+        Ok(Fake {
+            start,
+            log: l.clone(),
+        })
+    };
+    let set = PoolSet::new(VA, HOST, maker, Arc::new(Pins(log.clone()))).with_slabs(32 << 20, SLAB);
+    for i in 0..9 {
+        set.register(VA + (i + 1) * SLAB - K16, 2 * K16, 0).unwrap();
+    }
+    let snap = set.current();
+    assert_eq!(snap.entries()[0].buf.len(), 9 * SLAB);
+    let last = snap.entries().last().unwrap();
+    assert_eq!(last.buf.va_start(), VA + 9 * SLAB - K16);
+    assert_eq!(last.buf.len(), 2 * K16);
+}

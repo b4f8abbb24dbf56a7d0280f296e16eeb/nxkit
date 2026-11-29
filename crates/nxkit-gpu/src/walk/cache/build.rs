@@ -210,6 +210,7 @@ impl Walker {
                 .map(|p| (*p, self.programs.generation(*p)))
                 .collect(),
             spans: merged,
+            draw_flags: crate::detail::draw_flags_of(&draws_v),
             draws: draws_v,
             dispatches: dispatches_v,
             clears: self.out.clears[m.clears..].to_vec(),

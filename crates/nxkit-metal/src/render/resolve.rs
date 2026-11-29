@@ -54,7 +54,7 @@ impl CommandBuffer {
                 StoreAction::Store => MTLStoreAction::StoreAndMultisampleResolve,
                 StoreAction::DontCare => MTLStoreAction::MultisampleResolve,
             });
-            self.retain(r.clone());
+            self.retain_keep(r.clone());
         }
         Ok(())
     }

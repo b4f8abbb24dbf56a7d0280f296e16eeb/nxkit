@@ -11,7 +11,6 @@
 //! 6. It commits the command buffers in order.
 
 use crate::fastmap::{FastMap, FastSet};
-use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
@@ -45,6 +44,7 @@ use crate::textures::{Res, TextureStore, Use};
 use crate::upload::{Dirty, Transfer};
 
 mod diag;
+mod format_views;
 mod frame;
 mod freshzero;
 mod handles;
@@ -156,7 +156,7 @@ impl Default for GpuConfig {
             shader_dir: PathBuf::from("shaders"),
             threads: std::thread::available_parallelism()
                 .map_or(2, |n| n.get())
-                .min(6),
+                .min(8),
             archive: ArchiveConfig::default(),
             gob_order: GobOrder::default(),
             runtime_cache: None,
@@ -170,6 +170,28 @@ impl Default for GpuConfig {
             sync_pipelines: false,
         }
     }
+}
+
+/// Cached resolved handle state valid while sampler epoch, scale, per-handle slot header, and texture generation match.
+pub(super) struct CachedHandle {
+    pub(super) id: TexId,
+    pub(super) generation: u64,
+    pub(super) desc_epoch: u64,
+    pub(super) header: nxkit_nvn::tic::Tic,
+    pub(super) resolved: Resolved,
+    pub(super) tex_view: Texture,
+    pub(super) is_identity: bool,
+}
+
+/// Cached resolved texture-pool slot valid while scale, slot header, and texture generation match.
+pub(super) struct CachedPoolTex {
+    pub(super) id: TexId,
+    pub(super) generation: u64,
+    pub(super) desc_epoch: u64,
+    pub(super) header: nxkit_nvn::tic::Tic,
+    pub(super) resource_id: u64,
+    pub(super) tex_view: Texture,
+    pub(super) is_identity: bool,
 }
 
 /// The objects that every command buffer of a frame keeps alive until the GPU is done with it.
@@ -197,6 +219,16 @@ pub struct Gpu {
     pool_hint: Arc<crate::bindless::marks::PoolHint>,
     /// The `img` members of the shaders by key, for [`crate::images`].
     img_decl: crate::images::Decls,
+    /// Reusable per-frame scratch allocations for [`crate::images::uses`].
+    img_scratch: crate::images::ImageUseScratch,
+    /// Cached `tex_ubo` / `samp_ubo` declarations per shader key, for [`crate::ubotex::augment_cached`].
+    ubo_tex_decl: crate::ubotex::Decls,
+    /// Cached `BindKind::Tex` slot masks per shader key, for [`crate::barriers::reads::collect`].
+    reads_decl: crate::barriers::reads::TexDecls,
+    /// Reusable per-frame scratch buffers for [`crate::barriers::reads::collect`].
+    reads_scratch: crate::barriers::reads::ReadsScratch,
+    /// Reusable per-frame scratch allocations for [`crate::ubotex::augment_cached`].
+    ubo_tex_scratch: crate::ubotex::UboTexScratch,
     /// The memory pools and the raw global memory table (`gmem.rs`).
     gmem: crate::gmem::Gmem,
     /// `NXKIT_DIAG=imgdump`: the textures that dispatches read and write in a sampled frame, read back a few frames
@@ -225,6 +257,26 @@ pub struct Gpu {
     tupscale: Option<crate::tupscale::Tupscale>,
     /// Cached sampler descriptors from the latest flush that sent them (`enc_thread = true` omits unchanged tables).
     samplers_cache: Vec<(u32, nxkit_nvn::tic::Tsc)>,
+    /// Per-batch-slot reusable argument table for merge pre/post compute passes.
+    merge_tables: Vec<Option<nxkit_metal::ArgumentTable>>,
+    /// Per-chunk reusable argument tables (`Tables`) across frames.
+    chunk_tables: Vec<crate::encode::Tables>,
+    /// Per-chunk reusable encode scratch (`ArgsMemo` + `StageCache`) across frames.
+    chunk_scratches: Vec<crate::encode::ChunkScratch>,
+    /// Reusable per-slice encode scratch (`ArgsMemo` + `StageCache`) for parallel `prepare_mega_passes`.
+    preprep_scratches: Vec<crate::encode::ChunkScratch>,
+    /// Last `store.removed_epoch()` seen by [`Gpu::pool_release`].
+    pool_released_epoch: u64,
+    /// Persistent per-handle resolution cache keyed by `(sampler_epoch, scale)`.
+    handle_cache: FastMap<u64, CachedHandle>,
+    handle_cache_stamp: (u64, u32),
+    /// Persistent per-pool-id resolution cache keyed by `scale`.
+    pool_cache: FastMap<u32, CachedPoolTex>,
+    pool_cache_scale: u32,
+    /// True once any frame has bound `tex_pool` so [`pool_prepare`] begins maintaining pool marks and releases.
+    ever_read_pool: bool,
+    /// Reusable scratch collections for [`Gpu::fit_handles`].
+    fit_scratch: handles::fit::FitScratch,
 }
 
 impl Gpu {
@@ -262,7 +314,12 @@ impl Gpu {
             pool_decl: [FastMap::default(), FastMap::default()],
             pool_hint: Arc::default(),
             img_decl: [FastMap::default(), FastMap::default()],
-            gmem: crate::gmem::Gmem::new(ctx)?,
+            img_scratch: crate::images::ImageUseScratch::default(),
+            ubo_tex_decl: [FastMap::default(), FastMap::default()],
+            reads_decl: crate::barriers::reads::TexDecls::default(),
+            reads_scratch: crate::barriers::reads::ReadsScratch::default(),
+            ubo_tex_scratch: crate::ubotex::UboTexScratch::default(),
+            gmem: crate::gmem::Gmem::new(ctx, !config.overlap)?,
             imgdump: std::collections::VecDeque::new(),
             frames_encoded: 0,
             pipelines,
@@ -272,7 +329,7 @@ impl Gpu {
             icbs: Mutex::new(Icbs::default()),
             barriers: BarrierState::default(),
             ring: {
-                let mut ring = BatchRing::new(ctx, threads * CHUNKS_PER_THREAD + 2)?;
+                let mut ring = BatchRing::new(ctx, threads * CHUNKS_PER_THREAD + 4)?;
                 ring.set_hooks(config.batch_hooks);
                 ring
             },
@@ -286,6 +343,17 @@ impl Gpu {
             rename,
             tupscale: crate::tupscale::Tupscale::new(ctx, config.temporal_upscale),
             samplers_cache: Vec::new(),
+            merge_tables: vec![None; nxkit_metal::BATCHES_IN_FLIGHT],
+            chunk_tables: Vec::new(),
+            chunk_scratches: Vec::new(),
+            preprep_scratches: Vec::new(),
+            pool_released_epoch: 0,
+            handle_cache: FastMap::with_capacity_and_hasher(512, Default::default()),
+            handle_cache_stamp: (0, 0),
+            pool_cache: FastMap::with_capacity_and_hasher(256, Default::default()),
+            pool_cache_scale: 0,
+            ever_read_pool: false,
+            fit_scratch: Default::default(),
         })
     }
 

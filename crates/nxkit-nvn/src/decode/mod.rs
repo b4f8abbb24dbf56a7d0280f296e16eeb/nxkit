@@ -9,26 +9,31 @@
 
 pub mod cache;
 use std::ops::Range;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::cache::RecCache;
+use crate::cache::{BuilderScratch, DecodeScratch, RecCache};
 use crate::descriptors::Descriptors;
 use crate::error::{NvnError, Result};
-use crate::frame::{CmdStream, DrawState, RtSet};
+use crate::ext::FIRST_EXT_OP;
+use crate::frame::CmdStream;
 use crate::mem::GuestMem;
-use crate::record::Record;
+use crate::record::{
+    OP_CALL, OP_DISPATCH, OP_DRAW, OP_END, OP_JUMP, OP_SCISSOR, OP_STATE, OP_TEXTURE, state_of,
+};
 use crate::resource::{ResourceTable, TexId};
 use crate::space::GpuAddr;
 
-use build::{Builder, delta_slots};
+use build::{Builder, StateUndo, delta_slots};
+use state::{Sets, Slots, bound};
 
 mod build;
 mod ext;
 mod scan;
+mod state;
 
-pub use scan::{queue_marks, queue_marks_at};
+pub use scan::{queue_marks, queue_marks_at, queue_marks_cached};
+pub use state::{Delta, Key, MAX_BINDINGS, Needs, State};
 
-/// The number of texture and image slots.
-pub const MAX_BINDINGS: usize = 128;
 /// The deepest nesting of calls.
 pub const MAX_CALL_DEPTH: u32 = 8;
 const MAX_RECORDS: u32 = 1 << 20;
@@ -44,109 +49,6 @@ pub const BLOCK_COPY: u8 = 8;
 /// The recording has a barrier, a fence, a present or a CPU read.
 pub const BLOCK_SYNC: u8 = 16;
 
-/// The state of a command buffer at one point of a recording.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct State {
-    /// The attachments.
-    pub targets: RtSet,
-    /// The scissor covers the whole target.
-    pub scissor_full: bool,
-    /// The state of the next draws.
-    pub draw: DrawState,
-    /// The textures by sampling slot.
-    pub tex: [Option<TexId>; MAX_BINDINGS],
-    /// The images by slot.
-    pub img: [Option<TexId>; MAX_BINDINGS],
-}
-
-impl Default for State {
-    /// The state of a queue when it starts a submitted recording.
-    fn default() -> Self {
-        Self {
-            targets: RtSet::default(),
-            scissor_full: true,
-            draw: DrawState {
-                color_write: 0xff,
-                ..DrawState::default()
-            },
-            tex: [None; MAX_BINDINGS],
-            img: [None; MAX_BINDINGS],
-        }
-    }
-}
-
-impl State {
-    /// Applies the state that a recording left behind. A queue calls this after each submit, because the state
-    /// that one submit leaves is the inherited state of the next.
-    pub fn apply(&mut self, d: &Delta) {
-        if let Some(t) = d.targets {
-            self.targets = t;
-        }
-        if let Some(f) = d.scissor {
-            self.scissor_full = f;
-        }
-        if let Some(s) = d.draw {
-            self.draw = s;
-        }
-        for (i, t) in &d.tex {
-            self.tex[*i as usize] = *t;
-        }
-        for (i, t) in &d.img {
-            self.img[*i as usize] = *t;
-        }
-    }
-
-    /// Removes a texture from every slot, for a texture that was finalised.
-    pub fn forget(&mut self, id: TexId) {
-        let gone = |t: &mut Option<TexId>| {
-            if *t == Some(id) {
-                *t = None;
-            }
-        };
-        self.targets.color.iter_mut().for_each(gone);
-        gone(&mut self.targets.depth);
-        self.tex.iter_mut().for_each(gone);
-        self.img.iter_mut().for_each(gone);
-    }
-}
-
-/// The parts of the inherited state that a recording reads before it sets them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Needs {
-    /// The attachments.
-    pub targets: bool,
-    /// The scissor.
-    pub scissor: bool,
-    /// The draw state.
-    pub draw: bool,
-    /// Bit n is set for sampling slot n.
-    pub tex: u128,
-    /// Bit n is set for image slot n.
-    pub img: u128,
-}
-
-/// The parts of the state that a recording sets.
-#[derive(Clone, Copy, Debug, Default)]
-struct Sets {
-    targets: bool,
-    scissor: bool,
-    draw: bool,
-    tex: u128,
-    img: u128,
-}
-
-type Slots = Vec<(u8, Option<TexId>)>;
-
-/// The state that a recording leaves behind. Only what it set is in it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Delta {
-    targets: Option<RtSet>,
-    scissor: Option<bool>,
-    draw: Option<DrawState>,
-    tex: Slots,
-    img: Slots,
-}
-
 /// A resolution that a summary depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ref {
@@ -156,95 +58,6 @@ pub enum Ref {
     Handle(u64, Option<TexId>),
     /// The host address of a handle that a deferred bind reads, and the raw value it held.
     Deferred(u64, u64),
-}
-
-/// The inherited state that a summary was made with. Only the needed parts are in it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Key {
-    targets: Option<RtSet>,
-    scissor: Option<bool>,
-    draw: Option<DrawState>,
-    tex: Vec<(u8, TexId)>,
-    img: Vec<(u8, TexId)>,
-}
-
-/// The bound slots of `slots` that `mask` selects, in slot order. It visits the set bits of the mask only.
-struct Bound<'a> {
-    mask: u128,
-    slots: &'a [Option<TexId>; MAX_BINDINGS],
-}
-
-impl Iterator for Bound<'_> {
-    type Item = (u8, TexId);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        while self.mask != 0 {
-            let i = self.mask.trailing_zeros() as usize;
-            self.mask &= self.mask - 1;
-            if let Some(t) = self.slots.get(i).copied().flatten() {
-                return Some((i as u8, t));
-            }
-        }
-        None
-    }
-}
-
-fn bound(mask: u128, slots: &[Option<TexId>; MAX_BINDINGS]) -> Bound<'_> {
-    Bound { mask, slots }
-}
-
-/// The bound slots of `slots` that `mask` selects, as a list with room for all of them.
-fn bound_list(mask: u128, slots: &[Option<TexId>; MAX_BINDINGS]) -> Vec<(u8, TexId)> {
-    let mut out = Vec::with_capacity(mask.count_ones() as usize);
-    out.extend(bound(mask, slots));
-    out
-}
-
-/// The bit of each slot that holds a texture.
-fn live(slots: &[Option<TexId>; MAX_BINDINGS]) -> u128 {
-    slots
-        .iter()
-        .enumerate()
-        .fold(0, |bits, (i, t)| bits | u128::from(t.is_some()) << i)
-}
-
-impl Key {
-    fn of(n: &Needs, s: &State) -> Self {
-        Self {
-            targets: n.targets.then_some(s.targets),
-            scissor: n.scissor.then_some(s.scissor_full),
-            draw: n.draw.then_some(s.draw),
-            tex: bound_list(n.tex, &s.tex),
-            img: bound_list(n.img, &s.img),
-        }
-    }
-
-    /// A hash of the key that `n` and `s` give, made without building the key. Equal keys have equal hashes, so a
-    /// lookup compares the hashes of many summaries before it compares one key in full.
-    pub fn hash_of(n: &Needs, s: &State) -> u64 {
-        use std::hash::{BuildHasher, Hash, Hasher};
-        let mut h = foldhash::fast::FixedState::with_seed(0x6e786b).build_hasher();
-        n.targets.then_some(s.targets).hash(&mut h);
-        n.scissor.then_some(s.scissor_full).hash(&mut h);
-        n.draw.then_some(s.draw).hash(&mut h);
-        for t in bound(n.tex, &s.tex) {
-            t.hash(&mut h);
-        }
-        0xffu8.hash(&mut h);
-        for t in bound(n.img, &s.img) {
-            t.hash(&mut h);
-        }
-        h.finish()
-    }
-
-    /// True when `s` has the same values for everything in `n`.
-    pub fn matches(&self, n: &Needs, s: &State) -> bool {
-        self.targets == n.targets.then_some(s.targets)
-            && self.scissor == n.scissor.then_some(s.scissor_full)
-            && self.draw == n.draw.then_some(s.draw)
-            && self.tex.iter().copied().eq(bound(n.tex, &s.tex))
-            && self.img.iter().copied().eq(bound(n.img, &s.img))
-    }
 }
 
 /// The result of one recording under one inherited state.
@@ -356,6 +169,34 @@ pub fn summary<M: GuestMem>(
     inherited: &State,
     depth: u32,
 ) -> Result<usize> {
+    let mut scratch_state = inherited.clone();
+    summary_in_place(cache, cx, handle, &mut scratch_state, depth)
+}
+
+/// Like [`summary`], taking a mutable [`State`] whose value is temporarily mutated with an undo log on cache miss
+/// and guaranteed to be restored before returning, avoiding cloning the ~2 KiB [`State`] across nested calls.
+pub(crate) fn summary_in_place<M: GuestMem>(
+    cache: &mut RecCache,
+    cx: &Ctx<M>,
+    handle: u64,
+    inherited: &mut State,
+    depth: u32,
+) -> Result<usize> {
+    summary_in_place_cancel(cache, cx, handle, inherited, depth, None)?
+        .ok_or(NvnError::BadRecord("cancelled"))
+}
+
+pub(crate) fn summary_in_place_cancel<M: GuestMem>(
+    cache: &mut RecCache,
+    cx: &Ctx<M>,
+    handle: u64,
+    inherited: &mut State,
+    depth: u32,
+    cancel: Option<&AtomicU32>,
+) -> Result<Option<usize>> {
+    if depth == 0 && cancel.is_some_and(|c| c.load(Ordering::Relaxed) != 0) {
+        return Ok(None);
+    }
     let clock = crate::prof::Clock::start();
     let found = cache.find(handle, inherited, cx.table, cx.desc, cx.mem);
     let p = &mut cache.prof;
@@ -365,12 +206,28 @@ pub fn summary<M: GuestMem>(
     p.depth_max = p.depth_max.max(depth);
     if let Some(i) = found {
         p.hits += 1;
-        return Ok(i);
+        return Ok(Some(i));
     }
-    p.misses += 1;
+    decode_miss(cache, cx, handle, inherited, depth, cancel)
+}
+
+fn decode_miss<M: GuestMem>(
+    cache: &mut RecCache,
+    cx: &Ctx<M>,
+    handle: u64,
+    inherited: &mut State,
+    depth: u32,
+    cancel: Option<&AtomicU32>,
+) -> Result<Option<usize>> {
+    if depth == 0 && cancel.is_some_and(|c| c.load(Ordering::Relaxed) != 0) {
+        return Ok(None);
+    }
+    cache.prof.misses += 1;
     cache.stats.misses += 1;
     let clock = crate::prof::Clock::start();
-    let mut s = decode(cache, cx, handle, inherited, depth)?;
+    let Some(mut s) = decode(cache, cx, handle, inherited, depth, cancel)? else {
+        return Ok(None);
+    };
     if depth == 0 {
         cache.prof.ns_miss += clock.ns();
     }
@@ -380,23 +237,60 @@ pub fn summary<M: GuestMem>(
         crate::diag::Reason::DecodeUnresolved,
         u64::from(s.unresolved),
     );
-    Ok(cache.insert(handle, s))
+    Ok(Some(cache.insert(handle, s)))
+}
+
+fn note_decode_error(handle: u64, from: u64, pos: u64, spans: &[Range<u64>], e: &NvnError) {
+    crate::diag::note(
+        crate::diag::Reason::DecodeBadRecord,
+        format_args!("recording {handle:#x} record at {pos:#x}: {e}"),
+    );
+    static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if crate::diag::on("decode") && crate::diag::first(&SHOWN, 50) {
+        eprintln!(
+            "DIAG decode fail handle {handle:#x} from {from:#x} pos {pos:#x} spans {spans:x?}: {e}"
+        );
+    }
+}
+
+#[inline]
+fn raw_u64_0(body: &[u8]) -> Result<u64> {
+    body.get(..8)
+        .map(|b| u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
+        .ok_or(NvnError::BadRecord("payload is too short"))
+}
+
+fn recycle_builder(mut b: Builder<'_>, pool: &mut Vec<BuilderScratch>) {
+    b.undo.restore(b.st);
+    b.scratch.clear();
+    pool.push(BuilderScratch {
+        undo_tex: std::mem::take(&mut b.undo.tex),
+        undo_img: std::mem::take(&mut b.undo.img),
+        scratch: std::mem::take(&mut b.scratch),
+    });
 }
 
 fn decode<M: GuestMem>(
     cache: &mut RecCache,
     cx: &Ctx<M>,
     handle: u64,
-    inherited: &State,
+    inherited: &mut State,
     depth: u32,
-) -> Result<Summary> {
+    cancel: Option<&AtomicU32>,
+) -> Result<Option<Summary>> {
     if depth > MAX_CALL_DEPTH {
         return Err(NvnError::BadRecord("calls are nested too deep"));
     }
+    let prof_on = crate::prof::on();
+    let handle_gen = cache.scratch.next_handle_gen();
+    let bs = cache.scratch.builder_pool.pop().unwrap_or_default();
     let mut b = Builder {
-        tex_live: live(&inherited.tex),
-        img_live: live(&inherited.img),
-        st: inherited.clone(),
+        st: inherited,
+        undo: StateUndo {
+            tex: bs.undo_tex,
+            img: bs.undo_img,
+            ..Default::default()
+        },
         needs: Needs::default(),
         sets: Sets::default(),
         stream: CmdStream::new(),
@@ -407,65 +301,176 @@ fn decode<M: GuestMem>(
         unresolved: 0,
         tex_list: None,
         img_list: None,
-        scratch: Vec::new(),
+        scratch: bs.scratch,
         own_refs: false,
         ns_apply: 0,
         ns_splice: 0,
         records: 0,
+        handle_gen,
+        last_addr: (0, None),
+        has_deferred: false,
     };
     let mut spans = Vec::new();
     let (mut pos, mut from) = (handle, handle);
     for _ in 0..MAX_RECORDS {
-        let clock = crate::prof::Clock::start();
+        let clock = prof_on.then(std::time::Instant::now);
         b.records += 1;
-        let (rec, size) = match Record::read(cx.mem, pos) {
+        let (op, arg, size) = match cache.scratch.readers[depth as usize].header(cx.mem, pos) {
             Ok(v) => v,
             Err(e) => {
-                crate::diag::note(
-                    crate::diag::Reason::DecodeBadRecord,
-                    format_args!("recording {handle:#x} record at {pos:#x}: {e}"),
-                );
-                static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-                if crate::diag::on("decode") && crate::diag::first(&SHOWN, 50) {
-                    eprintln!(
-                        "DIAG decode fail handle {handle:#x} from {from:#x} pos {pos:#x} spans {spans:x?}: {e}"
-                    );
-                }
+                note_decode_error(handle, from, pos, &spans, &e);
                 return Err(e);
             }
         };
         let next = pos + u64::from(size);
-        match rec {
-            Record::End => {
+        if op >= FIRST_EXT_OP {
+            let (code, used) = match ext::ext_code_affects_summary(op, arg) {
+                Some(v) => v,
+                None => {
+                    let e = NvnError::BadRecord("unknown operation");
+                    note_decode_error(handle, from, pos, &spans, &e);
+                    return Err(e);
+                }
+            };
+            if !used {
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
+                pos = next;
+                continue;
+            }
+            let body = match cache.scratch.readers[depth as usize].payload(cx.mem, pos, size) {
+                Ok(v) => v,
+                Err(e) => {
+                    note_decode_error(handle, from, pos, &spans, &e);
+                    return Err(e);
+                }
+            };
+            b.apply_ext_raw(cx, &mut cache.scratch.handle_cache, code, arg, body);
+            if let Some(c) = clock {
+                b.ns_apply += c.elapsed().as_nanos() as u64;
+            }
+            pos = next;
+            continue;
+        }
+        match op {
+            OP_END => {
                 spans.push(from..next);
-                b.ns_apply += clock.ns();
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
                 let (ns_apply, ns_splice, records) = (b.ns_apply, b.ns_splice, b.records);
-                let clock = crate::prof::Clock::start();
-                let s = finish(b, inherited, spans);
+                let finish_start = prof_on.then(std::time::Instant::now);
+                let s = finish(b, &mut cache.scratch, spans);
                 let p = &mut cache.prof;
                 (p.ns_apply, p.ns_splice, p.records) = (
                     p.ns_apply + ns_apply,
                     p.ns_splice + ns_splice,
                     p.records + records,
                 );
-                p.ns_finish += clock.ns();
-                return Ok(s);
+                if let Some(t) = finish_start {
+                    p.ns_finish += t.elapsed().as_nanos() as u64;
+                }
+                return Ok(Some(s));
             }
-            Record::Jump(to) => {
+            OP_JUMP => {
+                let to = match cache.scratch.readers[depth as usize]
+                    .payload(cx.mem, pos, size)
+                    .and_then(raw_u64_0)
+                {
+                    Ok(v) => v,
+                    Err(e) => {
+                        note_decode_error(handle, from, pos, &spans, &e);
+                        return Err(e);
+                    }
+                };
                 spans.push(from..next);
                 (pos, from) = (to, to);
                 continue;
             }
-            Record::Call(h) => {
-                b.ns_apply += clock.ns();
-                let i = summary(cache, cx, h, &b.st, depth + 1)?;
+            OP_CALL => {
+                if cancel.is_some_and(|c| c.load(Ordering::Relaxed) != 0) {
+                    recycle_builder(b, &mut cache.scratch.builder_pool);
+                    return Ok(None);
+                }
+                let h = match cache.scratch.readers[depth as usize]
+                    .payload(cx.mem, pos, size)
+                    .and_then(raw_u64_0)
+                {
+                    Ok(v) => v,
+                    Err(e) => {
+                        note_decode_error(handle, from, pos, &spans, &e);
+                        return Err(e);
+                    }
+                };
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
+                let Some(i) = summary_in_place_cancel(cache, cx, h, b.st, depth + 1, cancel)?
+                else {
+                    recycle_builder(b, &mut cache.scratch.builder_pool);
+                    return Ok(None);
+                };
                 if let Some(c) = cache.entry(h, i) {
                     b.splice(h, c);
                 }
             }
-            other => {
-                b.apply(cx, other);
-                b.ns_apply += clock.ns();
+            OP_DRAW => {
+                b.apply_draw();
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
+            }
+            OP_DISPATCH => {
+                b.apply_dispatch();
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
+            }
+            OP_STATE => {
+                b.save_draw();
+                b.st.draw = state_of(arg);
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
+            }
+            OP_SCISSOR => {
+                b.save_scissor();
+                b.st.scissor_full = arg != 0;
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
+            }
+            OP_TEXTURE if arg < 128 => {
+                let tex_handle = match cache.scratch.readers[depth as usize]
+                    .payload(cx.mem, pos, size)
+                    .and_then(raw_u64_0)
+                {
+                    Ok(v) => v,
+                    Err(e) => {
+                        note_decode_error(handle, from, pos, &spans, &e);
+                        return Err(e);
+                    }
+                };
+                b.apply_bind_texture(cx, &mut cache.scratch.handle_cache, arg as u8, tex_handle);
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
+            }
+            _ => {
+                let rec = match cache.scratch.readers[depth as usize]
+                    .read_with_header(cx.mem, pos, op, arg, size)
+                {
+                    Ok(v) => v,
+                    Err(e) => {
+                        note_decode_error(handle, from, pos, &spans, &e);
+                        return Err(e);
+                    }
+                };
+                b.apply(cx, &mut cache.scratch.handle_cache, rec);
+                if let Some(c) = clock {
+                    b.ns_apply += c.elapsed().as_nanos() as u64;
+                }
             }
         }
         pos = next;
@@ -473,44 +478,74 @@ fn decode<M: GuestMem>(
     Err(NvnError::BadRecord("recording does not end"))
 }
 
-/// Drops the repeated resolutions and keeps the first of each, in order. A binding that is set again and again
-/// would otherwise be checked once per repeat on every cache hit.
-fn dedup_refs(refs: &mut Vec<Ref>) {
-    let mut seen = std::collections::HashSet::with_capacity_and_hasher(
-        refs.len(),
-        foldhash::fast::RandomState::default(),
-    );
-    refs.retain(|r| seen.insert(*r));
+/// Drops repeated Copy items while keeping the first occurrence of each, in order.
+fn dedup_with_scratch<T: Copy + Eq + std::hash::Hash>(
+    vals: &mut Vec<T>,
+    seen: &mut std::collections::HashSet<T, foldhash::fast::FixedState>,
+) {
+    if vals.len() <= 1 {
+        return;
+    }
+    if vals.len() <= 12 {
+        let mut w = 1usize;
+        for r in 1..vals.len() {
+            if !vals[..w].contains(&vals[r]) {
+                vals[w] = vals[r];
+                w += 1;
+            }
+        }
+        vals.truncate(w);
+        return;
+    }
+    seen.clear();
+    seen.reserve(vals.len());
+    vals.retain(|v| seen.insert(*v));
+    seen.clear();
 }
 
-fn finish(mut b: Builder, inherited: &State, spans: Vec<Range<u64>>) -> Summary {
+fn finish(mut b: Builder<'_>, scratch: &mut DecodeScratch, spans: Vec<Range<u64>>) -> Summary {
     // The references of one called summary are unique already. Only a mix of sources can repeat.
     if b.own_refs || b.children.len() > 1 {
-        dedup_refs(&mut b.refs);
+        dedup_with_scratch(&mut b.refs, &mut scratch.dedup_refs);
     }
-    let deferred = b
-        .refs
-        .iter()
-        .copied()
-        .filter(|r| matches!(r, Ref::Deferred(..)))
-        .collect();
-    b.stream.seal();
-    let (st, sets) = (&b.st, &b.sets);
-    let delta = Delta {
-        targets: sets.targets.then_some(st.targets),
-        scissor: sets.scissor.then_some(st.scissor_full),
-        draw: sets.draw.then_some(st.draw),
-        tex: delta_slots(sets.tex, &st.tex),
-        img: delta_slots(sets.img, &st.img),
+    dedup_with_scratch(&mut b.children, &mut scratch.dedup_children);
+    let deferred = if b.has_deferred {
+        b.refs
+            .iter()
+            .copied()
+            .filter(|r| matches!(r, Ref::Deferred(..)))
+            .collect()
+    } else {
+        Vec::new()
     };
+    b.stream.seal();
+    let delta = Delta {
+        targets: b.sets.targets.then_some(b.st.targets),
+        scissor: b.sets.scissor.then_some(b.st.scissor_full),
+        draw: b.sets.draw.then_some(b.st.draw),
+        tex: delta_slots(b.sets.tex, &b.st.tex),
+        img: delta_slots(b.sets.img, &b.st.img),
+    };
+    b.undo.restore(b.st);
+    b.scratch.clear();
+    let key = Key::of(&b.needs, b.st);
+    let key_hash = key.hash_value();
+    let stream = std::mem::replace(&mut b.stream, CmdStream::new());
+    let refs = std::mem::take(&mut b.refs);
+    let children = std::mem::take(&mut b.children);
+    scratch.builder_pool.push(BuilderScratch {
+        undo_tex: std::mem::take(&mut b.undo.tex),
+        undo_img: std::mem::take(&mut b.undo.img),
+        scratch: std::mem::take(&mut b.scratch),
+    });
     Summary {
-        key: Key::of(&b.needs, inherited),
-        key_hash: Key::hash_of(&b.needs, inherited),
+        key,
+        key_hash,
         needs: b.needs,
         delta,
-        stream: b.stream,
-        refs: b.refs,
-        children: b.children,
+        stream,
+        refs,
+        children,
         spans,
         blockers: b.blockers,
         draws: b.draws,

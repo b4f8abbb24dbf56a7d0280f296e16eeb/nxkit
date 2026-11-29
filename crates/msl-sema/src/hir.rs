@@ -93,6 +93,8 @@ pub enum Inline {
     Hint,
     /// `__attribute__((always_inline))`
     Always,
+    /// `__attribute__((noinline))`
+    Never,
 }
 
 /// A parameter.

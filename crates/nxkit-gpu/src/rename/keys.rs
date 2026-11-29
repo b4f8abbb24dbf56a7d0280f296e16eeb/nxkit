@@ -29,7 +29,7 @@ impl State {
         // thousands of draws.
         let mut seen = vec![(0u64, 0u32, 0u32, 0u64); 4096];
         let mut push = |s: &crate::detail::UboDetail, prog: u64, at: Recheck| {
-            if s.address == 0 || s.size == 0 || s.size > SNAPSHOT_MAX_BYTES {
+            if s.address == 0 || s.size == 0 || s.size > MAX_BIG_BYTES {
                 return;
             }
             let slot_stage = s.slot | (s.stage as u32) << 24;
@@ -151,6 +151,15 @@ impl State {
         let mut recheck = Vec::new();
         for b in bindings {
             if let Some(c) = cands.get_mut(&b.addr) {
+                if c.ro
+                    && c.learn.class() == Class::Watch
+                    && let Some(ki) = keys.get(&b.key)
+                    && ki.ro
+                    && ki.class == Class::Snapshot
+                {
+                    c.learn.set(Class::Snapshot);
+                    c.hits = c.hits.max(SNAPSHOT_HITS);
+                }
                 let read_only = c.ro || c.learn.class() == Class::Snapshot;
                 if b.size > c.size || (read_only && rw_known.get(&b.key) != Some(&false)) {
                     recheck.push(b.at);
@@ -194,11 +203,15 @@ impl State {
                     clear_run: 0,
                     keys: vec![b.key],
                     derived: true,
+                    wb_clobbers: 0,
+                    last_wb_fence: 0,
                 };
                 if ki.class == Class::Merge && !probeable(b.addr, b.size) {
                     c.learn.set(Class::Never);
                 }
                 cands.insert(b.addr, c);
+            } else if b.size > SNAPSHOT_MAX_BYTES && rw_known.get(&b.key) == Some(&false) {
+                // Large read-only buffers are ignored; do not re-send to `note_rw` every frame.
             } else {
                 recheck.push(b.at);
             }
@@ -252,12 +265,15 @@ impl State {
     }
 
     /// A candidate at `addr` is added: it is an event when the address was never a candidate.
-    fn fresh(&mut self, addr: u64) {
+    fn fresh(&mut self, addr: u64) -> bool {
         if self.seen.len() > 100_000 {
             self.seen.clear();
         }
         if self.seen.insert(addr) {
             self.last_event = self.frame;
+            true
+        } else {
+            false
         }
     }
 
@@ -271,6 +287,16 @@ impl State {
         }
     }
 
+    /// The flushes between two honest-wait learning flushes: [`LEARN_PERIOD`] during initial warmup or a finite
+    /// scene-load burst (`burst_until`), and [`SLOW_PERIOD`] in steady state so transient buffers do not stall frames.
+    pub(super) fn honest_period(&self) -> u64 {
+        if self.fast_only || self.frame < 128 || self.frame < self.burst_until {
+            LEARN_PERIOD
+        } else {
+            SLOW_PERIOD
+        }
+    }
+
     /// Adds a range that is only read. Its frames are judged for CPU writes in flight. It may become a snapshot.
     pub(super) fn watch_read_only(&mut self, addr: u64, size: u32) {
         if let Some(c) = self.cands.get_mut(&addr) {
@@ -281,7 +307,6 @@ impl State {
                 c.learn = Learn::watch();
             }
         } else if self.cands.len() < MAX_CANDIDATES {
-            self.fresh(addr);
             self.cands.insert(
                 addr,
                 Cand {
@@ -299,6 +324,8 @@ impl State {
                     clear_run: 0,
                     keys: Vec::new(),
                     derived: false,
+                    wb_clobbers: 0,
+                    last_wb_fence: 0,
                 },
             );
         }
@@ -325,7 +352,16 @@ impl State {
                 c.sample = None;
             }
         } else if self.cands.len() < MAX_CANDIDATES {
-            self.fresh(addr);
+            if self.fresh(addr) {
+                if self.frame.saturating_sub(self.rw_window_start) >= 60 {
+                    self.rw_window_start = self.frame;
+                    self.rw_window_count = 0;
+                }
+                self.rw_window_count += 1;
+                if self.rw_window_count >= 8 && self.frame >= self.burst_until {
+                    self.burst_until = self.frame + 128;
+                }
+            }
             self.cands.insert(
                 addr,
                 Cand {
@@ -343,6 +379,51 @@ impl State {
                     clear_run: 0,
                     keys: Vec::new(),
                     derived: false,
+                    wb_clobbers: 0,
+                    last_wb_fence: 0,
+                },
+            );
+        }
+    }
+
+    /// Adds a large (>1 MiB) writable storage range as a `Learning` candidate for 64 KiB prefix-monitored `Merge`.
+    pub(super) fn big_candidate(&mut self, addr: u64, size: u32) {
+        if let Some(c) = self.cands.get_mut(&addr) {
+            if size > c.size || c.ro {
+                c.size = size.max(c.size);
+                c.ro = false;
+                c.learn = Learn::new();
+                c.sample = None;
+            }
+        } else if self.cands.len() < MAX_CANDIDATES {
+            if self.fresh(addr) && self.frame >= self.burst_until {
+                self.burst_until = self.frame + 128;
+            }
+            if self.watch {
+                eprintln!(
+                    "DIAG rename big-cand frame {} addr {addr:#x} size {size}",
+                    self.frame
+                );
+            }
+            self.cands.insert(
+                addr,
+                Cand {
+                    ro: false,
+                    hits: 0,
+                    cmask: Vec::new(),
+                    gmask: Vec::new(),
+                    grown: 0,
+                    rest_until: 0,
+                    size,
+                    learn: Learn::new(),
+                    sample: None,
+                    last: self.frame,
+                    quiet: 0,
+                    clear_run: 0,
+                    keys: Vec::new(),
+                    derived: false,
+                    wb_clobbers: 0,
+                    last_wb_fence: 0,
                 },
             );
         }
@@ -356,7 +437,11 @@ impl State {
             Some(c) if matches!(c.learn.class(), Class::Snapshot | Class::Merge) => {
                 c.learn.set(Class::Never);
                 c.ro = false;
+                c.hits = 0;
+                c.quiet = 0;
                 c.sample = None;
+                c.wb_clobbers = 0;
+                c.last_wb_fence = 0;
                 true
             }
             _ => false,

@@ -117,6 +117,12 @@ pub struct ComputeIndirectCommandBuffer {
     _resident: Arc<ResidentGuard>,
 }
 
+impl From<ComputeIndirectCommandBuffer> for Keep {
+    fn from(icb: ComputeIndirectCommandBuffer) -> Self {
+        Keep::Icb(Box::new((icb.raw, icb.keep, icb._resident)))
+    }
+}
+
 // SAFETY: an ICB is a thread safe Metal object. The caller encodes one slot on one thread at a time and not while
 // the GPU runs the ICB.
 unsafe impl Send for ComputeIndirectCommandBuffer {}

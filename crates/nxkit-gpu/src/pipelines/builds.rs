@@ -161,6 +161,7 @@ impl Builds {
     pub(super) fn start(
         self: &Arc<Self>,
         cache: &Arc<PipelineCache>,
+        has_fallbacks: &Arc<AtomicBool>,
         fallbacks: &Arc<Mutex<FastSet<u64>>>,
         job: Job,
     ) {
@@ -174,16 +175,21 @@ impl Builds {
         }
         if q.threads == 0 {
             for i in 0..compile_threads() {
-                let (me, cache, fallbacks) = (self.clone(), cache.clone(), fallbacks.clone());
+                let (me, cache, has_fb, fallbacks) = (
+                    self.clone(),
+                    cache.clone(),
+                    has_fallbacks.clone(),
+                    fallbacks.clone(),
+                );
                 let spawned = std::thread::Builder::new()
                     .name(format!("nxkit-pipeline-{i}"))
-                    .spawn(move || me.work(&cache, &fallbacks));
+                    .spawn(move || me.work(&cache, &has_fb, &fallbacks));
                 q.threads += usize::from(spawned.is_ok());
             }
         }
         if q.threads == 0 {
             drop(q);
-            self.run(cache, fallbacks, &job);
+            self.run(cache, has_fallbacks, fallbacks, &job);
             return;
         }
         q.queued += 1;
@@ -212,7 +218,12 @@ impl Builds {
     }
 
     /// The loop of a compile thread: takes the next job until the builds close.
-    fn work(&self, cache: &PipelineCache, fallbacks: &Mutex<FastSet<u64>>) {
+    fn work(
+        &self,
+        cache: &PipelineCache,
+        has_fallbacks: &AtomicBool,
+        fallbacks: &Mutex<FastSet<u64>>,
+    ) {
         set_compile_qos();
         loop {
             let job = {
@@ -230,7 +241,11 @@ impl Builds {
                 }
             };
             // A panic must not leave the key running for good: its draws would wait forever.
-            if catch_unwind(AssertUnwindSafe(|| self.run(cache, fallbacks, &job))).is_err() {
+            if catch_unwind(AssertUnwindSafe(|| {
+                self.run(cache, has_fallbacks, fallbacks, &job)
+            }))
+            .is_err()
+            {
                 pipe_failed(format_args!("{}: the compile panicked", job.what));
                 self.fail(job.key);
             }
@@ -248,7 +263,13 @@ impl Builds {
             .insert(key);
     }
 
-    fn run(&self, cache: &PipelineCache, fallbacks: &Mutex<FastSet<u64>>, job: &Job) {
+    fn run(
+        &self,
+        cache: &PipelineCache,
+        has_fallbacks: &AtomicBool,
+        fallbacks: &Mutex<FastSet<u64>>,
+        job: &Job,
+    ) {
         let t0 = Instant::now();
         let built = match &job.kind {
             JobKind::Render(r) => {
@@ -263,12 +284,18 @@ impl Builds {
                 desc.sample_count = r.sample_count;
                 desc.alpha_to_coverage = r.alpha_to_coverage;
                 desc.rasterize = r.rasterize;
-                build_render(cache, fallbacks, job.key, r.vertex_key, &mut desc).map(
-                    |(_, source)| {
-                        crate::pipelines::coverage::record(cache, source, Some(&desc), &job.what);
-                        source
-                    },
+                build_render(
+                    cache,
+                    has_fallbacks,
+                    fallbacks,
+                    job.key,
+                    r.vertex_key,
+                    &mut desc,
                 )
+                .map(|(_, source)| {
+                    crate::pipelines::coverage::record(cache, source, Some(&desc), &job.what);
+                    source
+                })
             }
             JobKind::Mesh(m) => cache.mesh_traced(job.key, &m.desc()).map(|(_, source)| {
                 record::mesh(job.key, &m.desc(), source);

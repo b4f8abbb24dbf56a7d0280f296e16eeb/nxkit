@@ -115,9 +115,11 @@ fn tex_reg(t: &Translated) -> i64 {
 #[test]
 fn a_varying_sample_is_rewritten() {
     let t = translated(&fragment(), &Options::default());
-    assert_eq!(t.libraries.len(), 2);
-    let l = &t.libraries[1];
-    assert_eq!(l.suffix, "_bf");
+    let l = t
+        .libraries
+        .iter()
+        .find(|l| l.suffix == "_bf")
+        .expect("_bf library");
     assert!(l.reflection.is_none());
     for want in [
         "constant int FX_0 [[function_constant(0)]];",
@@ -289,7 +291,7 @@ fn other_coordinates_are_not_rewritten() {
     let x = bin(&mut b, Inst::Add, u, v);
     sample(&mut b, x, v, 0);
     let t = translated(&b, &Options::default());
-    assert_eq!(t.libraries.len(), 1);
+    assert!(!t.libraries.iter().any(|l| l.suffix == "_bf"));
     assert!(
         t.libraries[0]
             .reflection
@@ -335,15 +337,24 @@ fn a_shader_without_a_sample_gets_a_variant_only_when_listed() {
     let mut b = base();
     let u = varying(&mut b, 0);
     b.store_io(IoVariable::FragmentOutputColor, Some(0), 0, u);
-    assert_eq!(translated(&b, &Options::default()).libraries.len(), 1);
+    assert!(
+        !translated(&b, &Options::default())
+            .libraries
+            .iter()
+            .any(|l| l.suffix == "_bf")
+    );
     let opt = Options {
         fetch_outputs_only: true,
         ..Options::default()
     };
     let t = translated(&b, &opt);
-    assert_eq!(t.libraries.len(), 2);
+    let bf = t
+        .libraries
+        .iter()
+        .find(|l| l.suffix == "_bf")
+        .expect("_bf library");
     assert!(calls(&t).is_empty());
-    assert!(t.libraries[1].msl.contains("struct main0_out_f"));
+    assert!(bf.msl.contains("struct main0_out_f"));
 }
 
 #[test]

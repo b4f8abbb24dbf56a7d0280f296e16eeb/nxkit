@@ -103,7 +103,11 @@ expect: reject fn-attr:max_total_threads_per_threadgroup
 [[max_total_threads_per_threadgroup(64)]] kernel void k() { }
 
 === gnu-attr
-expect: reject gnu-attr:noinline
+expect: reject gnu-attr:cold
+static __attribute__((cold)) void f() { }
+
+=== gnu-attr-noinline
+expect: accept
 static __attribute__((noinline)) void f() { }
 
 === param-attr

@@ -24,6 +24,7 @@ fn env<'a>(
     fits: &'a crate::fastmap::FastMap<(u64, nxkit_metal::TextureKind), u64>,
     images: &'a crate::fastmap::FastMap<ImageKey, ImageRes>,
 ) -> Env<'a> {
+    static NO_BITS: [u64; 16] = [0; 16];
     static NO_POOLS: std::sync::OnceLock<crate::guestpools::GuestPools> =
         std::sync::OnceLock::new();
     static NO_SAMPLERS: std::sync::OnceLock<crate::fastmap::FastMap<u32, u64>> =
@@ -31,6 +32,7 @@ fn env<'a>(
     Env {
         handles,
         fits,
+        fits_bits: &NO_BITS,
         images,
         gmem: crate::gmem::GmemEnv::NONE,
         pools: (0, 0),
@@ -75,6 +77,8 @@ fn the_pass_and_the_scaled_texture_get_their_entries() {
             texture: 1,
             sampler: 1,
             scaled: true,
+            kind: nxkit_metal::TextureKind::D2,
+            tex_id: None,
         },
     );
     h.insert(
@@ -83,6 +87,8 @@ fn the_pass_and_the_scaled_texture_get_their_entries() {
             texture: 2,
             sampler: 2,
             scaled: false,
+            kind: nxkit_metal::TextureKind::D2,
+            tex_id: None,
         },
     );
     let (f, i) = Default::default();
@@ -295,6 +301,13 @@ fn a_storage_buffer_word_is_real_or_zero() {
     );
     assert_eq!(
         sbuf_word(&pools, &NO_RENAME, Some(&copy), true, 0x77, &mut no_put).unwrap(),
+        REAL + 0x20
+    );
+    // a read-only binding overlapping a GPU-written interval skips its stale CPU snapshot
+    let gpu_map =
+        crate::rename::RenameMap::with_gpu_writes(Vec::new(), &[(GUEST + 0x20, GUEST + 0x28)], &[]);
+    assert_eq!(
+        sbuf_word(&pools, &gpu_map, Some(&copy), false, 0x77, &mut put).unwrap(),
         REAL + 0x20
     );
 }

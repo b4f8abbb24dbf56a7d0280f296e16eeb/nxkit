@@ -102,6 +102,15 @@ pub(crate) struct Where {
     pub(crate) written: Option<(u64, u64)>,
 }
 
+/// Summary counts of all mesh draws in one frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MeshSummary {
+    pub(crate) draws: u32,
+    pub(crate) nonzero_draws: u32,
+    pub(crate) zero_draws: u32,
+    pub(crate) total_samples: u64,
+}
+
 /// Mesh draws that an analysis counts with offsets of its own in the visibility buffer of the GPU counters.
 pub(crate) trait MeshCounts: Send + Sync {
     /// The offsets it wants in the visibility buffer.
@@ -116,6 +125,12 @@ pub(crate) trait MeshCounts: Send + Sync {
     fn note(&self, ord: u32, p: &Prep);
     /// A Metal draw of mesh draw `ord` was encoded with its offset set.
     fn encoded(&self, ord: u32);
+    /// Lightweight per-frame mesh visibility summary.
+    fn summary(
+        &self,
+        shared: &dyn Fn(u32) -> bool,
+        samples: &dyn Fn(u64) -> Option<u64>,
+    ) -> MeshSummary;
     /// The lines of the frame. `shared` says whether a report of the game counts a draw, `samples` reads an offset
     /// index of the buffer and `record` a workgroup count in guest memory.
     fn report(

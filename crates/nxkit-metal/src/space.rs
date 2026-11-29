@@ -157,6 +157,22 @@ impl GuestSpace {
         unsafe { copy_out(self.base, self.map.len(), offset, out) }
     }
 
+    /// Invokes `f` with a read-only view of `len` bytes starting at `offset` in guest memory without copying.
+    pub fn with_bytes<R>(&self, offset: u64, len: usize, f: impl FnOnce(&[u8]) -> R) -> Result<R> {
+        let end = offset
+            .checked_add(len as u64)
+            .ok_or(MetalError::Invalid("guest slice offset wraps"))?;
+        if end > self.map.len() {
+            return Err(MetalError::Invalid("guest slice leaves the guest space"));
+        }
+        let start = usize::try_from(offset)
+            .map_err(|_| MetalError::Invalid("guest slice offset overflows"))?;
+        // SAFETY: `base` is valid for `self.map.len()` bytes for the life of the space (see `Send`),
+        // and `start + len <= map.len()`.
+        let slice = unsafe { std::slice::from_raw_parts(self.base.as_ptr().add(start), len) };
+        Ok(f(slice))
+    }
+
     /// Copies bytes into the guest memory. The offset is from the start of the region.
     pub fn write(&self, offset: u64, data: &[u8]) -> Result<()> {
         // SAFETY: `base` is valid for `len` bytes for the life of the space (see `Send`).
@@ -306,6 +322,19 @@ mod tests {
         // SAFETY: as above.
         assert!(unsafe { GuestSpace::from_raw(0, 0x1000) }.is_err());
         assert!(virtual_map(0x1_0000, window).is_ok());
+    }
+
+    #[test]
+    fn with_bytes_views_slice_and_rejects_oob() {
+        let mut mem = region();
+        let s = space(&mut mem);
+        s.write(0x20, &[10, 20, 30, 40]).unwrap();
+        let sum: u32 = s
+            .with_bytes(0x20, 4, |b| b.iter().map(|&x| u32::from(x)).sum())
+            .unwrap();
+        assert_eq!(sum, 100);
+        assert!(s.with_bytes(LEN as u64 - 2, 4, |_| ()).is_err());
+        assert!(s.with_bytes(u64::MAX - 1, 4, |_| ()).is_err());
     }
 
     #[test]

@@ -199,3 +199,83 @@ pub(super) fn ubo_dump_draw(sh: &EncodeCtx<'_>, n: u32, d: &crate::detail::DrawD
         );
     }
 }
+
+/// Emits `DIAG barr` for a render pass when active and sampled.
+pub(super) fn pass_barr_diag(
+    sh: &EncodeCtx<'_>,
+    index: usize,
+    pass: &nxkit_nvn::passes::Pass,
+    range: &std::ops::Range<u32>,
+) {
+    if !crate::diag("barr") || !crate::diag::sampled() {
+        return;
+    }
+    let known: std::collections::HashSet<nxkit_nvn::resource::TexId> = sh
+        .plan
+        .reads_of(pass)
+        .iter()
+        .copied()
+        .chain(sh.plan.attachments_of(pass).iter().map(|a| a.tex))
+        .collect();
+    let mut missing: std::collections::BTreeSet<nxkit_nvn::resource::TexId> =
+        std::collections::BTreeSet::new();
+    let mut bound = 0usize;
+    for n in range.clone() {
+        if let Some(d) = sh.detail.draws.get(n as usize) {
+            for t in d.textures.iter().filter(|t| t.handle != 0) {
+                bound += 1;
+                if let Some(id) = crate::diag::texture_of(t.handle)
+                    && !known.contains(&id)
+                {
+                    missing.insert(id);
+                }
+            }
+        }
+    }
+    eprintln!(
+        "DIAG barr pass {index} cmds {:?} draws {} bound {bound} planner_reads {} missing {missing:?}",
+        pass.cmds,
+        range.len(),
+        sh.plan.reads_of(pass).len()
+    );
+}
+
+/// Emits `DIAG watch` when any attachment of `pass` is watched.
+pub(super) fn pass_watch_diag(
+    sh: &EncodeCtx<'_>,
+    index: usize,
+    pass: &nxkit_nvn::passes::Pass,
+    range: &std::ops::Range<u32>,
+    setup_err: Option<&crate::skip::Skip>,
+) {
+    if !sh
+        .plan
+        .attachments_of(pass)
+        .iter()
+        .any(|a| crate::watched(a.tex))
+    {
+        return;
+    }
+    static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 40 {
+        let atts: Vec<_> = sh
+            .plan
+            .attachments_of(pass)
+            .iter()
+            .map(|a| {
+                (
+                    a.tex,
+                    a.slot,
+                    sh.textures
+                        .get(&a.tex)
+                        .map(|r| (r.desc.width, r.desc.height, r.desc.format)),
+                )
+            })
+            .collect();
+        eprintln!(
+            "DIAG watch pass {index} cmds {:?} draws {} setup {setup_err:?} atts {atts:?}",
+            pass.cmds,
+            range.len(),
+        );
+    }
+}

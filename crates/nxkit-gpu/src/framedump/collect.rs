@@ -125,7 +125,7 @@ pub(crate) fn collect_and_encode(
     let pool_list = pools
         .entries()
         .iter()
-        .map(|e| (e.start, e.end - e.start, e.buf.flags()))
+        .map(|e| (e.start, e.end - e.start, e.flags()))
         .collect();
 
     let dump = FrameDump {
@@ -268,7 +268,7 @@ fn collect_bulk_ranges(
     for e in pools.entries() {
         let len = e.end - e.start;
         // Include CPU-accessible / descriptor / constant pools (flags & 1 == 0) or smaller pools up to 64 MiB.
-        if (e.buf.flags() & 0x1 == 0 || len <= BULK_POOL_MAX) && len <= BULK_POOL_MAX {
+        if (e.flags() & 0x1 == 0 || len <= BULK_POOL_MAX) && len <= BULK_POOL_MAX {
             subtract_sorted(e.start, e.end, gpu_ranges, &mut out);
         }
     }

@@ -74,14 +74,96 @@ pub(super) fn raw_target(
     kind: StorageKind,
     returns_value: bool,
 ) -> R<Option<Function>> {
-    raw_op(ir, env, inst, kind, returns_value, false)
+    raw_op(ir, env, inst, kind, returns_value)
+}
+
+/// Vectorized fast raw load (`LoadMultiRawVec2`/`3`/`4`): takes `(addr_lo, addr_hi, entry, delta_lo, delta_hi)`
+/// and writes `len` consecutive 32-bit words to out arguments `5..5+len`. The MSL emitter lowers this to a single
+/// `packed_uintN` 128/96/64-bit load when `entry != 0`, falling back to `slow_fn` (`LoadMultiRaw`, 2-arg) otherwise.
+pub(super) fn raw_load_vec(
+    ir: &mut crate::ir::Ir,
+    env: &mut Env,
+    len: usize,
+    slow_fn: i32,
+) -> R<Option<Function>> {
+    if env
+        .rm
+        .try_get_storage_buffer_binding(env.acc, GMEM_MAP_CB_SLOT, 0, false)
+        .is_none()
+    {
+        return Ok(None);
+    }
+    env.rm.properties.uses_physical_pointers = true;
+    let mut b = B::new(ir);
+    let addr_low = b.ir.argument(0);
+    let addr_high = b.ir.argument(1);
+    let _entry = b.ir.argument(2);
+    let _delta_low = b.ir.argument(3);
+    let _delta_high = b.ir.argument(4);
+    let c_slow = b.ir.const_(slow_fn);
+    for lane in 0..len {
+        let (lo, hi) = if lane == 0 {
+            (addr_low, addr_high)
+        } else {
+            let off = b.ir.const_((lane * 4) as i32);
+            add64(&mut b, addr_low, addr_high, off)
+        };
+        let v = b.op(Inst::Call, &[c_slow, lo, hi]);
+        let out = b.ir.argument(5 + lane as i32);
+        b.raw(Inst::Copy, StorageKind::None, Some(out), &[v]);
+    }
+    b.ret(None);
+    let name = format!("LoadMultiRawVec{len}");
+    Ok(Some(b.finish_with(&name, false, 5, len as i32)?))
 }
 
 /// The word load of a group whose range one resolve found in one table entry: the helper takes the address, the
 /// entry the resolve chose (0 when no single entry holds the range) and that entry's host delta. A chosen entry
-/// loads from the address plus the delta at once. Otherwise, the helper is `raw_target`'s.
-pub(super) fn raw_load_in_range(ir: &mut crate::ir::Ir, env: &mut Env) -> R<Option<Function>> {
-    raw_op(ir, env, Inst::Load, StorageKind::GlobalMemory, true, true)
+/// loads from the address plus the delta at once. Otherwise, it delegates to the shared 2-arg `slow_fn` helper
+/// instead of duplicating the table search.
+pub(super) fn raw_load_in_range(
+    ir: &mut crate::ir::Ir,
+    env: &mut Env,
+    slow_fn: i32,
+) -> R<Option<Function>> {
+    if env
+        .rm
+        .try_get_storage_buffer_binding(env.acc, GMEM_MAP_CB_SLOT, 0, false)
+        .is_none()
+    {
+        return Ok(None);
+    }
+    env.rm.properties.uses_physical_pointers = true;
+    let mut b = B::new(ir);
+    let addr_low = b.ir.argument(0);
+    let addr_high = b.ir.argument(1);
+    let entry = b.ir.argument(2);
+    let (delta_low, delta_high) = (b.ir.argument(3), b.ir.argument(4));
+    let c_none = b.ir.const_(0);
+    let resolved = b.op(Inst::CompareNotEqual, &[entry, c_none]);
+    let slow = b.ir.label();
+    b.branch_if_false(slow, resolved);
+    let host_low = b.op(Inst::Add, &[addr_low, delta_low]);
+    let wrapped = b.op(Inst::CompareLessU32, &[host_low, addr_low]);
+    let (k1, k0) = (b.ir.const_(1), b.ir.const_(0));
+    let carry = b.op(Inst::ConditionalSelect, &[wrapped, k1, k0]);
+    let sum = b.op(Inst::Add, &[addr_high, delta_high]);
+    let host_high = b.op(Inst::Add, &[sum, carry]);
+    let v = b.op_kind(
+        Inst::Load,
+        StorageKind::GlobalMemory,
+        &[host_low, host_high],
+    );
+    b.ret(Some(v));
+    b.mark_label(slow);
+    let c_slow = b.ir.const_(slow_fn);
+    let sv = b.op(Inst::Call, &[c_slow, addr_low, addr_high]);
+    b.ret(Some(sv));
+    let name = format!(
+        "{}Raw",
+        function_name(Inst::Load, StorageKind::GlobalMemory, true, &[])?
+    );
+    Ok(Some(finish_function(b, &name, true, 5)?))
 }
 
 /// The entry of the table that holds all of `[base + min_offset, base + min_offset + span)`, or 0 when no single entry
@@ -198,21 +280,32 @@ fn lookup(
     let hint_fits = b.op(Inst::BitwiseAnd, &[named, low_enough]);
     b.raw(Inst::Copy, StorageKind::None, Some(selected), &[hint_index]);
     b.branch_if_true(found_label, hint_fits);
-    // The last entry whose start is at or below the address (entry 0 starts at 0, so there always is one)
-    let mut index = b.ir.const_(0);
-    let mut step = 1 << (GMEM_MAP_LOG2 - 1);
-    while step != 0 {
-        let cs = b.ir.const_(step);
-        let candidate = b.op(Inst::Add, &[index, cs]);
-        let cw = b.ir.const_(GMEM_MAP_ENTRY_WORDS);
-        let entry = b.op(Inst::Multiply, &[candidate, cw]);
-        let start_high = map_word(b, map_binding, entry, 1);
-        let start_low = map_word(b, map_binding, entry, 0);
-        let holds = at_or_below(b, start_high, start_low, addr_low, addr_high);
-        index = b.op(Inst::ConditionalSelect, &[holds, candidate, index]);
-        step >>= 1;
-    }
-    b.raw(Inst::Copy, StorageKind::None, Some(selected), &[index]);
+    // The last entry whose start is at or below the address (entry 0 starts at 0, so there always is one).
+    // Entry 0 word 7 carries the highest power of two <= entry count (or 0 on legacy hosts -> full table width).
+    let raw_step = map_word(b, map_binding, c_zero, 7);
+    let has_step = b.op(Inst::CompareNotEqual, &[raw_step, c_zero]);
+    let c_max = b.ir.const_(1 << (GMEM_MAP_LOG2 - 1));
+    let init_step = b.op(Inst::ConditionalSelect, &[has_step, raw_step, c_max]);
+    let idx = b.ir.local();
+    let step = b.ir.local();
+    b.raw(Inst::Copy, StorageKind::None, Some(idx), &[c_zero]);
+    b.raw(Inst::Copy, StorageKind::None, Some(step), &[init_step]);
+    let search_loop = b.ir.label();
+    b.mark_label(search_loop);
+    let candidate = b.op(Inst::Add, &[idx, step]);
+    let cw = b.ir.const_(GMEM_MAP_ENTRY_WORDS);
+    let entry = b.op(Inst::Multiply, &[candidate, cw]);
+    let start_high = map_word(b, map_binding, entry, 1);
+    let start_low = map_word(b, map_binding, entry, 0);
+    let holds = at_or_below(b, start_high, start_low, addr_low, addr_high);
+    let next_idx = b.op(Inst::ConditionalSelect, &[holds, candidate, idx]);
+    b.raw(Inst::Copy, StorageKind::None, Some(idx), &[next_idx]);
+    let c1 = b.ir.const_(1);
+    let next_step = b.op(Inst::ShiftRightU32, &[step, c1]);
+    b.raw(Inst::Copy, StorageKind::None, Some(step), &[next_step]);
+    let keep = b.op(Inst::CompareNotEqual, &[next_step, c_zero]);
+    b.branch_if_true(search_loop, keep);
+    b.raw(Inst::Copy, StorageKind::None, Some(selected), &[idx]);
     b.mark_label(found_label);
     // One read of the entry's start, end and delta (six adjacent words) fills the last-entry memory
     set_last_word(b, last_id, LAST_INDEX, selected);
@@ -224,14 +317,13 @@ fn lookup(
     }
 }
 
-/// `raw_target`, or with `fast` the load that goes with a resolved range (see `raw_load_in_range`).
+/// Builds the standalone raw global memory helper for `raw_target`.
 fn raw_op(
     ir: &mut crate::ir::Ir,
     env: &mut Env,
     inst: Inst,
     kind: StorageKind,
     returns_value: bool,
-    fast: bool,
 ) -> R<Option<Function>> {
     let small = is_small_int(kind);
     if small && is_atomic(inst) {
@@ -262,9 +354,7 @@ fn raw_op(
         log_binding = l;
     }
     env.rm.properties.uses_physical_pointers = true;
-    let in_args = if fast {
-        5
-    } else if inst == Inst::AtomicCompareAndSwap {
+    let in_args = if inst == Inst::AtomicCompareAndSwap {
         4
     } else if writes {
         3
@@ -275,28 +365,6 @@ fn raw_op(
     let mut b = B::new(ir);
     let addr_low = b.ir.argument(0);
     let addr_high = b.ir.argument(1);
-    if fast {
-        // A range one entry holds: the access is the address plus that entry's delta
-        let entry = b.ir.argument(2);
-        let (delta_low, delta_high) = (b.ir.argument(3), b.ir.argument(4));
-        let c_none = b.ir.const_(0);
-        let resolved = b.op(Inst::CompareNotEqual, &[entry, c_none]);
-        let slow = b.ir.label();
-        b.branch_if_false(slow, resolved);
-        let host_low = b.op(Inst::Add, &[addr_low, delta_low]);
-        let wrapped = b.op(Inst::CompareLessU32, &[host_low, addr_low]);
-        let (k1, k0) = (b.ir.const_(1), b.ir.const_(0));
-        let carry = b.op(Inst::ConditionalSelect, &[wrapped, k1, k0]);
-        let sum = b.op(Inst::Add, &[addr_high, delta_high]);
-        let host_high = b.op(Inst::Add, &[sum, carry]);
-        let v = b.op_kind(
-            Inst::Load,
-            StorageKind::GlobalMemory,
-            &[host_low, host_high],
-        );
-        b.ret(Some(v));
-        b.mark_label(slow);
-    }
     let selected = b.ir.local();
     let found_label = b.ir.label();
     let chosen = b.ir.label();

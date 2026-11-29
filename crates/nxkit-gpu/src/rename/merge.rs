@@ -32,7 +32,7 @@ use crate::pipelines::Pipelines;
 use crate::skip::Skip;
 
 /// The threads of a threadgroup.
-const GROUP: u32 = 64;
+const GROUP: u32 = 256;
 /// The bytes of a job.
 pub(crate) const JOB_BYTES: usize = 64;
 
@@ -48,17 +48,30 @@ struct merge_job {
     device uint *copy2;
     device const uint *cprefix;
     uint words;
-    uint pad;
+    uint mask_words;
 };
 kernel void nxkit_merge_in(device const merge_job *jp [[buffer(0)]], uint t [[thread_position_in_grid]]) {
     merge_job j = jp[0];
     if (t >= j.words) return;
-    uint block = j.cmask[t >> 5];
-    bool c = ((block >> (t & 31u)) & 1u) != 0u;
-    // The words of the CPU are packed in `cvals`. `cprefix` counts those before each block of 32 words.
-    uint v = c ? j.cvals[j.cprefix[t >> 5] + popcount(block & ((1u << (t & 31u)) - 1u))] : j.guest[t];
+    uint v;
+    if (t < j.mask_words) {
+        uint block = j.cmask[t >> 5];
+        bool c = ((block >> (t & 31u)) & 1u) != 0u;
+        // The words of the CPU are packed in `cvals`. `cprefix` counts those before each block of 32 words.
+        v = c ? j.cvals[j.cprefix[t >> 5] + popcount(block & ((1u << (t & 31u)) - 1u))] : j.guest[t];
+    } else {
+        v = j.guest[t];
+    }
     j.slot[t] = v;
     // A probe keeps a second copy of the state at the start of the frame.
+    if (j.copy2 != nullptr) j.copy2[t] = v;
+}
+kernel void nxkit_merge_in_full(device const merge_job *jp [[buffer(0)]], uint t [[thread_position_in_grid]]) {
+    merge_job j = jp[0];
+    if (t >= j.words) return;
+    bool g = (t < j.mask_words) && (((j.gmask[t >> 5] >> (t & 31u)) & 1u) != 0u);
+    uint v = g ? j.guest[t] : j.slot[t];
+    j.slot[t] = v;
     if (j.copy2 != nullptr) j.copy2[t] = v;
 }
 // A word that the guest no longer holds as the frame started was written by the CPU while the frame ran. On the console
@@ -73,12 +86,14 @@ kernel void nxkit_probe_out(device const merge_job *jp [[buffer(0)]], uint t [[t
 kernel void nxkit_merge_out(device const merge_job *jp [[buffer(0)]], uint t [[thread_position_in_grid]]) {
     merge_job j = jp[0];
     if (t >= j.words) return;
-    bool c = ((j.cmask[t >> 5] >> (t & 31u)) & 1u) != 0u;
-    bool g = ((j.gmask[t >> 5] >> (t & 31u)) & 1u) != 0u;
+    bool c = (t < j.mask_words) && (((j.cmask[t >> 5] >> (t & 31u)) & 1u) != 0u);
+    if (c) return;
     uint v = j.slot[t];
     uint s = j.copy2[t];
-    if (c || j.guest[t] != s) return;
-    if (g || v != s) j.guest[t] = v;
+    bool g = (t < j.mask_words) && (((j.gmask[t >> 5] >> (t & 31u)) & 1u) != 0u);
+    if (!g && v == s) return;
+    if (j.guest[t] != s) return;
+    j.guest[t] = v;
 }
 "#;
 
@@ -97,13 +112,14 @@ pub(crate) struct MergeRun {
 
 /// The bytes of a job as the kernels read them: the addresses of the guest range, the copy, the packed words of the CPU,
 /// the mask of the CPU, the mask for the end of the frame, the copy of the start state and the block counts, in this
-/// order, and the number of words.
-pub(crate) fn job_bytes(addrs: [u64; 7], words: u32) -> [u8; JOB_BYTES] {
+/// order, followed by the number of words and the prefix mask word count.
+pub(crate) fn job_bytes(addrs: [u64; 7], words: u32, mask_words: u32) -> [u8; JOB_BYTES] {
     let mut b = [0u8; JOB_BYTES];
     for (i, v) in addrs.into_iter().enumerate() {
         b[8 * i..8 * i + 8].copy_from_slice(&v.to_le_bytes());
     }
     b[56..60].copy_from_slice(&words.to_le_bytes());
+    b[60..64].copy_from_slice(&mask_words.to_le_bytes());
     b
 }
 
@@ -144,12 +160,17 @@ pub(crate) fn encode(
         let range = &r.cap.ranges[r.idx];
         let words = range.len / 4;
         let push = |b: &[u8]| scratch.push(b).map_err(|_| Skip::Buffer);
+        let full_start = !range.start.is_empty();
         let entry = match (phase, range.kind) {
+            (Phase::In, _) if full_start => "nxkit_merge_in_full",
             (Phase::In, _) => "nxkit_merge_in",
             (Phase::Out, super::Kind::Merge) => "nxkit_merge_out",
+            (Phase::Out, super::Kind::Probe) if range.cmask.iter().any(|&w| w != 0) => {
+                "nxkit_merge_out"
+            }
             (Phase::Out, _) => "nxkit_probe_out",
         };
-        let (cvals, cprefix) = if phase == Phase::In {
+        let (cvals, cprefix) = if phase == Phase::In && !full_start {
             // The words of the CPU, packed (an empty list still needs an address).
             let vals: Vec<u8> = range.cvals.iter().flat_map(|w| w.to_le_bytes()).collect();
             (
@@ -161,9 +182,20 @@ pub(crate) fn encode(
         };
         let cmask = push(&mask_bytes(&range.cmask))?;
         let gmask = push(&mask_bytes(&range.gmask))?;
+        let mask_words = (if phase == Phase::In {
+            if full_start {
+                range.gmask.len()
+            } else {
+                range.cmask.len()
+            }
+        } else {
+            range.cmask.len().min(range.gmask.len())
+        } as u32)
+            .saturating_mul(32);
         let job = push(&job_bytes(
             [r.guest, r.slot, cvals, cmask, gmask, r.copy2, cprefix],
             words,
+            mask_words,
         ))?;
         jobs.push((entry, job, words));
     }

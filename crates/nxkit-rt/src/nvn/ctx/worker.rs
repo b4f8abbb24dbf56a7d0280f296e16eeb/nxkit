@@ -1,47 +1,40 @@
-//! A persistent worker thread owned by the NVN context for running speculative work alongside front-end decode.
+//! Persistent worker threads owned by the NVN context for running background prewalk and submit walks.
 
 use std::any::Any;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
-#[derive(Clone, Copy)]
-struct TaskPtr(*mut (dyn FnMut() + Send));
-
-// SAFETY: `TaskPtr` is only dereferenced by the worker while `run_with` blocks until completion.
-unsafe impl Send for TaskPtr {}
+type Job = Box<dyn FnOnce() + Send + 'static>;
+type PanicPayload = Box<dyn Any + Send + 'static>;
 
 struct Shared {
-    job: Option<TaskPtr>,
-    done: bool,
+    job: Option<Job>,
     closed: bool,
-    panic: Option<Box<dyn Any + Send>>,
 }
 
 struct Inner {
     state: Mutex<Shared>,
     work: Condvar,
-    finished: Condvar,
 }
 
-/// Runs a held submit's speculative work on one persistent thread owned by `Gpu`.
+/// Runs a held submit's speculative work asynchronously on one persistent thread owned by `Gpu`.
 pub(super) struct PrewalkWorker {
+    name: &'static str,
     inner: Arc<Inner>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl PrewalkWorker {
     /// Creates an idle worker whose OS thread spawns lazily on the first held submit.
-    pub(super) fn new() -> Self {
+    pub(super) fn new(name: &'static str) -> Self {
         Self {
+            name,
             inner: Arc::new(Inner {
                 state: Mutex::new(Shared {
                     job: None,
-                    done: false,
                     closed: false,
-                    panic: None,
                 }),
                 work: Condvar::new(),
-                finished: Condvar::new(),
             }),
             thread: Mutex::new(None),
         }
@@ -54,7 +47,7 @@ impl PrewalkWorker {
         }
         let inner = Arc::clone(&self.inner);
         let Ok(h) = std::thread::Builder::new()
-            .name("nxkit-prewalk".into())
+            .name(self.name.into())
             .spawn(move || loop_fn(&inner))
         else {
             return false;
@@ -63,62 +56,20 @@ impl PrewalkWorker {
         true
     }
 
-    /// Runs `bg` (if `Some`) on the persistent worker concurrently with `fg` on the calling thread, joining before return.
-    pub(super) fn run_with<'a>(
-        &self,
-        bg: Option<Box<dyn FnOnce() + Send + 'a>>,
-        fg: impl FnOnce(),
-    ) {
-        let Some(job) = bg else {
-            fg();
-            return;
-        };
-        let mut slot = Some(job);
-        let mut thunk = move || {
-            if let Some(f) = slot.take() {
-                f();
-            }
-        };
-        let ptr: *mut (dyn FnMut() + Send + 'a) = &mut thunk;
-        // SAFETY: `ptr` is erased to `'static` only for transport while `run_with` blocks until `finished`.
-        let static_ptr: *mut (dyn FnMut() + Send) = unsafe { std::mem::transmute(ptr) };
+    /// Queues `job` for asynchronous background execution, replacing any unstarted stale job, or runs it inline if the
+    /// thread cannot spawn.
+    pub(super) fn spawn_bg(&self, job: Job) {
         if !self.ensure_started() {
-            fg();
-            thunk();
+            job();
             return;
         }
-        {
-            let mut g = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            g.done = false;
-            g.panic = None;
-            g.job = Some(TaskPtr(static_ptr));
-            self.inner.work.notify_one();
-        }
-        let fg_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(fg));
         let mut g = self
             .inner
             .state
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        while !g.done {
-            g = self
-                .inner
-                .finished
-                .wait(g)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-        let bg_panic = g.panic.take();
-        drop(g);
-        if let Err(p) = fg_res {
-            std::panic::resume_unwind(p);
-        }
-        if let Some(p) = bg_panic {
-            std::panic::resume_unwind(p);
-        }
+        g.job = Some(job);
+        self.inner.work.notify_one();
     }
 }
 
@@ -152,17 +103,239 @@ fn loop_fn(inner: &Inner) {
         if g.closed && g.job.is_none() {
             return;
         }
-        let Some(ptr) = g.job.take() else {
+        let Some(job) = g.job.take() else {
             continue;
         };
         drop(g);
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: caller blocks on `finished` while `ptr` remains live on its stack.
-            unsafe { (*ptr.0)() };
-        }));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
         g = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
-        g.panic = res.err();
-        g.done = true;
-        inner.finished.notify_one();
+    }
+}
+
+struct SubmitShared {
+    job: Option<Job>,
+    result: Option<Result<(), PanicPayload>>,
+    busy: bool,
+    closed: bool,
+}
+
+struct SubmitInner {
+    state: Mutex<SubmitShared>,
+    work: Condvar,
+    done: Condvar,
+}
+
+/// Persistent worker thread running `Backend::submit_owned` in parallel with front-end decode.
+pub(super) struct SubmitWorker {
+    inner: Arc<SubmitInner>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// In-flight job on [`SubmitWorker`]; joining waits until the job completes and propagates any panic.
+pub(super) struct PendingSubmit {
+    inner: Arc<SubmitInner>,
+}
+
+impl PendingSubmit {
+    pub(super) fn join(self) -> Result<(), PanicPayload> {
+        let mut g = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        while g.result.is_none() {
+            g = self
+                .inner
+                .done
+                .wait(g)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        g.result.take().unwrap_or(Ok(()))
+    }
+}
+
+impl SubmitWorker {
+    /// Creates an idle worker whose OS thread spawns lazily on the first submit.
+    pub(super) fn new() -> Self {
+        Self {
+            inner: Arc::new(SubmitInner {
+                state: Mutex::new(SubmitShared {
+                    job: None,
+                    result: None,
+                    busy: false,
+                    closed: false,
+                }),
+                work: Condvar::new(),
+                done: Condvar::new(),
+            }),
+            thread: Mutex::new(None),
+        }
+    }
+
+    fn ensure_started(&self) -> bool {
+        let mut handle = self.thread.lock().unwrap_or_else(PoisonError::into_inner);
+        if handle.is_some() {
+            return true;
+        }
+        let inner = Arc::clone(&self.inner);
+        let Ok(h) = std::thread::Builder::new()
+            .name("nxkit-submit".into())
+            .spawn(move || submit_loop(&inner))
+        else {
+            return false;
+        };
+        *handle = Some(h);
+        true
+    }
+
+    /// Dispatches `job` to the persistent thread if available; returns `Err(job)` to fall back inline/scoped if spawn fails.
+    pub(super) fn start(&self, job: Job) -> Result<PendingSubmit, Job> {
+        if !self.ensure_started() {
+            return Err(job);
+        }
+        let mut g = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        while g.busy {
+            g = self
+                .inner
+                .done
+                .wait(g)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        g.busy = true;
+        g.result = None;
+        g.job = Some(job);
+        self.inner.work.notify_one();
+        Ok(PendingSubmit {
+            inner: Arc::clone(&self.inner),
+        })
+    }
+
+    /// Runs `owned()` on the persistent worker thread (or `scoped()` via a scoped thread) alongside `decode()`.
+    pub(super) fn run<'a, E>(
+        &self,
+        owned: impl FnOnce() -> Option<Job>,
+        scoped: impl FnOnce() -> Option<Box<dyn FnOnce() + Send + 'a>>,
+        decode: impl FnOnce() -> Option<E>,
+    ) -> Option<E> {
+        let qos = nxkit_hos::sys::current_qos();
+        if let Some(run) = owned()
+            && let Ok(pending) = self.start(Box::new(move || {
+                if let Some(q) = qos {
+                    nxkit_hos::sys::set_current_qos(q);
+                }
+                run();
+            }))
+        {
+            let failed = decode();
+            if let Err(p) = crate::nvn::frametime::sub(3, || pending.join()) {
+                std::panic::resume_unwind(p);
+            }
+            return failed;
+        }
+        let deferred = scoped();
+        std::thread::scope(|s| {
+            let walk = deferred.map(|run| {
+                s.spawn(move || {
+                    if let Some(q) = qos {
+                        nxkit_hos::sys::set_current_qos(q);
+                    }
+                    run();
+                })
+            });
+            let failed = decode();
+            if let Some(w) = walk
+                && let Err(p) = crate::nvn::frametime::sub(3, || w.join())
+            {
+                std::panic::resume_unwind(p);
+            }
+            failed
+        })
+    }
+}
+
+impl Drop for SubmitWorker {
+    fn drop(&mut self) {
+        let mut g = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        g.closed = true;
+        self.inner.work.notify_all();
+        drop(g);
+        if let Some(h) = self
+            .thread
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = h.join();
+        }
+    }
+}
+
+fn submit_loop(inner: &SubmitInner) {
+    let mut g = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        while g.job.is_none() && !g.closed {
+            g = inner.work.wait(g).unwrap_or_else(PoisonError::into_inner);
+        }
+        if g.closed && g.job.is_none() {
+            return;
+        }
+        let Some(job) = g.job.take() else {
+            continue;
+        };
+        drop(g);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+        g = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
+        g.result = Some(r);
+        g.busy = false;
+        inner.done.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn spawn_bg_runs_without_blocking_and_joins_on_drop() {
+        let ran = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        {
+            let w = PrewalkWorker::new("nxkit-prewalk-test");
+            let ran2 = Arc::clone(&ran);
+            w.spawn_bg(Box::new(move || {
+                rx.recv_timeout(Duration::from_secs(2)).unwrap();
+                ran2.store(true, Ordering::Release);
+            }));
+            // `spawn_bg` returned immediately while `ran` is still false waiting on `rx`.
+            assert!(!ran.load(Ordering::Acquire));
+            tx.send(()).unwrap();
+        }
+        // Dropping `PrewalkWorker` drains and joins the background job cleanly.
+        assert!(ran.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn submit_worker_executes_and_joins() {
+        let ran = Arc::new(AtomicBool::new(false));
+        let w = SubmitWorker::new();
+        let ran2 = Arc::clone(&ran);
+        let pending = w
+            .start(Box::new(move || {
+                ran2.store(true, Ordering::Release);
+            }))
+            .unwrap_or_else(|_| panic!("submit worker spawn failed"));
+        pending.join().unwrap();
+        assert!(ran.load(Ordering::Acquire));
     }
 }

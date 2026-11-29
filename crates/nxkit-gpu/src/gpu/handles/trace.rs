@@ -5,7 +5,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use nxkit_metal::Border;
+use nxkit_metal::{Border, GuestSpace, Texture};
 use nxkit_nvn::resource::TexId;
 use nxkit_nvn::tic::{Tic, Tsc};
 
@@ -105,6 +105,69 @@ pub(super) fn border_diag(handle: u64, id: TexId, res: &Res, tsc: Option<&Tsc>) 
          but the border binding reads the zero block and a _w twin gets the main sampler: the colour is not applied there",
         res.desc.width, res.desc.height, res.desc.format, t.border
     );
+}
+
+/// `NXKIT_DIAG=bc`: dumps guest bytes of the first compressed textures encountered.
+pub(super) fn bc_diag(view: &dyn EncodeView, guest: &GuestSpace, id: TexId, res: &Res) {
+    if !crate::diag("bc") || !res.desc.format.is_compressed() {
+        return;
+    }
+    static SEEN_BC: Mutex<Vec<TexId>> = Mutex::new(Vec::new());
+    if let (Ok(rec), Ok(mut seen)) = (view.record(id), SEEN_BC.lock())
+        && !seen.contains(&id)
+        && seen.len() < 200
+    {
+        seen.push(id);
+        let map = guest.address_map();
+        let mut head = vec![0u8; 32.min(rec.layout.size as usize)];
+        let read = rec
+            .address
+            .get()
+            .checked_sub(map.gpu_base())
+            .is_some_and(|off| guest.read(off, &mut head).is_ok());
+        eprintln!(
+            "DIAG bc {id:?} {}x{} {:?} residency {:?} size {} guest_read {read} head {head:02x?}",
+            res.desc.width, res.desc.height, res.desc.format, rec.residency, rec.layout.size
+        );
+    }
+}
+
+/// `NXKIT_DIAG=hnd`: prints resolved backing and view dimensions for texture handles.
+pub(super) fn hnd_diag(handle: u64, id: TexId, res: &Res, tex_view: &Texture, header: &Tic) {
+    if !crate::diag("hnd") {
+        return;
+    }
+    static SEEN: Mutex<Vec<(u64, TexId, u64)>> = Mutex::new(Vec::new());
+    let key = (handle, id, 0u64);
+    if let Ok(mut seen) = SEEN.lock()
+        && !seen.contains(&key)
+        && seen.len() < 2000
+    {
+        seen.push(key);
+        let v = tex_view.desc();
+        eprintln!(
+            "DIAG hnd {handle} {id:?} backing {}x{} {:?} scaled {} view {}x{} {:?} kind {:?}",
+            res.desc.width,
+            res.desc.height,
+            res.desc.format,
+            res.scaled,
+            v.width,
+            v.height,
+            v.format,
+            v.kind
+        );
+        if matches!(v.kind, nxkit_metal::TextureKind::Cube) {
+            eprintln!(
+                "DIAG hnd cube {handle} {id:?} swizzle {:?} view {:?} levels {}+{} backing_levels {} identity_view {}",
+                header.view.swizzle,
+                header.view.format,
+                header.view.base_level,
+                header.view.levels,
+                res.desc.mip_levels,
+                tex_view.gpu_resource_id() == res.tex.gpu_resource_id()
+            );
+        }
+    }
 }
 
 #[cfg(test)]

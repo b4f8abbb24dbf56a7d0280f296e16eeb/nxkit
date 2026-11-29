@@ -87,18 +87,18 @@ impl CommandBuffer {
         } else {
             MTLVisibilityResultType::Reset
         });
-        let rp = pd.raw.clone();
+        let enc = result.and_then(|()| {
+            self.raw
+                .renderCommandEncoderWithDescriptor(&pd.raw)
+                .ok_or_else(|| {
+                    create(
+                        "render encoder",
+                        "renderCommandEncoderWithDescriptor returned nil",
+                    )
+                })
+        });
         self.pass_desc = Some(pd);
-        result?;
-        let enc = self
-            .raw
-            .renderCommandEncoderWithDescriptor(&rp)
-            .ok_or_else(|| {
-                create(
-                    "render encoder",
-                    "renderCommandEncoderWithDescriptor returned nil",
-                )
-            })?;
+        let enc = enc?;
         match fragment_table {
             Some(ft) => {
                 // The mesh stage takes the place of the vertex stage, so it shares its table.
@@ -107,14 +107,14 @@ impl CommandBuffer {
                     MTLRenderStages::Vertex | MTLRenderStages::Mesh,
                 );
                 enc.setArgumentTable_atStages(Some(&ft.raw), MTLRenderStages::Fragment);
-                self.retain(ft.clone());
+                self.retain_keep(ft.clone());
             }
             None => enc.setArgumentTable_atStages(
                 Some(&table.raw),
                 MTLRenderStages::Vertex | MTLRenderStages::Mesh | MTLRenderStages::Fragment,
             ),
         }
-        self.retain(table.clone());
+        self.retain_keep(table.clone());
         self.encode_passes += 1;
         Ok(RenderPass {
             enc,
@@ -154,7 +154,7 @@ impl CommandBuffer {
                 blue: c.clear[2],
                 alpha: c.clear[3],
             });
-            self.retain(c.texture.clone());
+            self.retain_keep(c.texture.clone());
         }
         if let Some(d) = &desc.depth {
             check_attachment(&d.texture, d.load, d.store, d.memoryless)?;
@@ -164,7 +164,7 @@ impl CommandBuffer {
             a.setLoadAction(d.load.to_mtl());
             a.setStoreAction(d.store.to_mtl());
             a.setClearDepth(d.clear);
-            self.retain(d.texture.clone());
+            self.retain_keep(d.texture.clone());
         }
         if let Some(d) = &desc.stencil {
             check_attachment(&d.texture, d.load, d.store, d.memoryless)?;
@@ -179,7 +179,7 @@ impl CommandBuffer {
             a.setLoadAction(d.load.to_mtl());
             a.setStoreAction(d.store.to_mtl());
             a.setClearStencil(d.clear);
-            self.retain(d.texture.clone());
+            self.retain_keep(d.texture.clone());
         }
         let Some(first) = first else {
             rp.setRenderTargetWidth(1);
@@ -249,7 +249,7 @@ impl RenderPass<'_> {
     pub fn set_object_table(&mut self, table: &ArgumentTable) {
         self.enc
             .setArgumentTable_atStages(Some(&table.raw), MTLRenderStages::Object);
-        self.cb.retain(table.clone());
+        self.cb.retain_keep(table.clone());
         self.object_table = Some(table.clone());
     }
 
@@ -270,7 +270,7 @@ impl RenderPass<'_> {
         match cmd {
             RenderCommand::SetPipeline(p) => {
                 self.enc.setRenderPipelineState(&p.raw);
-                self.cb.retain(p.clone());
+                self.cb.retain_keep(p.clone());
                 self.has_pipeline = true;
             }
             RenderCommand::SetBuffer { index, gpu_addr } => {
@@ -278,19 +278,19 @@ impl RenderPass<'_> {
             }
             RenderCommand::SetTexture { index, texture } => {
                 self.table.set_texture(*index, texture)?;
-                self.cb.retain(texture.clone());
+                self.cb.retain_keep(texture.clone());
             }
             RenderCommand::SetSampler { index, sampler } => {
                 self.table.set_sampler(*index, sampler)?;
-                self.cb.retain(sampler.clone());
+                self.cb.retain_keep(sampler.clone());
             }
             RenderCommand::SetFragmentTexture { index, texture } => {
                 self.fragment()?.set_texture(*index, texture)?;
-                self.cb.retain(texture.clone());
+                self.cb.retain_keep(texture.clone());
             }
             RenderCommand::SetFragmentSampler { index, sampler } => {
                 self.fragment()?.set_sampler(*index, sampler)?;
-                self.cb.retain(sampler.clone());
+                self.cb.retain_keep(sampler.clone());
             }
             RenderCommand::SetFragmentBuffer { index, gpu_addr } => self
                 .fragment_table
@@ -325,7 +325,7 @@ impl RenderPass<'_> {
             }),
             RenderCommand::SetDepthStencil(d) => {
                 self.enc.setDepthStencilState(Some(&d.raw));
-                self.cb.retain(d.clone());
+                self.cb.retain_keep(d.clone());
             }
             RenderCommand::SetWinding(w) => self.enc.setFrontFacingWinding(w.to_mtl()),
             RenderCommand::SetFillMode(f) => self.enc.setTriangleFillMode(f.to_mtl()),
@@ -402,7 +402,7 @@ impl RenderPass<'_> {
                         NSRange::new(*first as usize, *count as usize),
                     );
                 }
-                self.cb.retain(icb.clone());
+                self.cb.retain_keep(icb.clone());
             }
             RenderCommand::ExecuteIcbIndirect {
                 icb,
@@ -419,8 +419,8 @@ impl RenderPass<'_> {
                         range.gpu_address() + *range_offset,
                     );
                 }
-                self.cb.retain(icb.clone());
-                self.cb.retain(range.clone());
+                self.cb.retain_keep(icb.clone());
+                self.cb.retain_keep(range.clone());
             }
             RenderCommand::Draw {
                 primitive,

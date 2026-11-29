@@ -46,8 +46,8 @@ use objects::{Blends, Raster, StencilValues};
 use programs::Programs;
 
 use banks::{
-    bound_count, images, images_into, samplers, samplers_into, sbufs, sbufs_into, texture_count,
-    textures, textures_into,
+    images, images_into, samplers, samplers_into, sbufs, sbufs_into, texture_count, textures,
+    textures_into,
 };
 pub(crate) use cache::Invalidations;
 pub(crate) use empty::empty_draw;
@@ -108,6 +108,7 @@ pub(super) struct State {
     copy_strides: [u64; 2],
     /// The push constants of the graphics and the compute stages (bank 24, 0x100 bytes each), shared until changed.
     push: [Option<std::sync::Arc<[u8]>>; 2],
+    occ: banks::Occ,
 }
 
 impl Default for State {
@@ -136,6 +137,7 @@ impl Default for State {
             image: [NO_HANDLE; TEXTURE_SLOTS],
             copy_strides: [0; 2],
             push: [None, None],
+            occ: banks::Occ::default(),
         }
     }
 }
@@ -235,6 +237,7 @@ pub(crate) struct Walker {
     prewalk_ubos: std::cell::RefCell<Vec<SnapKey>>,
     /// Cached speculative walk per held queue, consumed by [`Walker::submit`] if all preconditions match.
     prewalked: FastMap<u64, prewalk::PreWalked>,
+    has_snapshots: std::cell::Cell<bool>,
 }
 
 impl Walker {
@@ -276,6 +279,7 @@ impl Walker {
             prewalk_updates: Vec::new(),
             prewalk_ubos: std::cell::RefCell::new(Vec::new()),
             prewalked: FastMap::default(),
+            has_snapshots: std::cell::Cell::new(false),
         }
     }
 
@@ -427,16 +431,17 @@ impl Walker {
     pub(crate) fn take(&mut self) -> FrameDetail {
         self.frame_snaps.get_mut().clear();
         self.prewalked.clear();
-        std::mem::take(&mut self.out)
+        let mut out = std::mem::take(&mut self.out);
+        out.has_snapshots = self.has_snapshots.replace(false);
+        out.mark_known_if_empty();
+        out
     }
 
     /// Walks the recording at `handle`. A call record plays the recording of its callee, from a template when one fits.
     fn run<M: GuestMem>(&mut self, mem: &mut M, st: &mut State, handle: u64, depth: u32) {
         if depth > MAX_CALL_DEPTH {
             self.track.truncated();
-            return;
-        }
-        if depth == 0 {
+        } else if depth == 0 {
             self.walk_records(mem, st, handle, depth);
         } else {
             self.run_nested(mem, st, handle, depth);
@@ -445,6 +450,7 @@ impl Walker {
 
     /// Reads the records from `handle` to the end, and follows jumps and calls.
     fn walk_records<M: GuestMem>(&mut self, mem: &mut M, st: &mut State, handle: u64, depth: u32) {
+        let mut reader = nxkit_nvn::record::RecordChunk::new();
         let mut pos = handle;
         for _ in 0..MAX_RECORDS {
             if self.prewalking && self.prewalk_aborted {
@@ -460,7 +466,7 @@ impl Walker {
                 }
             }
             let t = self.prof.start();
-            let read = Record::read(&*mem, pos);
+            let read = reader.read(&*mem, pos);
             self.prof.lap(&self.prof.read_ns, t);
             let Ok((rec, size)) = read else {
                 self.track.span(pos, pos + 8);
@@ -479,6 +485,7 @@ impl Walker {
                 }
                 Record::Call(h) => {
                     self.run(mem, st, h, depth + 1);
+                    reader.invalidate();
                     if self.stopped || (self.prewalking && self.prewalk_aborted) {
                         return;
                     }
@@ -487,6 +494,9 @@ impl Walker {
                     let t = self.prof.start();
                     self.ext(mem, st, &x);
                     self.prof.lap(&self.prof.apply_ns, t);
+                    if x.code == nxkit_nvn::ext::ExtCode::UpdateUniform {
+                        reader.invalidate();
+                    }
                     if self.prewalking && self.prewalk_aborted {
                         return;
                     }
@@ -512,14 +522,14 @@ impl Walker {
                 ..ClearDetail::default()
             }),
             Record::BindTexture { slot, handle } => {
-                if let Some(t) = st.texture.get_mut(usize::from(slot)) {
-                    *t = handle;
+                if usize::from(slot) < TEXTURE_SLOTS {
+                    st.set_texture(usize::from(slot), handle);
                     self.track.texture_set(usize::from(slot));
                 }
             }
             Record::BindImage { slot, handle } => {
-                if let Some(t) = st.image.get_mut(usize::from(slot)) {
-                    *t = handle;
+                if usize::from(slot) < TEXTURE_SLOTS {
+                    st.set_image(usize::from(slot), handle);
                 }
                 // The template cache does not follow image binds, so a recording that binds one is not a template.
                 self.track.truncated();
@@ -535,8 +545,8 @@ impl Walker {
                     let handle = deferred_handle(&*mem, src, k, tex_base, samp_base)
                         .map_or(0, |(_, _, h)| h);
                     let slot = usize::from(first) + usize::from(k);
-                    if let Some(t) = st.texture.get_mut(slot) {
-                        *t = handle;
+                    if slot < TEXTURE_SLOTS {
+                        st.set_texture(slot, handle);
                         let source = cache::Track::source(src, k, tex_base, samp_base, handle);
                         self.track.texture_deferred(slot, source);
                     }
@@ -545,7 +555,7 @@ impl Walker {
             Record::Copy { .. } | Record::Downsample { .. } => {
                 self.out.copies.push(CopyDetail::default())
             }
-            Record::Draw => self.out.draws.push(Arc::new(empty_draw())),
+            Record::Draw => self.out.push_draw(Arc::new(empty_draw())),
             Record::Dispatch => {
                 let d = self.dispatch(&*mem, st, ([0; 3], None));
                 self.track

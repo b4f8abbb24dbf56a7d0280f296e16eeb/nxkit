@@ -20,12 +20,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use nxkit_metal::{Context, DataBuffer, GuestSpace};
 use nxkit_nvn::counters::{FrameCounters, Source, counted_draws, primitives, source};
-use nxkit_nvn::frame::{Cmd, CondOperand, Frame};
+use nxkit_nvn::frame::Frame;
 use nxkit_nvn::passes::{PassKind, PassPlan};
 
 use crate::detail::{DrawArgs, FrameDetail};
 use crate::fastmap::FastMap;
 use crate::ordinal::Ordinal;
+
+mod cond;
+pub(crate) use cond::ResolvedGpuCond;
+use cond::resolve_gpu_conds;
 
 /// The visibility buffers that wait for a frame, at most this many.
 const POOL: usize = 8;
@@ -43,7 +47,7 @@ impl VisPool {
                 .map(|i| p.swap_remove(i))
         };
         match reuse {
-            Some(b) => b.write(0, &vec![0u8; len as usize]).ok().map(|()| b),
+            Some(b) => b.zero(0, len).ok().map(|()| b),
             None => DataBuffer::new(ctx, len.next_power_of_two().max(256))
                 .ok()
                 .map(Arc::new),
@@ -65,16 +69,12 @@ struct CpuCount {
     primitives: Option<u64>,
 }
 
-/// Resolved same-frame GPU occlusion condition for a single draw ordinal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ResolvedGpuCond {
-    pub(crate) mode: u32,
-    pub(crate) offsets_a: [u32; 4],
-    pub(crate) count_a: u8,
-    pub(crate) const_a: u64,
-    pub(crate) offsets_b: [u32; 4],
-    pub(crate) count_b: u8,
-    pub(crate) const_b: u64,
+/// Optional metadata for async end-of-batch `meshvis` and flicker summaries.
+pub(crate) struct MeshMeta {
+    pub(crate) print: bool,
+    pub(crate) flicker_slot: Option<usize>,
+    pub(crate) gmem_ranges: Arc<Vec<(u64, u64)>>,
+    pub(crate) gmem_learned: Vec<(u64, u64)>,
 }
 
 /// The counters of one encoded frame, until the GPU finished it.
@@ -95,8 +95,9 @@ pub(crate) struct FrameQueries {
     cpu: Vec<CpuCount>,
     /// Same-frame GPU render conditions keyed by draw ordinal.
     draw_gpu_cond: FastMap<u32, ResolvedGpuCond>,
-    /// The mesh draws of `NXKIT_DIAG=meshvis`, with offsets after those of the reports.
+    /// The mesh draws of `NXKIT_DIAG=meshvis` or flicker analysis, with offsets after those of the reports.
     mesh: Option<Box<dyn crate::probe::MeshCounts>>,
+    mesh_meta: Option<MeshMeta>,
 }
 
 impl std::fmt::Debug for FrameQueries {
@@ -166,161 +167,117 @@ pub(crate) fn prepare(
     }
     let slots = c.slots as usize;
     let mut samples = vec![false; slots];
-    for w in c
-        .writes
-        .iter()
-        .filter(|w| source(w.kind) == Source::Samples)
-    {
-        for s in c.sums_of(w) {
-            if let Some(v) = samples.get_mut(*s as usize) {
-                *v = true;
+    let (mut any_samples, mut any_cpu) = (false, false);
+    for w in &c.writes {
+        match source(w.kind) {
+            Source::Samples => {
+                for s in c.sums_of(w) {
+                    if let Some(v) = samples.get_mut(*s as usize) {
+                        *v = true;
+                        any_samples = true;
+                    }
+                }
             }
+            Source::Vertices | Source::Primitives => any_cpu = true,
+            Source::Timestamp | Source::Unknown => {}
         }
     }
     let draws = ords.last().map_or(0, |o| o.draw as usize + 1);
-    let mut draw_slot = vec![None; draws.max(detail.draws.len())];
-    let mut expected = vec![0u32; slots];
-    let mut cpu = vec![
-        CpuCount {
-            vertices: Some(0),
-            primitives: Some(0),
-        };
-        slots
-    ];
-    for (i, slot) in counted_draws(frame) {
-        let (s, ord) = (slot as usize, ords.get(i as usize).map(|o| o.draw as usize));
-        if samples.get(s).copied().unwrap_or(false)
-            && let Some(d) = ord.and_then(|o| draw_slot.get_mut(o))
-        {
-            *d = Some(slot);
-            expected[s] += 1;
-        }
-        if let Some(n) = cpu.get_mut(s) {
-            let draw = ord.and_then(|o| detail.draws.get(o));
-            let v = draw.and_then(|d| vertices(&d.args));
-            n.vertices = n.vertices.zip(v).map(|(a, b)| a + b);
-            let p = draw.zip(v).and_then(|(d, v)| primitives(d.topology, v));
-            n.primitives = n.primitives.zip(p).map(|(a, b)| a + b);
+    let mut draw_slot = if any_samples {
+        vec![None; draws.max(detail.draws.len())]
+    } else {
+        Vec::new()
+    };
+    let mut expected = if any_samples {
+        vec![0u32; slots]
+    } else {
+        Vec::new()
+    };
+    let mut cpu = if any_cpu {
+        vec![
+            CpuCount {
+                vertices: Some(0),
+                primitives: Some(0),
+            };
+            slots
+        ]
+    } else {
+        Vec::new()
+    };
+    if any_samples || any_cpu {
+        for (i, slot) in counted_draws(frame) {
+            let (s, ord) = (slot as usize, ords.get(i as usize).map(|o| o.draw as usize));
+            if any_samples
+                && samples.get(s).copied().unwrap_or(false)
+                && let Some(d) = ord.and_then(|o| draw_slot.get_mut(o))
+            {
+                *d = Some(slot);
+                expected[s] += 1;
+            }
+            if let Some(n) = cpu.get_mut(s) {
+                let draw = ord.and_then(|o| detail.draws.get(o));
+                let v = draw.and_then(|d| vertices(&d.args));
+                n.vertices = n.vertices.zip(v).map(|(a, b)| a + b);
+                let p = draw.zip(v).and_then(|(d, v)| primitives(d.topology, v));
+                n.primitives = n.primitives.zip(p).map(|(a, b)| a + b);
+            }
         }
     }
     let mut pass_offsets: FastMap<usize, Vec<(u32, u32)>> = FastMap::default();
     let mut offset_slot = Vec::new();
-    for (pi, p) in plan.passes.iter().enumerate() {
-        if p.kind != PassKind::Render {
-            continue;
-        }
-        let mut mine: Vec<(u32, u32)> = Vec::new();
-        for i in p.cmds.clone() {
-            if !matches!(frame.cmds.get(i as usize), Some(Cmd::Draw { .. })) {
+    if any_samples {
+        for (pi, p) in plan
+            .passes
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.kind == PassKind::Render)
+        {
+            let first = ords.get(p.cmds.start as usize).map_or(0, |o| o.draw) as usize;
+            let end = ords
+                .get(p.cmds.end as usize)
+                .map_or(first, |o| o.draw as usize)
+                .max(first)
+                .min(draw_slot.len());
+            if first >= end {
                 continue;
             }
-            let slot = ords
-                .get(i as usize)
-                .and_then(|o| draw_slot.get(o.draw as usize).copied().flatten());
-            if let Some(slot) = slot
-                && !mine.iter().any(|(s, _)| *s == slot)
-            {
-                mine.push((slot, offset_slot.len() as u32));
-                offset_slot.push(slot);
+            let mut mine: Vec<(u32, u32)> = Vec::new();
+            let mut last_slot: Option<u32> = None;
+            for &slot in draw_slot[first..end].iter().flatten() {
+                if last_slot == Some(slot) {
+                    continue;
+                }
+                last_slot = Some(slot);
+                if !mine.iter().any(|(s, _)| *s == slot) {
+                    mine.push((slot, offset_slot.len() as u32));
+                    offset_slot.push(slot);
+                }
+            }
+            if !mine.is_empty() {
+                pass_offsets.insert(pi, mine);
             }
         }
-        if !mine.is_empty() {
-            pass_offsets.insert(pi, mine);
-        }
     }
-    let buffer = if offset_slot.is_empty() && extra == 0 {
-        None
-    } else {
-        // Without a buffer no slot counts: every samples report stays uncounted.
-        pool.take(ctx, (offset_slot.len() + extra) as u64 * 8)
-    };
+    let buffer = (!offset_slot.is_empty() || extra != 0)
+        .then(|| pool.take(ctx, (offset_slot.len() + extra) as u64 * 8))
+        .flatten();
     if let Some(m) = mesh.as_mut() {
         let room = buffer.as_ref().map_or(0, |b| (b.len() / 8) as usize);
         m.bind(offset_slot.len(), room.saturating_sub(offset_slot.len()));
     }
     if buffer.is_none() {
-        draw_slot.iter_mut().for_each(|d| *d = None);
+        draw_slot.fill(None);
         pass_offsets.clear();
     }
-    let mut draw_gpu_cond = FastMap::default();
-    if buffer.is_some()
+    let draw_gpu_cond = if buffer.is_some()
+        && any_samples
         && !frame.gpu_conds.is_empty()
         && !crate::diag::knob_on(crate::diag::KnobBits::RC_NO_GPU)
     {
-        let mut slot_vis: Vec<Vec<(usize, u32)>> = vec![Vec::new(); slots];
-        for (&pi, mine) in &pass_offsets {
-            for &(slot, off) in mine {
-                if let Some(v) = slot_vis.get_mut(slot as usize) {
-                    v.push((pi, off));
-                }
-            }
-        }
-        let resolve_op = |op: CondOperand, target_pass: usize| -> Option<(u8, [u32; 4], u64)> {
-            match op {
-                CondOperand::Const(v) => Some((0, [0; 4], v)),
-                CondOperand::SameFrameWrite(w_idx) => {
-                    let w = c.writes.get(w_idx as usize)?;
-                    if source(w.kind) != Source::Samples {
-                        return None;
-                    }
-                    let mut offsets = [0u32; 4];
-                    let mut count = 0usize;
-                    for &s in c.sums_of(w) {
-                        let exp = expected.get(s as usize).copied().unwrap_or(0);
-                        if exp == 0 {
-                            continue;
-                        }
-                        let vis_entries = slot_vis.get(s as usize).filter(|v| !v.is_empty())?;
-                        for &(src_pass, off) in vis_entries {
-                            if src_pass >= target_pass || count == 4 {
-                                return None;
-                            }
-                            offsets[count] = off;
-                            count += 1;
-                        }
-                    }
-                    Some((count as u8, offsets, 0))
-                }
-            }
-        };
-        for (pi, p) in plan.passes.iter().enumerate() {
-            if p.kind != PassKind::Render {
-                continue;
-            }
-            for cmd_idx in p.cmds.clone() {
-                if !matches!(frame.cmds.get(cmd_idx as usize), Some(Cmd::Draw { .. })) {
-                    continue;
-                }
-                let Some(gc) = frame.gpu_cond(cmd_idx) else {
-                    continue;
-                };
-                let Some(ord) = ords.get(cmd_idx as usize) else {
-                    continue;
-                };
-                let Some((count_a, offsets_a, const_a)) = resolve_op(gc.a, pi) else {
-                    continue;
-                };
-                let Some((count_b, offsets_b, const_b)) = resolve_op(gc.b, pi) else {
-                    continue;
-                };
-                if count_a == 0 && count_b == 0 {
-                    continue;
-                }
-                draw_gpu_cond.insert(
-                    ord.draw,
-                    ResolvedGpuCond {
-                        mode: gc.mode,
-                        offsets_a,
-                        count_a,
-                        const_a,
-                        offsets_b,
-                        count_b,
-                        const_b,
-                    },
-                );
-            }
-        }
-    }
+        resolve_gpu_conds(frame, plan, ords, &pass_offsets, &expected)
+    } else {
+        FastMap::default()
+    };
     Some(Arc::new(FrameQueries {
         counters: c.clone(),
         pool: pool.clone(),
@@ -329,10 +286,13 @@ pub(crate) fn prepare(
         offset_slot,
         draw_slot,
         expected,
-        encoded: (0..slots).map(|_| AtomicU32::new(0)).collect(),
+        encoded: (0..if any_samples { slots } else { 0 })
+            .map(|_| AtomicU32::new(0))
+            .collect(),
         cpu,
         draw_gpu_cond,
         mesh,
+        mesh_meta: None,
     }))
 }
 
@@ -381,17 +341,37 @@ impl FrameQueries {
         }
     }
 
-    /// True when the frame has mesh draws to print (`NXKIT_DIAG=meshvis`).
-    pub(crate) fn has_mesh(&self) -> bool {
-        self.mesh.is_some()
+    /// Attaches async end-of-batch metadata for `meshvis` printing or flicker summaries.
+    pub(crate) fn set_mesh_meta(&mut self, meta: MeshMeta) {
+        self.mesh_meta = Some(meta);
+    }
+
+    /// Runs deferred `meshvis` printing and flicker mesh-visibility summary after the GPU finished this batch.
+    pub(crate) fn finish_mesh(&self, guest: &GuestSpace) {
+        let Some(meta) = &self.mesh_meta else {
+            return;
+        };
+        if meta.print {
+            self.mesh_print(guest, &|a| crate::probe::Where {
+                table: crate::gmem::in_ranges(meta.gmem_ranges.get(1..).unwrap_or(&[]), a),
+                written: crate::gmem::in_ranges(&meta.gmem_learned, a),
+            });
+        }
+        if let Some(slot) = meta.flicker_slot
+            && let Some(m) = &self.mesh
+        {
+            let read = |i: u64| {
+                let mut b = [0u8; 8];
+                self.buffer.as_ref()?.read(i * 8, &mut b).ok()?;
+                Some(u64::from_le_bytes(b))
+            };
+            let summary = m.summary(&|n| self.draw_slot(n).is_some(), &read);
+            crate::inspect::flicker_note_mesh(slot, summary);
+        }
     }
 
     /// Prints the counts of the mesh draws. The GPU has to be done with the frame.
-    pub(crate) fn mesh_print(
-        &self,
-        guest: &GuestSpace,
-        place: &dyn Fn(u64) -> crate::probe::Where,
-    ) {
+    fn mesh_print(&self, guest: &GuestSpace, place: &dyn Fn(u64) -> crate::probe::Where) {
         let Some(m) = &self.mesh else { return };
         let read = |i: u64| {
             let mut b = [0u8; 8];
@@ -431,6 +411,10 @@ impl FrameQueries {
     /// Same-frame GPU occlusion condition resolved for draw ordinal `n`.
     pub(crate) fn gpu_cond(&self, draw_ord: u32) -> Option<ResolvedGpuCond> {
         self.draw_gpu_cond.get(&draw_ord).copied()
+    }
+
+    pub(crate) fn has_gpu_conds(&self) -> bool {
+        !self.draw_gpu_cond.is_empty()
     }
 
     /// The encoder encoded a draw of `slot`.

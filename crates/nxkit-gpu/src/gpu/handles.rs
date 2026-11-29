@@ -1,73 +1,220 @@
 //! The resolution of the texture handles of a frame and the copy-back of what the GPU wrote.
 
+use super::uses::ensure_tex_gen;
 use super::*;
 
-mod copyback;
+pub(super) mod copyback;
+pub(super) mod fit;
 mod trace;
 
+struct ResolvedHandle {
+    resolved: Resolved,
+    owner: (TexId, u64),
+    header: nxkit_nvn::tic::Tic,
+    tex_view: Texture,
+    is_identity: bool,
+}
+
 impl Gpu {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn resolve_handles(
         &mut self,
         view: &dyn EncodeView,
         detail: &FrameDetail,
         pool_ids: &[u32],
+        has_augmented: bool,
         scale: f32,
         textures: &mut FastMap<TexId, Res>,
+        any_upload: &mut bool,
         stats: &mut EncodeStats,
     ) -> Handles {
+        let desc_epoch = view.desc_epoch();
+        let stamp = (view.sampler_epoch(), scale.to_bits());
+        let use_cache = desc_epoch != 0
+            && !crate::diag::tracks_handles()
+            && !crate::patch::handles_on()
+            && !crate::diag("bc")
+            && !crate::diag("hnd");
+        if desc_epoch == 0 || stamp != self.handle_cache_stamp || self.handle_cache.len() > 8192 {
+            self.handle_cache.clear();
+            self.handle_cache_stamp = stamp;
+        }
+        if desc_epoch == 0 || stamp.1 != self.pool_cache_scale || self.pool_cache.len() > 8192 {
+            self.pool_cache.clear();
+            self.pool_cache_scale = stamp.1;
+        }
         let mut out = Handles {
-            map: FastMap::with_capacity_and_hasher(512, Default::default()),
-            keep: Vec::with_capacity(512),
+            map: FastMap::with_capacity_and_hasher(
+                self.handle_cache.len().max(512),
+                Default::default(),
+            ),
+            non_d2: FastSet::default(),
+            non_d2_bits: [0; 16],
+            keep: Vec::with_capacity((self.handle_cache.len() + pool_ids.len()).max(512)),
             fits: FastMap::default(),
+            fits_bits: [0; 16],
             images: FastMap::default(),
         };
-        // Each handle is resolved once a frame, also when it fails: a handle that does not resolve is bound by many
-        // draws, and trying it again for each of them cost a millisecond in heavy frames. A direct-mapped stack filter
-        // drops repeated handle lookups in L1 without touching the hash table.
-        let mut quick = [0u64; 1024];
-        let mut seen: FastSet<u64> = FastSet::default();
-        seen.reserve(512);
-        let mut resolve =
-            |handle: u64, textures: &mut FastMap<TexId, Res>, stats: &mut EncodeStats| {
-                // Handle 0 is a slot the game left empty. The binding reads it as the null texture.
-                if handle == 0 {
-                    return;
+        let used_fast = !has_augmented
+            && view.for_each_tex_handle(&mut |handle, prefetched| {
+                self.resolve_checked_handle(
+                    view, handle, prefetched, desc_epoch, scale, use_cache, textures, any_upload,
+                    &mut out, stats,
+                );
+            });
+        if !used_fast {
+            // Each handle is resolved once a frame, also when it fails: a handle that does not resolve is bound by many
+            // draws, and trying it again for each of them cost a millisecond in heavy frames. A direct-mapped stack filter
+            // drops repeated handle lookups in L1 without touching the hash table.
+            let mut quick = [0u64; 1024];
+            let mut seen: FastSet<u64> = FastSet::default();
+            seen.reserve(512);
+            let mut seen_draws = [0usize; 256];
+            let mut prev_ptr = 0usize;
+            for d in &detail.draws {
+                let ptr = Arc::as_ptr(d) as usize;
+                if ptr == prev_ptr || d.textures.is_empty() {
+                    continue;
                 }
-                let slot = ((handle.wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 54) as usize;
-                if quick[slot] == handle {
-                    return;
+                prev_ptr = ptr;
+                let dslot = ptr.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56;
+                if seen_draws[dslot] == ptr {
+                    continue;
                 }
-                quick[slot] = handle;
-                if !seen.insert(handle) {
-                    return;
+                seen_draws[dslot] = ptr;
+                for t in &d.textures {
+                    self.resolve_unique_handle(
+                        view, t.handle, desc_epoch, scale, use_cache, &mut quick, &mut seen,
+                        textures, any_upload, &mut out, stats,
+                    );
                 }
-                match self.resolve_one(view, handle, scale, textures, stats) {
-                    Ok((r, owner, tex_view)) => {
-                        self.bindless.publish(handle, r, owner);
-                        out.map.insert(handle, r);
-                        out.keep.push(tex_view);
-                    }
-                    Err(why) => stats.skip(why),
-                }
-            };
-        let mut prev_ptr = 0usize;
-        for d in &detail.draws {
-            let ptr = Arc::as_ptr(d) as usize;
-            if ptr == prev_ptr || d.textures.is_empty() {
-                continue;
             }
-            prev_ptr = ptr;
-            for t in &d.textures {
-                resolve(t.handle, textures, stats);
-            }
-        }
-        for d in &detail.dispatches {
-            for t in &d.textures {
-                resolve(t.handle, textures, stats);
+            for d in &detail.dispatches {
+                for t in &d.textures {
+                    self.resolve_unique_handle(
+                        view, t.handle, desc_epoch, scale, use_cache, &mut quick, &mut seen,
+                        textures, any_upload, &mut out, stats,
+                    );
+                }
             }
         }
-        self.resolve_pool(view, pool_ids, scale, textures, &mut out, stats);
+        self.resolve_pool(
+            view, pool_ids, desc_epoch, use_cache, scale, textures, any_upload, &mut out, stats,
+        );
         out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_unique_handle(
+        &mut self,
+        view: &dyn EncodeView,
+        handle: u64,
+        desc_epoch: u64,
+        scale: f32,
+        use_cache: bool,
+        quick: &mut [u64; 1024],
+        seen: &mut FastSet<u64>,
+        textures: &mut FastMap<TexId, Res>,
+        any_upload: &mut bool,
+        out: &mut Handles,
+        stats: &mut EncodeStats,
+    ) {
+        if handle == 0 {
+            return;
+        }
+        let slot = ((handle.wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 54) as usize;
+        if quick[slot] == handle {
+            return;
+        }
+        quick[slot] = handle;
+        if !seen.insert(handle) {
+            return;
+        }
+        self.resolve_checked_handle(
+            view, handle, None, desc_epoch, scale, use_cache, textures, any_upload, out, stats,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_checked_handle<'a>(
+        &mut self,
+        view: &'a dyn EncodeView,
+        handle: u64,
+        mut prefetched: Option<(
+            &'a nxkit_nvn::descriptors::TextureSlot,
+            Option<&'a nxkit_nvn::tic::Tsc>,
+        )>,
+        desc_epoch: u64,
+        scale: f32,
+        use_cache: bool,
+        textures: &mut FastMap<TexId, Res>,
+        any_upload: &mut bool,
+        out: &mut Handles,
+        stats: &mut EncodeStats,
+    ) {
+        if use_cache && let Some(c) = self.handle_cache.get_mut(&handle) {
+            let header_valid = if c.desc_epoch == desc_epoch {
+                true
+            } else if let Some((slot, _)) = prefetched {
+                slot.texture == c.id && slot.header == c.header
+            } else if let Ok(pair) = view.resolve(handle) {
+                let valid = pair.0.texture == c.id && pair.0.header == c.header;
+                if !valid {
+                    prefetched = Some(pair);
+                }
+                valid
+            } else {
+                false
+            };
+            if header_valid
+                && ensure_tex_gen(
+                    &mut self.store,
+                    view,
+                    c.id,
+                    scale,
+                    textures,
+                    any_upload,
+                    stats,
+                ) == Some(c.generation)
+            {
+                c.desc_epoch = desc_epoch;
+                if c.resolved.kind != nxkit_metal::TextureKind::D2 {
+                    out.note_non_d2(handle);
+                }
+                out.map.insert(handle, c.resolved);
+                if !c.is_identity {
+                    out.keep.push(c.tex_view.clone());
+                }
+                return;
+            }
+        }
+        match self.resolve_one(view, handle, prefetched, scale, textures, any_upload, stats) {
+            Ok(h) => {
+                self.bindless.publish(handle, h.resolved, h.owner);
+                if h.resolved.kind != nxkit_metal::TextureKind::D2 {
+                    out.note_non_d2(handle);
+                }
+                out.map.insert(handle, h.resolved);
+                if !h.is_identity {
+                    out.keep.push(h.tex_view.clone());
+                }
+                if use_cache {
+                    self.handle_cache.insert(
+                        handle,
+                        CachedHandle {
+                            id: h.owner.0,
+                            generation: h.owner.1,
+                            desc_epoch,
+                            header: h.header,
+                            resolved: h.resolved,
+                            tex_view: h.tex_view,
+                            is_identity: h.is_identity,
+                        },
+                    );
+                }
+            }
+            Err(why) => stats.skip(why),
+        }
     }
 
     /// Reads the bitmap of the texture pool, writes the head of the tables and the samplers, and returns the texture
@@ -78,34 +225,43 @@ impl Gpu {
         view: &dyn EncodeView,
         detail: &FrameDetail,
         stats: &mut EncodeStats,
-    ) -> Vec<u32> {
+    ) -> (Vec<u32>, bool) {
+        self.fill_samplers(view, stats);
+        let reads_pool = self.frame_reads_pool(detail);
+        if !reads_pool && !self.ever_read_pool {
+            return (Vec::new(), false);
+        }
+        if reads_pool {
+            self.ever_read_pool = true;
+        }
         let limit = view.texture_limit();
         if let Some(limit) = limit {
             self.bindless.raise_texture_limit(limit);
         }
         let scanned = limit.map_or_else(Vec::new, |l| self.bindless.wanted(l));
         self.pool_hint.set_ids(&scanned);
-        self.fill_samplers(view, stats);
         // A texture of an element may be gone since the last frame (`nvnTextureFinalize`, eviction).
         self.pool_release();
-        if scanned.is_empty() && view.pool_ids().is_none_or(<[u32]>::is_empty) {
-            return Vec::new();
-        }
-        if !self.frame_reads_pool(detail) {
-            return Vec::new();
+        if !reads_pool || (scanned.is_empty() && view.pool_ids().is_none_or(<[u32]>::is_empty)) {
+            return (Vec::new(), reads_pool);
         }
         let ids = view.pool_ids().map_or(scanned, <[u32]>::to_vec);
         nxkit_nvn::diag::note_n(nxkit_nvn::diag::Reason::PoolWanted, ids.len() as u64);
-        ids
+        (ids, reads_pool)
     }
 
     /// Sets to 0 the elements of the texture table whose Metal texture the store dropped or replaced.
     pub(super) fn pool_release(&mut self) {
+        let epoch = self.store.removed_epoch();
+        if self.pool_released_epoch == epoch {
+            return;
+        }
         let store = &self.store;
         let cleared = self
             .bindless
             .release_gone(|t, generation| store.get(t).map(|r| r.generation) != Some(generation));
         nxkit_nvn::diag::note_n(nxkit_nvn::diag::Reason::PoolCleared, u64::from(cleared));
+        self.pool_released_epoch = epoch;
     }
 
     /// Writes the element of every registered sampler into the sampler table, when a sampler was registered since the
@@ -155,15 +311,25 @@ impl Gpu {
 
     /// True when a draw or dispatch of the frame runs a shader that has a `tex_pool` binding.
     fn frame_reads_pool(&mut self, detail: &FrameDetail) -> bool {
-        let mut checked_ptr: FastSet<(usize, bool)> = FastSet::default();
-        let mut prev_ptr = 0usize;
+        let key_ptr = |k: Option<&Arc<str>>| {
+            k.filter(|k| !k.is_empty())
+                .map_or(0, |k| Arc::as_ptr(k).cast::<u8>() as usize)
+        };
+        let mut checked_combos: FastSet<(usize, usize, usize, usize)> = FastSet::default();
+        let mut last_combo = (usize::MAX, 0, 0, 0);
+        let mut checked_stage: FastSet<(usize, bool)> = FastSet::default();
         for d in &detail.draws {
-            let ptr = Arc::as_ptr(d) as usize;
-            if ptr == prev_ptr {
+            let p = &d.program;
+            let combo = (
+                key_ptr(Some(&p.vertex)),
+                key_ptr(p.fragment.as_ref()),
+                key_ptr(p.task.as_ref()),
+                key_ptr(p.mesh.as_ref()),
+            );
+            if combo == last_combo || checked_combos.contains(&combo) {
+                last_combo = combo;
                 continue;
             }
-            prev_ptr = ptr;
-            let p = &d.program;
             let stages = [
                 Some((&p.vertex, true)),
                 p.fragment.as_ref().map(|k| (k, false)),
@@ -172,12 +338,14 @@ impl Gpu {
             ];
             for (key, vertex) in stages.into_iter().flatten() {
                 if !key.is_empty()
-                    && checked_ptr.insert((Arc::as_ptr(key).cast::<u8>() as usize, vertex))
+                    && checked_stage.insert((Arc::as_ptr(key).cast::<u8>() as usize, vertex))
                     && self.check_pool_decl(key, vertex)
                 {
                     return true;
                 }
             }
+            checked_combos.insert(combo);
+            last_combo = combo;
         }
         let mut checked_disp: FastSet<&str> = FastSet::default();
         for d in &detail.dispatches {
@@ -190,12 +358,16 @@ impl Gpu {
     }
 
     /// Fills the element of each wanted texture id, after the bound handles. An id that names no live texture gets 0.
+    #[allow(clippy::too_many_arguments)]
     fn resolve_pool(
         &mut self,
         view: &dyn EncodeView,
         ids: &[u32],
+        desc_epoch: u64,
+        use_cache: bool,
         scale: f32,
         textures: &mut FastMap<TexId, Res>,
+        any_upload: &mut bool,
         out: &mut Handles,
         stats: &mut EncodeStats,
     ) {
@@ -206,16 +378,72 @@ impl Gpu {
             if id == 0 {
                 continue;
             }
-            match self.resolve_pool_one(view, id, scale, textures, stats) {
-                Ok(Some((tex, owner))) => {
+            let mut prefetched = None;
+            if use_cache && let Some(c) = self.pool_cache.get_mut(&id) {
+                let header_valid = if c.desc_epoch == desc_epoch {
+                    true
+                } else if let Ok(slot) = view.texture_slot(id) {
+                    let valid = slot.texture == c.id && slot.header == c.header;
+                    if !valid {
+                        prefetched = Some(slot);
+                    }
+                    valid
+                } else {
+                    self.pool_cache.remove(&id);
+                    self.bindless.clear_texture(id);
+                    if unresolved == 0 {
+                        note(Reason::PoolUnresolved, format_args!("texture id {id}"));
+                    }
+                    unresolved += 1;
+                    continue;
+                };
+                if header_valid
+                    && ensure_tex_gen(
+                        &mut self.store,
+                        view,
+                        c.id,
+                        scale,
+                        textures,
+                        any_upload,
+                        stats,
+                    ) == Some(c.generation)
+                {
+                    c.desc_epoch = desc_epoch;
                     filled += u64::from(self.bindless.publish_texture(
                         id,
-                        tex.gpu_resource_id(),
-                        owner,
+                        c.resource_id,
+                        (c.id, c.generation),
                     ));
-                    out.keep.push(tex);
+                    if !c.is_identity {
+                        out.keep.push(c.tex_view.clone());
+                    }
+                    continue;
+                }
+            }
+            match self.resolve_pool_one(view, id, prefetched, scale, textures, any_upload, stats) {
+                Ok(Some((tex, owner, header, is_identity))) => {
+                    let resource_id = tex.gpu_resource_id();
+                    filled += u64::from(self.bindless.publish_texture(id, resource_id, owner));
+                    if !is_identity {
+                        out.keep.push(tex.clone());
+                    }
+                    if use_cache {
+                        self.pool_cache.insert(
+                            id,
+                            CachedPoolTex {
+                                id: owner.0,
+                                generation: owner.1,
+                                desc_epoch,
+                                header,
+                                resource_id,
+                                tex_view: tex,
+                                is_identity,
+                            },
+                        );
+                    }
                 }
                 Ok(None) => {
+                    self.pool_cache.remove(&id);
                     self.bindless.clear_texture(id);
                     if unresolved == 0 {
                         note(Reason::PoolUnresolved, format_args!("texture id {id}"));
@@ -223,6 +451,7 @@ impl Gpu {
                     unresolved += 1;
                 }
                 Err(why) => {
+                    self.pool_cache.remove(&id);
                     self.bindless.clear_texture(id);
                     stats.skip(why);
                 }
@@ -232,18 +461,24 @@ impl Gpu {
         note_n(Reason::PoolUnresolved, unresolved.saturating_sub(1));
     }
 
-    /// The view of descriptor `id` and the owner of its element, or `None` when the id has no live texture.
-    #[allow(clippy::type_complexity)]
+    /// The view of descriptor `id`, its owner, and its TIC header, or `None` when the id has no live texture.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn resolve_pool_one(
         &mut self,
         view: &dyn EncodeView,
         id: u32,
+        prefetched: Option<&nxkit_nvn::descriptors::TextureSlot>,
         scale: f32,
         textures: &mut FastMap<TexId, Res>,
+        any_upload: &mut bool,
         stats: &mut EncodeStats,
-    ) -> std::result::Result<Option<(Texture, (TexId, u64))>, Skip> {
-        let Ok(slot) = view.texture_slot(id) else {
-            return Ok(None);
+    ) -> std::result::Result<Option<(Texture, (TexId, u64), nxkit_nvn::tic::Tic, bool)>, Skip> {
+        let slot = match prefetched {
+            Some(s) => s,
+            None => match view.texture_slot(id) {
+                Ok(s) => s,
+                Err(_) => return Ok(None),
+            },
         };
         let tex = slot.texture;
         if let std::collections::hash_map::Entry::Vacant(e) = textures.entry(tex) {
@@ -251,208 +486,42 @@ impl Gpu {
                 return Ok(None);
             };
             let res = self.store.ensure(rec, scale, Use::default(), stats)?;
+            *any_upload |= TextureStore::might_upload(&res, rec);
             e.insert(res);
         }
         let res = textures.get(&tex).ok_or(Skip::Texture)?;
         let tex_view = self.store.view(tex, res, &slot.header, stats)?;
-        Ok(Some((tex_view, (tex, res.generation))))
+        let is_identity = tex_view.gpu_resource_id() == res.tex.gpu_resource_id();
+        Ok(Some((
+            tex_view,
+            (tex, res.generation),
+            slot.header,
+            is_identity,
+        )))
     }
 
-    /// Makes the views that the shaders of the frame declare for their texture bindings when they differ from the
-    /// view of the descriptor (a cube read as a cube array, a 2D array read as 2D). Metal reads a texture of another
-    /// type than the argument declares as one fixed value.
-    pub(super) fn fit_handles(
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_one<'a>(
         &mut self,
-        view: &dyn EncodeView,
-        detail: &FrameDetail,
-        textures: &FastMap<TexId, Res>,
-        handles: &mut Handles,
-        stats: &mut EncodeStats,
-    ) {
-        let mut needed: FastSet<(u64, nxkit_metal::TextureKind)> = FastSet::default();
-        needed.reserve(64);
-        // Cache declared TextureKind views per shader Arc pointer so repeated draws borrow without Arc refcount ops.
-        let mut decl_cache: FastMap<(usize, bool), DeclViews> =
-            FastMap::with_capacity_and_hasher(128, Default::default());
-        let fit_decl = &mut self.fit_decl;
-        let programs = &self.programs;
-        let mut quick_fit = [(0u64, nxkit_metal::TextureKind::D2); 1024];
-        let note_pair =
-            |h: u64,
-             k: nxkit_metal::TextureKind,
-             quick: &mut [(u64, nxkit_metal::TextureKind); 1024],
-             needed: &mut FastSet<(u64, nxkit_metal::TextureKind)>| {
-                if h == 0 {
-                    return;
-                }
-                let slot = (((h ^ (k as u64)).wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 54) as usize;
-                if quick[slot] == (h, k) {
-                    return;
-                }
-                quick[slot] = (h, k);
-                if handles.map.contains_key(&h) {
-                    needed.insert((h, k));
-                }
-            };
-        let mut prev_ptr = 0usize;
-        for d in &detail.draws {
-            let ptr = Arc::as_ptr(d) as usize;
-            if ptr == prev_ptr || d.textures.is_empty() {
-                continue;
-            }
-            prev_ptr = ptr;
-            let key_ptr = |s: &Arc<str>| Arc::as_ptr(s).cast::<u8>() as usize;
-            let vp = (!d.program.vertex.is_empty()).then(|| key_ptr(&d.program.vertex));
-            if let Some(p) = vp {
-                decl_cache
-                    .entry((p, true))
-                    .or_insert_with(|| declared_views(fit_decl, programs, &d.program.vertex, true));
-            }
-            let fp = d.program.fragment.as_ref().map(key_ptr);
-            if let (Some(f), Some(p)) = (&d.program.fragment, fp) {
-                decl_cache
-                    .entry((p, false))
-                    .or_insert_with(|| declared_views(fit_decl, programs, f, false));
-            }
-            let tp = d.program.task.as_ref().map(key_ptr);
-            if let (Some(t), Some(p)) = (&d.program.task, tp) {
-                decl_cache
-                    .entry((p, false))
-                    .or_insert_with(|| declared_views(fit_decl, programs, t, false));
-            }
-            let mp = d.program.mesh.as_ref().map(key_ptr);
-            if let (Some(m), Some(p)) = (&d.program.mesh, mp) {
-                decl_cache
-                    .entry((p, false))
-                    .or_insert_with(|| declared_views(fit_decl, programs, m, false));
-            }
-            let slice_for =
-                |p: Option<usize>, vertex: bool| -> &[(u32, nxkit_metal::TextureKind)] {
-                    p.and_then(|k| decl_cache.get(&(k, vertex)))
-                        .map_or(&[], |v| &v[..])
-                };
-            let vs = slice_for(vp, true);
-            let fs = slice_for(fp, false);
-            let ts = slice_for(tp, false);
-            let ms = slice_for(mp, false);
-            if vs.is_empty() && fs.is_empty() && ts.is_empty() && ms.is_empty() {
-                continue;
-            }
-            for t in &d.textures {
-                let views = match t.stage {
-                    crate::detail::Stage::Vertex => vs,
-                    crate::detail::Stage::Fragment => fs,
-                    crate::detail::Stage::Task => ts,
-                    crate::detail::Stage::Mesh => ms,
-                    _ => continue,
-                };
-                if let Some(&(_, k)) = views.iter().find(|&&(reg, _)| reg == t.slot) {
-                    note_pair(t.handle, k, &mut quick_fit, &mut needed);
-                }
-            }
-        }
-        for d in &detail.dispatches {
-            if d.textures.is_empty() {
-                continue;
-            }
-            let views = declared_views(fit_decl, programs, &d.program, false);
-            if views.is_empty() {
-                continue;
-            }
-            for t in &d.textures {
-                if t.stage == crate::detail::Stage::Compute
-                    && let Some(&(_, k)) = views.iter().find(|&&(reg, _)| reg == t.slot)
-                {
-                    note_pair(t.handle, k, &mut quick_fit, &mut needed);
-                }
-            }
-        }
-        for (h, k) in needed {
-            let Ok((slot, _)) = view.resolve(h) else {
-                continue;
-            };
-            let Some(res) = textures.get(&slot.texture) else {
-                continue;
-            };
-            let Ok(base) = self.store.view(slot.texture, res, &slot.header, stats) else {
-                continue;
-            };
-            if base.desc().kind == k {
-                continue;
-            }
-            if let Ok(t) = self
-                .store
-                .view_as(slot.texture, res, &slot.header, Some(k), stats)
-            {
-                static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-                if crate::diag("fit") && crate::diag::first(&SHOWN, 300) {
-                    eprintln!(
-                        "DIAG fit handle {h:#x} {:?} {:?} -> {k:?}",
-                        slot.texture,
-                        base.desc().kind
-                    );
-                }
-                handles.fits.insert((h, k), t.gpu_resource_id());
-                handles.keep.push(t);
-            }
-        }
-    }
-
-    /// The `stale` category: hashes the guest bytes of a texture every frame and prints when they changed, with the
-    /// residency that the front end has for it. A change while the texture is not `GuestNewer` is a CPU write that the
-    /// front end did not see. It reads the whole texture, so `NXKIT_DIAG_TEX` should narrow it down.
-    pub(super) fn stale_diag(
-        &self,
-        id: TexId,
-        rec: &nxkit_nvn::resource::TextureRecord,
-        res: &Res,
-    ) {
-        use std::hash::{Hash, Hasher};
-        static SEEN: Mutex<Option<FastMap<u64, u64>>> = Mutex::new(None);
-        static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let mut buf = vec![0u8; rec.layout.size as usize];
-        let off = rec
-            .address
-            .get()
-            .wrapping_sub(self.guest.address_map().gpu_base());
-        if self.guest.read(off, &mut buf).is_err() {
-            return;
-        }
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        buf.hash(&mut h);
-        let h = h.finish();
-        let mut g = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
-        let key = rec.address.get();
-        if g.get_or_insert_with(FastMap::default)
-            .insert(key, h)
-            .is_some_and(|old| old != h)
-            && crate::diag::first(&SHOWN, 200)
-        {
-            eprintln!(
-                "DIAG stale {id:?} {:?} {}x{} addr {key:#x} changed, residency {:?} needs upload {} in place {}",
-                res.desc.format,
-                res.desc.width,
-                res.desc.height,
-                rec.residency,
-                TextureStore::needs_upload(res, rec),
-                res.in_place.is_some()
-            );
-        }
-    }
-
-    fn resolve_one(
-        &mut self,
-        view: &dyn EncodeView,
+        view: &'a dyn EncodeView,
         handle: u64,
+        prefetched: Option<(
+            &'a nxkit_nvn::descriptors::TextureSlot,
+            Option<&'a nxkit_nvn::tic::Tsc>,
+        )>,
         scale: f32,
         textures: &mut FastMap<TexId, Res>,
+        any_upload: &mut bool,
         stats: &mut EncodeStats,
-    ) -> std::result::Result<(Resolved, (TexId, u64), Texture), Skip> {
-        let (slot, tsc) = view.resolve(handle).map_err(|e| {
-            let what = format_args!("handle {handle:#x}: {e:?}");
-            nxkit_nvn::diag::note(nxkit_nvn::diag::Reason::HandleUnresolved, what);
-            crate::tex_skip(what)
-        })?;
+    ) -> std::result::Result<ResolvedHandle, Skip> {
+        let (slot, tsc) = match prefetched {
+            Some(pair) => pair,
+            None => view.resolve(handle).map_err(|e| {
+                let what = format_args!("handle {handle:#x}: {e:?}");
+                nxkit_nvn::diag::note(nxkit_nvn::diag::Reason::HandleUnresolved, what);
+                crate::tex_skip(what)
+            })?,
+        };
         let id = slot.texture;
         if let std::collections::hash_map::Entry::Vacant(e) = textures.entry(id) {
             let rec = view.record(id).map_err(|e| {
@@ -461,6 +530,7 @@ impl Gpu {
                 crate::tex_skip(what)
             })?;
             let res = self.store.ensure(rec, scale, Use::default(), stats)?;
+            *any_upload |= TextureStore::might_upload(&res, rec);
             e.insert(res);
         }
         let res = textures.get(&id).ok_or(Skip::Texture)?;
@@ -470,73 +540,23 @@ impl Gpu {
         }
         trace::trace_handle(view, handle, id, res, &slot.header);
         trace::border_diag(handle, id, res, tsc);
-        if crate::diag("bc") && res.desc.format.is_compressed() {
-            static SEEN_BC: std::sync::Mutex<Vec<TexId>> = std::sync::Mutex::new(Vec::new());
-            if let (Ok(rec), Ok(mut seen)) = (view.record(id), SEEN_BC.lock())
-                && !seen.contains(&id)
-                && seen.len() < 200
-            {
-                seen.push(id);
-                let map = self.guest.address_map();
-                let mut head = vec![0u8; 32.min(rec.layout.size as usize)];
-                let read = rec
-                    .address
-                    .get()
-                    .checked_sub(map.gpu_base())
-                    .is_some_and(|off| self.guest.read(off, &mut head).is_ok());
-                eprintln!(
-                    "DIAG bc {id:?} {}x{} {:?} residency {:?} size {} guest_read {read} head {head:02x?}",
-                    res.desc.width,
-                    res.desc.height,
-                    res.desc.format,
-                    rec.residency,
-                    rec.layout.size
-                );
-            }
-        }
-        if crate::diag("hnd") {
-            static SEEN: std::sync::Mutex<Vec<(u64, TexId, u64)>> =
-                std::sync::Mutex::new(Vec::new());
-            let key = (handle, id, 0u64);
-            if let Ok(mut seen) = SEEN.lock()
-                && !seen.contains(&key)
-                && seen.len() < 2000
-            {
-                seen.push(key);
-                let v = tex_view.desc();
-                eprintln!(
-                    "DIAG hnd {handle} {id:?} backing {}x{} {:?} scaled {} view {}x{} {:?} kind {:?}",
-                    res.desc.width,
-                    res.desc.height,
-                    res.desc.format,
-                    res.scaled,
-                    v.width,
-                    v.height,
-                    v.format,
-                    v.kind
-                );
-                if matches!(v.kind, nxkit_metal::TextureKind::Cube) {
-                    eprintln!(
-                        "DIAG hnd cube {handle} {id:?} swizzle {:?} view {:?} levels {}+{} backing_levels {} identity_view {}",
-                        slot.header.view.swizzle,
-                        slot.header.view.format,
-                        slot.header.view.base_level,
-                        slot.header.view.levels,
-                        res.desc.mip_levels,
-                        tex_view.gpu_resource_id() == res.tex.gpu_resource_id()
-                    );
-                }
-            }
-        }
+        trace::bc_diag(view, &self.guest, id, res);
+        trace::hnd_diag(handle, id, res, &tex_view, &slot.header);
         let sampler = self.bindless.sampler(tsc)?;
-        Ok((
-            Resolved {
-                texture: tex_view.gpu_resource_id(),
+        let tex_id = tex_view.gpu_resource_id();
+        let is_identity = tex_id == res.tex.gpu_resource_id();
+        Ok(ResolvedHandle {
+            resolved: Resolved {
+                texture: tex_id,
                 sampler,
                 scaled: res.scaled,
+                kind: tex_view.desc().kind,
+                tex_id: Some(id),
             },
-            (id, res.generation),
+            owner: (id, res.generation),
+            header: slot.header,
             tex_view,
-        ))
+            is_identity,
+        })
     }
 }

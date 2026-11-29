@@ -128,6 +128,8 @@ pub struct Function {
     pub is_inline: bool,
     /// `__attribute__((always_inline))` was given.
     pub always_inline: bool,
+    /// `__attribute__((noinline))` was given.
+    pub noinline: bool,
     pub body: Block,
     pub span: Span,
 }

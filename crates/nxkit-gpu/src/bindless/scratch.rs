@@ -64,6 +64,67 @@ impl ArgsScratch {
         }
         self.stamp
     }
+    pub(super) fn stamp_stage_inputs(
+        &mut self,
+        stamp: u32,
+        mask: u8,
+        inp: &super::StageInputs<'_>,
+        samplers: &crate::fastmap::FastMap<u32, u64>,
+    ) {
+        if mask & crate::programs::BIT_UBO != 0 {
+            for u in &self.ubos {
+                let s = u.slot as usize;
+                if s < UBO_STAMP_SLOTS {
+                    self.ubo_stamp[s] = stamp;
+                    self.ubo_word[s] = u.word;
+                }
+            }
+        }
+        if mask & crate::programs::BIT_TEX != 0 {
+            for t in inp.textures.iter().filter(|t| t.stage == inp.stage) {
+                let s = t.slot as usize;
+                if s < TEX_STAMP_SLOTS && self.tex_stamp[s] != stamp {
+                    self.tex_stamp[s] = stamp;
+                    self.tex_handle[s] = t.handle;
+                }
+            }
+        }
+        if mask & crate::programs::BIT_IMG != 0 {
+            for t in inp.images.iter().filter(|t| t.stage == inp.stage) {
+                let s = t.slot as usize;
+                if s < IMG_STAMP_SLOTS && self.img_stamp[s] != stamp {
+                    self.img_stamp[s] = stamp;
+                    self.img_handle[s] = t.handle;
+                }
+            }
+        }
+        if mask & crate::programs::BIT_SAMP != 0 {
+            for s in inp.samplers.iter().filter(|s| s.stage == inp.stage) {
+                let slot = s.slot as usize;
+                if slot < SAMP_STAMP_SLOTS
+                    && self.samp_stamp[slot] != stamp
+                    && let Some(&res) = samplers.get(&s.id)
+                {
+                    self.samp_stamp[slot] = stamp;
+                    self.samp_val[slot] = res;
+                }
+            }
+        }
+        if mask & crate::programs::BIT_SBUF != 0 {
+            for (idx, s) in inp.sbufs.iter().enumerate() {
+                if s.stage == inp.stage {
+                    let slot = s.slot as usize;
+                    if slot < SBUF_STAMP_SLOTS
+                        && self.sbuf_stamp[slot] != stamp
+                        && let Ok(i) = u16::try_from(idx)
+                    {
+                        self.sbuf_stamp[slot] = stamp;
+                        self.sbuf_idx[slot] = i;
+                    }
+                }
+            }
+        }
+    }
 }
 
 thread_local! {

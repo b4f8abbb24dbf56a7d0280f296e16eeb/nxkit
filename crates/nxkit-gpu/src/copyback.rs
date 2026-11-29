@@ -120,6 +120,12 @@ pub(crate) fn budget() -> u64 {
     crate::settings::env().copyback_max_mb << 20
 }
 
+type CopyBackKey = (TexId, u64, u64, i32, u32, bool);
+type WhyCache = std::sync::Mutex<(
+    u64,
+    crate::fastmap::FastMap<CopyBackKey, (Why, Option<u32>)>,
+)>;
+
 /// What the encoder knows for the copy-back: the memory pools with their flags, and the copy-backs in flight.
 #[derive(Debug, Default)]
 pub(crate) struct CopyBack {
@@ -133,6 +139,10 @@ pub(crate) struct CopyBack {
     seen: FastSet<TexId>,
     /// The last decision for each texture (`NXKIT_DIAG=copyback` only). `candidate` takes `&self`.
     decided: std::sync::Mutex<crate::fastmap::FastMap<TexId, Why>>,
+    /// Monotonic generation bumped when pools or presented targets change.
+    pool_gen: u64,
+    /// Generation-stamped decision cache for `why`.
+    why_cache: WhyCache,
     /// Frames with a copy-back, textures and bytes copied back, for the diagnostic.
     frames: u64,
     textures: u64,
@@ -143,6 +153,7 @@ impl CopyBack {
     /// A memory pool of the game at GPU address `start`. It is added to the pools it overlaps. None is forgotten.
     pub(crate) fn add_pool(&mut self, start: u64, len: u64, flags: u32) {
         self.pools.add_with(start, len, flags);
+        self.pool_gen = self.pool_gen.wrapping_add(1);
     }
 
     /// The memory pool that holds `addr`: its GPU start and end and its flags. When several pools hold it, the
@@ -158,6 +169,7 @@ impl CopyBack {
         self.pools
             .remove_where(|s, e, f| f & VIRTUAL != 0 && s == start && e == end);
         self.pools.add_with(start, len, flags | VIRTUAL);
+        self.pool_gen = self.pool_gen.wrapping_add(1);
     }
 
     /// Drops every virtual window inside `[start, start + len)`. Physical pools stay.
@@ -165,11 +177,13 @@ impl CopyBack {
         let end = start.saturating_add(len);
         self.pools
             .remove_where(|s, e, f| f & VIRTUAL != 0 && s >= start && e <= end);
+        self.pool_gen = self.pool_gen.wrapping_add(1);
     }
 
     /// The game finalised the pool at GPU address `start`. The oldest pool with that start goes.
     pub(crate) fn remove_pool(&mut self, start: u64) {
         self.pools.remove(start);
+        self.pool_gen = self.pool_gen.wrapping_add(1);
     }
 
     /// The flags of the newest pool that holds all of `[start, end)`, if one does.
@@ -182,8 +196,10 @@ impl CopyBack {
     /// Remembers the textures that the frame presents.
     pub(crate) fn note_presented(&mut self, frame: &Frame) {
         for c in &frame.cmds {
-            if let Cmd::Present(id) = c {
-                self.presented.insert(*id);
+            if let Cmd::Present(id) = c
+                && self.presented.insert(*id)
+            {
+                self.pool_gen = self.pool_gen.wrapping_add(1);
             }
         }
     }
@@ -204,6 +220,34 @@ impl CopyBack {
         if rec.frame_local {
             return (Why::FrameLocal, None);
         }
+        let pool_gen = self.pool_gen;
+        let key = (
+            id,
+            rec.address.get(),
+            rec.end(),
+            rec.desc.format,
+            rec.desc.flags,
+            rec.frame_local,
+        );
+        {
+            let mut cache = self.why_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if cache.0 != pool_gen || cache.1.len() > 8192 {
+                cache.1.clear();
+                cache.0 = pool_gen;
+            }
+            if let Some(&cached) = cache.1.get(&key) {
+                return cached;
+            }
+        }
+        let res = self.why_uncached(id, rec);
+        let mut cache = self.why_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.0 == pool_gen {
+            cache.1.insert(key, res);
+        }
+        res
+    }
+
+    fn why_uncached(&self, id: TexId, rec: &TextureRecord) -> (Why, Option<u32>) {
         if self.presented.contains(&id) {
             return (Why::Presented, None);
         }

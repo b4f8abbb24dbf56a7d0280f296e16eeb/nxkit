@@ -152,6 +152,10 @@ pub struct EncodeStats {
     pub barriers_avoided: u32,
     /// Render passes encoded.
     pub render_passes: u32,
+    /// Render passes executed as `kpass` compute dispatches instead of Metal render passes.
+    pub kpass_passes: u32,
+    /// Shared compute encoders used to execute `kpass` batches.
+    pub kpass_encoders: u32,
     /// Compute passes encoded (dispatches, copies, uploads, copy-backs).
     pub compute_passes: u32,
     /// Command buffers in the batch.
@@ -230,6 +234,8 @@ impl EncodeStats {
         self.barriers_emitted += o.barriers_emitted;
         self.barriers_avoided += o.barriers_avoided;
         self.render_passes += o.render_passes;
+        self.kpass_passes += o.kpass_passes;
+        self.kpass_encoders += o.kpass_encoders;
         self.compute_passes += o.compute_passes;
         self.command_buffers += o.command_buffers;
         self.textures_created += o.textures_created;

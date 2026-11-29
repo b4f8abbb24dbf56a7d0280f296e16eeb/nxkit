@@ -8,6 +8,7 @@ use crate::ir::{Block, Inst, Ir, NodeId, Opd, OperandType, StorageKind};
 use std::collections::HashMap;
 
 mod group;
+mod indexed;
 mod search;
 
 use group::*;
@@ -62,9 +63,12 @@ struct Gts {
     entries: Vec<Entry>,
     /// The raw word loads of a group, by node.
     members: HashMap<NodeId, Resolved>,
-    /// The helper that resolves a range (with its last-entry memory) and the one that loads in it, once made.
+    /// The helper that resolves a range (with its last-entry memory), the slow 2-arg raw load, the fast 5-arg scalar
+    /// raw load, and the vectorized 2/3/4-word raw load helpers, once made.
     range_fn: Option<(i32, i32)>,
+    slow_load_fn: Option<i32>,
     load_fn: Option<i32>,
+    vec_load_fn: [Option<i32>; 3],
     /// The immediate dominator of each block, made when the first group looks across blocks.
     idom: Option<Vec<Option<usize>>>,
 }
@@ -177,12 +181,14 @@ fn replace(
             && !ctx.members.contains_key(&node)
             && plan_group(ir, blocks, bi, pos, env, ctx, hfm)?
         {
-            // The resolve went in before the node
-            pos = blocks[bi]
-                .ops
-                .iter()
-                .position(|n| *n == node)
-                .ok_or("group member lost")?;
+            // `plan_group` may have vectorized `node` in place into a `LoadMultiRawVecN` call, or inserted the range
+            // resolve before `node`.
+            if let Some(new_pos) = blocks[bi].ops.iter().position(|n| *n == node) {
+                pos = new_pos;
+            } else {
+                // `node` was replaced in place by a vectorized call; continue from the next op in the block.
+                return Ok(pos);
+            }
         }
         if let Some(m) = ctx.members.get(&node).copied() {
             let id = ctx.load_fn.ok_or("group without a load helper")?;

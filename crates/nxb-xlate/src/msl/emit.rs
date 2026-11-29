@@ -117,6 +117,8 @@ pub struct Em<'a> {
     pub(super) last_src: Option<AggType>,
     /// The fetch variant is being written: the rewritten samples so far.
     pub(super) fetch: Option<super::variant::fetch::State>,
+    /// The compute kernel-pass (`_bk`) variant of a fragment shader is being written.
+    pub(super) kpass: bool,
 }
 
 impl<'a> Em<'a> {
@@ -156,6 +158,7 @@ impl<'a> Em<'a> {
             probe: None,
             last_src: None,
             fetch: None,
+            kpass: false,
         }
     }
 

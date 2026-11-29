@@ -17,6 +17,7 @@
 
 pub(crate) mod convert;
 mod data;
+mod flicker;
 mod jsonw;
 mod manifest;
 mod pass;
@@ -30,7 +31,7 @@ pub(crate) use convert::convert as convert_image;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use nxkit_metal::{CommandBuffer, Context, Format, RenderPassDesc, Texture};
@@ -39,10 +40,12 @@ use nxkit_nvn::passes::{Pass, PassPlan};
 use nxkit_nvn::resource::TexId;
 
 use crate::drawctx::Shared;
-use crate::probe::PassWatch;
+use crate::probe::{MeshSummary, PassWatch};
 use crate::stats::EncodeStats;
 use data::{Captured, FrameInfo, Image, Key, PassRec};
 
+pub use flicker::{FlickerTicket, flicker_request};
+pub(crate) use flicker::{flicker_begin_slot, flicker_encode, flicker_note_mesh};
 pub(crate) use stats::note_frame;
 pub use trace::{TraceTicket, gpu_trace};
 pub(crate) use trace::{trace_begin, trace_end};
@@ -101,6 +104,8 @@ struct Run {
 struct State {
     job: Option<Job>,
     run: Option<Run>,
+    flicker: Option<flicker::Session>,
+    last_flicker_mesh: Option<Arc<Mutex<Vec<Option<MeshSummary>>>>>,
 }
 
 /// The one queue of the capture service, written by the control thread and read by the encoder. The encoder reaches it
@@ -109,6 +114,8 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     job: None,
     run: None,
+    flicker: None,
+    last_flicker_mesh: None,
 });
 
 /// The bits of [`FLAGS`].
@@ -117,6 +124,8 @@ const RUNNING: u8 = 2;
 const HOOKS: u8 = 4;
 /// A GPU trace waits or runs (`trace`).
 const TRACE: u8 = 8;
+/// A non-blocking flicker burst is recording or draining (`flicker_request`).
+const FLICKER: u8 = 16;
 
 /// What the encoder checks without a lock: a request waits, a frame is captured, the render pass hook records.
 static FLAGS: AtomicU8 = AtomicU8::new(0);

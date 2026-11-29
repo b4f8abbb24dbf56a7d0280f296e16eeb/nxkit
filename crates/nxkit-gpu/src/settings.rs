@@ -283,6 +283,8 @@ pub struct GpuEnv {
     pub overlap: Option<bool>,
     /// `NXKIT_TEMPORAL_UPSCALE` (on unless `0`): the temporal upscale of `game.json` replaces the game's draws (R72).
     pub temporal_upscale: bool,
+    /// `NXKIT_KPASS` (on unless `0`): runs eligible 1-draw `<= 512x512` render passes through `_bk` compute kernels.
+    pub kpass: bool,
 }
 
 impl Default for GpuEnv {
@@ -369,6 +371,7 @@ impl GpuEnv {
                 _ => None,
             }),
             temporal_upscale: on("NXKIT_TEMPORAL_UPSCALE"),
+            kpass: on("NXKIT_KPASS"),
         }
     }
 

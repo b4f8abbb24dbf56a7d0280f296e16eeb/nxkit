@@ -109,19 +109,43 @@ impl Walker {
         stage: Stage,
         out: &mut Vec<UboDetail>,
     ) {
-        out.extend(
-            st.ubo[slot]
-                .iter()
-                .enumerate()
-                .filter(|(_, (a, s))| *a != 0 && *s != 0)
-                .map(|(i, (a, s))| UboDetail {
+        let mut m = st.occ.ubo[slot];
+        if m == 0 {
+            return;
+        }
+        let no_snaps = !self.copy_all && !self.prewalking && self.updated.is_empty();
+        if no_snaps {
+            let prof_on = self.prof.on();
+            while m != 0 {
+                let i = m.trailing_zeros() as usize;
+                m &= m - 1;
+                let (a, s) = st.ubo[slot][i];
+                if prof_on {
+                    self.prof.count(&self.prof.snaps, 1);
+                    self.prof.count(&self.prof.snap_none, 1);
+                }
+                out.push(UboDetail {
                     stage,
                     slot: i as u32,
-                    address: *a,
-                    size: *s,
-                    snapshot: self.snapshot(mem, *a, *s),
-                }),
-        );
+                    address: a,
+                    size: s,
+                    snapshot: None,
+                });
+            }
+            return;
+        }
+        while m != 0 {
+            let i = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let (a, s) = st.ubo[slot][i];
+            out.push(UboDetail {
+                stage,
+                slot: i as u32,
+                address: a,
+                size: s,
+                snapshot: self.snapshot(mem, a, s),
+            });
+        }
     }
 
     pub(in crate::walk) fn ubos<M: GuestMem>(
@@ -131,7 +155,7 @@ impl Walker {
         slot: usize,
         stage: Stage,
     ) -> Vec<UboDetail> {
-        let mut out = Vec::with_capacity(bound_count(&st.ubo[slot]));
+        let mut out = Vec::with_capacity(st.occ.ubo[slot].count_ones() as usize);
         self.ubos_into(mem, st, slot, stage, &mut out);
         out
     }
@@ -146,6 +170,9 @@ impl Walker {
         let t = self.prof.start();
         let r = self.snapshot_of(mem, addr, size);
         self.prof.lap(&self.prof.snap_ns, t);
+        if r.is_some() {
+            self.has_snapshots.set(true);
+        }
         r
     }
 

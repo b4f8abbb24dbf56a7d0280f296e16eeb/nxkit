@@ -148,3 +148,21 @@ fn predecode_on_warms_cache_without_mutating_frame_and_matches_direct_submit() {
     g.submit_on(0, gh).unwrap();
     assert_eq!(predecoded, g.frame().cmds);
 }
+
+#[test]
+fn predecode_on_cancellable_aborts_cleanly_without_corrupting_submit() {
+    use std::sync::atomic::AtomicU32;
+    let mut f = fe();
+    let c = tex(&mut f, 0x10_0000);
+    let t_c = targets(&f, &[c]);
+    let h = record(&mut f, CMD, &[t_c, Record::Draw, Record::Draw]);
+    f.begin_frame();
+    let cancel = AtomicU32::new(1);
+    f.predecode_on_cancellable(0, &[h], &cancel).unwrap();
+    assert_eq!(f.cache().stats.misses, 0);
+    assert!(f.frame().cmds.is_empty());
+
+    f.submit_on(0, h).unwrap();
+    assert_eq!(f.cache().stats.misses, 1);
+    assert_eq!(f.frame().cmds.len(), 3);
+}

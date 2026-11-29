@@ -15,6 +15,9 @@ mod buffers;
 mod describe;
 mod evict;
 pub mod inventory;
+#[cfg(test)]
+mod lossless_tests;
+mod pool;
 mod supersede;
 #[cfg(test)]
 mod tests;
@@ -29,8 +32,11 @@ use nxkit_metal::{
 };
 
 pub(crate) use self::blocks::BlockTarget;
-use self::describe::kind_of;
-pub(crate) use self::describe::{describe, row_pitch};
+use self::describe::{AliasKey, alias_key, alias_reusable, diag_contain, diag_split, kind_of};
+pub(crate) use self::describe::{
+    attachment_needs_format_view, describe, image_tic_needs_format_view, row_pitch,
+    tic_needs_format_view,
+};
 pub(crate) use self::uses::collect_uses;
 use self::views::format_key;
 use nxkit_nvn::resource::{Residency, TexId, TextureRecord};
@@ -70,6 +76,10 @@ pub(crate) struct Res {
     /// `nvnMemoryPoolFlushMappedRange`, no `nvnTextureWriteTexels`), so it is uploaded in every frame that uses it,
     /// unless the GPU wrote it last.
     pub(crate) reupload: bool,
+    /// Signature of inputs that produced `desc` and `in_place`, enabling O(1) steady-state `ensure` hits.
+    pub(super) ensure_sig: (nxkit_nvn::layout::TextureDesc, u32, u8),
+    /// Frame number and `GpuNewer` status last passed to `TextureStore::used` for this entry.
+    pub(crate) last_used: (u64, bool),
 }
 
 /// Where a texture over guest memory lies: the real GPU address of its first byte (it changes when the pool gets
@@ -89,8 +99,14 @@ pub(crate) struct Use {
     pub(crate) memoryless: bool,
     /// The CPU reads it.
     pub(crate) cpu_read: bool,
+    /// Kept at native resolution without requiring CPU readback views or disabling memoryless/compression.
+    pub(crate) pin_native: bool,
     /// A shader runs image atomics on it (an `img` binding with `atomic`). It stays set for the texture.
     pub(crate) atomic: bool,
+    /// Written by a storage image, compute dispatch, or scaled/mirrored copy (`shader_write`).
+    pub(crate) image_write: bool,
+    /// Any attachment or descriptor requests an explicit pixel-format view (`allow_views`).
+    pub(crate) format_view: bool,
 }
 
 type ViewKey = (u64, [u32; 7]);
@@ -122,17 +138,21 @@ impl Heat {
     }
 }
 
+/// Persistent `TextureStore` per-`TexId` flags packed into one byte.
+pub(super) const FLAG_ATT: u8 = 1 << 0;
+pub(super) const FLAG_PINNED: u8 = 1 << 1;
+pub(super) const FLAG_ATOMIC: u8 = 1 << 2;
+pub(super) const FLAG_IMG_WRITE: u8 = 1 << 3;
+pub(super) const FLAG_FMT_VIEW: u8 = 1 << 4;
+const FLAG_NATIVE: u8 = 1 << 5;
+
 /// The textures by id.
 pub(crate) struct TextureStore {
     ctx: Context,
     entries: FastMap<TexId, Res>,
-    aliases: FastMap<(u64, TextureDesc), Res>,
-    attachments: FastSet<TexId>,
-    pinned: FastSet<TexId>,
-    /// The textures that image atomics ran on, which are made with `shader_atomic` from then on.
-    atomic: FastSet<TexId>,
-    /// The CPU-written, rarely rendered textures, which stay at the native size for good.
-    native: FastSet<TexId>,
+    aliases: FastMap<(u64, AliasKey), Res>,
+    /// Persistent per-texture usage flags (`FLAG_*`), consolidated into one map for O(1) steady-state lookups.
+    pub(super) flags: FastMap<TexId, u8>,
     heat: FastMap<TexId, Heat>,
     next_generation: u64,
     views: Mutex<FastMap<ViewKey, Texture>>,
@@ -162,6 +182,11 @@ pub(crate) struct TextureStore {
     pools: Option<std::sync::Arc<crate::guestpools::GuestPools>>,
     /// The ids for which Metal refused a texture over guest memory although the layout fit. They keep the copy.
     no_place: FastSet<TexId>,
+    /// Bumped whenever any entry in `entries` is replaced or removed so idle frames skip `trim_views` and `pool_release`.
+    removed_epoch: u64,
+    trimmed_epoch: u64,
+    /// Bounded recycling pool for retired single-sample `Private` Metal textures.
+    pool: pool::TexturePool,
 }
 
 /// Whether the `life` category prints the creation or the end of a Metal texture of this description: it has to pass
@@ -179,10 +204,7 @@ impl TextureStore {
             ctx: ctx.clone(),
             entries: FastMap::default(),
             aliases: FastMap::default(),
-            attachments: FastSet::default(),
-            pinned: FastSet::default(),
-            atomic: FastSet::default(),
-            native: FastSet::default(),
+            flags: FastMap::default(),
             heat: FastMap::default(),
             next_generation: 1,
             views: Mutex::new(FastMap::default()),
@@ -198,7 +220,20 @@ impl TextureStore {
             sup: supersede::State::from_env(),
             pools: None,
             no_place: FastSet::default(),
+            removed_epoch: 0,
+            trimmed_epoch: 0,
+            pool: pool::TexturePool::default(),
         }
+    }
+
+    pub(crate) fn removed_epoch(&self) -> u64 {
+        self.removed_epoch
+    }
+
+    /// True when `id` already has a live Metal texture created without `shader_write`.
+    /// Upgrading such a texture in place would discard prior-frame contents on `LoadAction::Load`.
+    pub(crate) fn has_non_writable(&self, id: TexId) -> bool {
+        self.entries.get(&id).is_some_and(|e| !e.desc.shader_write)
     }
 
     /// Gives the store the pools of the frame that is encoded now. Pitch-linear textures are made over their guest
@@ -245,27 +280,6 @@ impl TextureStore {
         self.entries.get(&id)
     }
 
-    /// Notes how the frame uses a texture. Call it for every texture before `ensure`.
-    pub(crate) fn note(&mut self, id: TexId, u: Use) {
-        if u.attachment {
-            self.attachments.insert(id);
-        }
-        if u.cpu_read {
-            self.pinned.insert(id);
-        }
-        if u.atomic {
-            self.atomic.insert(id);
-        }
-    }
-
-    /// True when the texture is scaled at `scale`.
-    pub(crate) fn is_scaled(&self, id: TexId, scale: f32) -> bool {
-        scale != 1.0
-            && self.attachments.contains(&id)
-            && !self.pinned.contains(&id)
-            && !self.native.contains(&id)
-    }
-
     /// The texture of `id` in the shape the frame needs. A texture with another description is made again.
     pub(crate) fn ensure(
         &mut self,
@@ -275,24 +289,66 @@ impl TextureStore {
         stats: &mut EncodeStats,
     ) -> Result<Res, Skip> {
         let id = rec.id;
-        if scale != 1.0 && !self.native.contains(&id) {
+        let flags = self.flags.get(&id).copied().unwrap_or(0);
+        let mut is_native = scale != 1.0 && (flags & FLAG_NATIVE) != 0;
+        if scale != 1.0 && !is_native {
             let h = self.heat.entry(id).or_default();
             h.writes += u32::from(rec.residency == Residency::GuestNewer);
             h.renders += u32::from(u.attachment);
             if h.mostly_cpu() {
-                self.native.insert(id);
+                *self.flags.entry(id).or_insert(0) |= FLAG_NATIVE;
+                is_native = true;
                 stats.textures_kept_native += 1;
             }
         }
-        u.attachment |= self.attachments.contains(&id);
-        u.atomic |= self.atomic.contains(&id);
-        // A compressed texture keeps its size: its attachments render blocks, which a scale would not keep.
-        let compressed =
-            texture_format(rec.desc.format).is_some_and(|m| m.format().is_compressed());
+        u.attachment |= (flags & FLAG_ATT) != 0;
+        u.atomic |= (flags & FLAG_ATOMIC) != 0;
+        u.image_write |= (flags & FLAG_IMG_WRITE) != 0;
+        u.format_view |= (flags & FLAG_FMT_VIEW) != 0;
         // A target with a side under `MIN_SCALED_SIDE` holds data, not a picture, and keeps its size.
         let data = rec.desc.width < MIN_SCALED_SIDE || rec.desc.height < MIN_SCALED_SIDE;
-        let scaled = !compressed && !data && self.is_scaled(id, scale);
-        let (mut desc, widened) = describe(rec, if scaled { scale } else { 1.0 }, u)?;
+        // A compressed texture keeps its size: its attachments render blocks, which a scale would not keep.
+        let scaled = scale != 1.0
+            && !data
+            && u.attachment
+            && !is_native
+            && (flags & FLAG_PINNED) == 0
+            && !texture_format(rec.desc.format).is_some_and(|m| m.format().is_compressed());
+        let scaled_upload = scaled && rec.residency == Residency::GuestNewer;
+        let carry = !scaled
+            && rec.residency == Residency::GpuNewer
+            && self.entries.get(&id).is_some_and(|old| old.scaled);
+        u.image_write |= is_native || scaled_upload || carry;
+        u.format_view |= is_native || u.cpu_read || scaled_upload;
+        let effective_scale = if scaled { scale } else { 1.0 };
+        let sig_flags = u8::from(u.attachment)
+            | (u8::from(u.memoryless) << 1)
+            | (u8::from(u.atomic) << 2)
+            | (u8::from(u.cpu_read) << 3)
+            | (u8::from(scaled) << 4)
+            | (u8::from(u.image_write) << 5)
+            | (u8::from(u.format_view) << 6);
+        let ensure_sig = (rec.desc, effective_scale.to_bits(), sig_flags);
+        let written = rec.residency == Residency::GpuNewer;
+        if !rec.layout.linear
+            && let Some(r) = self.entries.get_mut(&id)
+            && r.in_place.is_none()
+            && r.guest_address == rec.address.get()
+            && r.guest_size == rec.layout.size
+            && r.ensure_sig == ensure_sig
+        {
+            let need_used = r.last_used.0 != self.frame || (written && !r.last_used.1);
+            if need_used {
+                r.last_used = (self.frame, r.last_used.1 | written);
+            }
+            (r.reupload, r.fresh) = (false, false);
+            let (tex_gen, out) = (r.generation, r.clone());
+            if need_used {
+                self.used(tex_gen, written);
+            }
+            return Ok(out);
+        }
+        let (mut desc, widened) = describe(rec, effective_scale, u)?;
         let place = self.place_of(rec, &desc, scaled, widened, u);
         if place.is_some() {
             desc.storage = Storage::Shared;
@@ -303,6 +359,7 @@ impl TextureStore {
             if r.desc == desc && r.in_place == in_place {
                 r.reupload = reupload;
                 r.fresh = false;
+                r.ensure_sig = ensure_sig;
                 let r = r.clone();
                 self.used(r.generation, rec.residency == Residency::GpuNewer);
                 return Ok(r);
@@ -311,73 +368,24 @@ impl TextureStore {
                 stats.textures_rescaled += 1;
             }
         }
-        let key = (rec.address.get(), desc);
-        let r = if let Some(alias) = self.aliases.get(&key).filter(|a| a.in_place == in_place) {
+        let key = alias_key(rec.address.get(), &desc);
+        let existing_alias = self.aliases.get(&key).filter(|a| a.in_place == in_place);
+        let r = if let Some(alias) = existing_alias.filter(|a| alias_reusable(&a.desc, &desc, u)) {
             Res {
                 fresh: false,
                 reupload,
+                ensure_sig,
+                last_used: (self.frame, written),
                 ..alias.clone()
             }
         } else {
-            static CONTAIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            if crate::diag("contain") && nxkit_nvn::diag::left(&CONTAIN, 300) {
-                let (a0, a1) = (rec.address.get(), rec.address.get() + rec.layout.size);
-                let mut spans = self.spans.lock().unwrap_or_else(PoisonError::into_inner);
-                for &(b0, b1, other, od) in spans.iter() {
-                    let inside = a0 >= b0 && a1 <= b1 && (a0, a1) != (b0, b1);
-                    let around = b0 >= a0 && b1 <= a1 && (a0, a1) != (b0, b1);
-                    if (inside || around) && other != id && crate::diag::first(&CONTAIN, 300) {
-                        eprintln!(
-                            "DIAG contain {} new {id:?} {:?} {}x{}x{} l{} {:?} [{a0:#x}+{:#x}] {} old {other:?} {:?} {}x{}x{} l{} {:?} [{b0:#x}+{:#x}] off {:#x}",
-                            if inside { "inside" } else { "around" },
-                            desc.kind,
-                            desc.width,
-                            desc.height,
-                            desc.array_layers,
-                            desc.mip_levels,
-                            desc.format,
-                            a1 - a0,
-                            if inside { "of" } else { "holds" },
-                            od.kind,
-                            od.width,
-                            od.height,
-                            od.array_layers,
-                            od.mip_levels,
-                            od.format,
-                            b1 - b0,
-                            a0.abs_diff(b0)
-                        );
-                    }
-                }
-                if spans.len() < 20000 {
-                    spans.push((a0, a1, id, desc));
-                }
+            if let Some(alias) = existing_alias {
+                desc.shader_write |= alias.desc.shader_write;
+                desc.allow_views |= alias.desc.allow_views;
+                desc.shader_atomic |= alias.desc.shader_atomic;
             }
-            static SPLIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            if crate::diag("split") {
-                for ((a, other), r) in &self.aliases {
-                    if *a == rec.address.get() && crate::diag::first(&SPLIT, 300) {
-                        eprintln!(
-                            "DIAG split addr {a:#x} new {id:?} {:?} {}x{}x{} l{} {:?} rt {} | old {:?} {:?} {}x{}x{} l{} {:?} rt {}",
-                            desc.kind,
-                            desc.width,
-                            desc.height,
-                            desc.array_layers,
-                            desc.mip_levels,
-                            desc.format,
-                            desc.render_target,
-                            r.barrier_id,
-                            other.kind,
-                            other.width,
-                            other.height,
-                            other.array_layers,
-                            other.mip_levels,
-                            other.format,
-                            other.render_target
-                        );
-                    }
-                }
-            }
+            diag_contain(&self.spans, rec, &desc);
+            diag_split(&self.aliases, rec, &desc);
             if life_diag(desc.format, desc.width, desc.height, desc.array_layers) {
                 eprintln!(
                     "DIAG life new metal texture {id:?} at {:#x} {:?} {}x{} gen {} (entry had {:?})",
@@ -389,6 +397,7 @@ impl TextureStore {
                     self.entries.get(&id).map(|r| r.generation)
                 );
             }
+            let mut reused = false;
             let t_create = std::time::Instant::now();
             let made = match &place {
                 Some((mem, offset, at)) => {
@@ -400,6 +409,14 @@ impl TextureStore {
                         nxkit_nvn::diag::note(nxkit_nvn::diag::Reason::TextureCreate, what);
                         nxkit_metal::MetalError::Invalid("texture over guest memory refused")
                     })
+                }
+                None if desc.storage == Storage::Private => {
+                    if let Some(tex) = self.pool.take(&desc) {
+                        reused = true;
+                        Ok(tex)
+                    } else {
+                        Texture::new(&self.ctx, desc)
+                    }
                 }
                 None => Texture::new(&self.ctx, desc),
             };
@@ -438,30 +455,27 @@ impl TextureStore {
                 scale: if scaled { scale } else { 1.0 },
                 in_place,
                 reupload,
+                ensure_sig,
+                last_used: (self.frame, written),
             };
             self.aliases.insert(key, r.clone());
-            stats.textures_created += 1;
+            if !reused {
+                stats.textures_created += 1;
+            }
             r
         };
+        self.pool.inc_ref(r.generation);
         if let Some(old) = self.entries.insert(id, r.clone()) {
+            self.removed_epoch = self.removed_epoch.wrapping_add(1);
             // A scaled texture that becomes native (a CPU read pins it) keeps what the GPU rendered into it.
-            if old.scaled
-                && !r.scaled
-                && r.fresh
-                && rec.residency == Residency::GpuNewer
-                && old.desc.kind == r.desc.kind
-            {
+            if old.scaled && !r.scaled && r.fresh && written && old.desc.kind == r.desc.kind {
                 self.carries.push((old.tex.clone(), r.clone()));
             }
-            self.retired.push(old.tex);
+            self.retire_entry(old);
         }
-        self.used(r.generation, rec.residency == Residency::GpuNewer);
+        self.used(r.generation, written);
         self.made_again(id);
-        self.remade_after_supersede(
-            id,
-            (r.desc.format, r.desc.width, r.desc.height),
-            rec.residency == Residency::GpuNewer,
-        );
+        self.remade_after_supersede(id, (r.desc.format, r.desc.width, r.desc.height), written);
         Ok(r)
     }
 
@@ -476,7 +490,7 @@ impl TextureStore {
     pub(crate) fn mark_seeded(&mut self, id: TexId) {
         if let Some(r) = self.entries.get_mut(&id) {
             r.fresh = false;
-            let key = (r.guest_address, r.desc);
+            let key = alias_key(r.guest_address, &r.desc);
             if let Some(a) = self.aliases.get_mut(&key) {
                 a.fresh = false;
             }
@@ -506,12 +520,10 @@ impl TextureStore {
             );
         }
         if let Some(old) = self.entries.remove(&id) {
-            self.retired.push(old.tex);
+            self.removed_epoch = self.removed_epoch.wrapping_add(1);
+            self.retire_entry(old);
         }
-        self.attachments.remove(&id);
-        self.pinned.remove(&id);
-        self.atomic.remove(&id);
-        self.native.remove(&id);
+        self.flags.remove(&id);
         self.heat.remove(&id);
         self.evicted_ids.remove(&id);
         self.sup.forget(id);

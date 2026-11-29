@@ -31,6 +31,8 @@ fn resolved(texture: u64, sampler: u64) -> Resolved {
         texture,
         sampler,
         scaled: false,
+        kind: nxkit_metal::TextureKind::D2,
+        tex_id: None,
     }
 }
 

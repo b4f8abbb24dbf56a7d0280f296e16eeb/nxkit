@@ -1,7 +1,7 @@
 use super::*;
 use nxkit_nvn::analyse::Analyser;
 use nxkit_nvn::counters::{INPUT_VERTICES, SAMPLES_PASSED};
-use nxkit_nvn::frame::{CmdStream, DrawState, RtSet, Span};
+use nxkit_nvn::frame::{Cmd, CmdStream, DrawState, RtSet, Span};
 use nxkit_nvn::marks::{Mark, MarkOp};
 use nxkit_nvn::rendercond::RenderConds;
 use nxkit_nvn::resource::{ResourceTable, TexId};

@@ -85,6 +85,12 @@ pub(super) fn pass_shape_diag(
 /// `NXKIT_DIAG=hitch`: a line for each frame whose encode took long or that built pipelines or textures, with the wall
 /// clock in milliseconds, to put it next to the late frames of `NXKIT_PACE_DIAG`.
 pub(super) fn hitch_diag(s: &EncodeStats, draws: usize) {
+    if crate::diag("kpass") {
+        eprintln!(
+            "DIAG kpass_stats render_passes={} kpass_passes={} kpass_encoders={} compute_passes={}",
+            s.render_passes, s.kpass_passes, s.kpass_encoders, s.compute_passes
+        );
+    }
     static ON: nxkit_abi::live::Memo = nxkit_abi::live::Memo::new();
     if !ON.flag(|| crate::diag("hitch")) {
         return;
@@ -244,7 +250,7 @@ pub(super) fn kpass_diag(
     use nxkit_metal::Format as F;
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
-    if !crate::diag("kpass") || N.fetch_add(1, Ordering::Relaxed) % 300 != 150 {
+    if !crate::diag("kpass") || N.fetch_add(1, Ordering::Relaxed) != 1 {
         return;
     }
     const MAX_PX: u64 = 512 * 512;
@@ -339,4 +345,43 @@ pub(super) fn kpass_diag(
     eprintln!(
         "DIAG kpass: {candidates} of {renders} render passes are candidates, in {runs} runs; the others: {why:?}; candidate targets: {sizes:?}"
     );
+}
+
+pub(in crate::gpu) fn stale_diag_with(
+    guest: &GuestSpace,
+    id: TexId,
+    rec: &nxkit_nvn::resource::TextureRecord,
+    res: &Res,
+) {
+    use std::hash::{Hash, Hasher};
+    static SEEN: Mutex<Option<FastMap<u64, u64>>> = Mutex::new(None);
+    static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let mut buf = vec![0u8; rec.layout.size as usize];
+    let off = rec
+        .address
+        .get()
+        .wrapping_sub(guest.address_map().gpu_base());
+    if guest.read(off, &mut buf).is_err() {
+        return;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    buf.hash(&mut h);
+    let h = h.finish();
+    let mut g = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let key = rec.address.get();
+    if g.get_or_insert_with(FastMap::default)
+        .insert(key, h)
+        .is_some_and(|old| old != h)
+        && crate::diag::first(&SHOWN, 200)
+    {
+        eprintln!(
+            "DIAG stale {id:?} {:?} {}x{} addr {key:#x} changed, residency {:?} needs upload {} in place {}",
+            res.desc.format,
+            res.desc.width,
+            res.desc.height,
+            rec.residency,
+            TextureStore::needs_upload(res, rec),
+            res.in_place.is_some()
+        );
+    }
 }

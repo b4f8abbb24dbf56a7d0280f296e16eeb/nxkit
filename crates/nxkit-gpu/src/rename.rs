@@ -56,18 +56,17 @@ use renamer::*;
 use words::*;
 
 /// Clean frames that make a range a renamed one.
-pub(crate) const LEARN_FRAMES: u32 = 8;
+pub(crate) const LEARN_FRAMES: u32 = 4;
 /// Frames between two checks of a renamed range, and the pause of a range that stayed quiet.
-pub(crate) const RECHECK_EVERY: u64 = 300;
+pub(crate) const RECHECK_EVERY: u64 = 1200;
 /// Frames in a row in which the GPU wrote nothing into a range before it is set aside.
-pub(crate) const QUIET_LIMIT: u32 = 32;
-/// Ranges are judged only in one flush in this many (and in the flush after it, which takes `pre_next`): the wait for a
-/// judged frame is a full wait, so the judging costs the overlap of one frame in this many.
-pub(crate) const LEARN_PERIOD: u64 = 16;
+pub(crate) const QUIET_LIMIT: u32 = 6;
+/// Ranges are judged only in one flush in this many (and in the flush after it, which takes `pre_next`).
+pub(crate) const LEARN_PERIOD: u64 = 17;
 /// Frames without a new candidate or a change of class after which the judging backs off to [`SLOW_PERIOD`].
 pub(crate) const QUIET_FRAMES: u64 = 300;
 /// One judged flush in this many once nothing new was found for [`QUIET_FRAMES`].
-pub(crate) const SLOW_PERIOD: u64 = 120;
+pub(crate) const SLOW_PERIOD: u64 = 307;
 /// The largest range of a snapshot (a range that shaders only read and the CPU writes in flight).
 pub(crate) const SNAPSHOT_MAX_BYTES: u32 = 1 << 20;
 /// The bytes of all snapshots of one frame.
@@ -82,6 +81,15 @@ const SNAPSHOT_HITS: u32 = 1;
 const WATCH_PAUSE: u64 = 600;
 /// Judged frames in a row without a CPU write in flight after which a written range is settled as `Never`.
 pub(crate) const SETTLE_PROBES: u32 = 30;
+/// Consecutive flushes a new read-only `Watch` range is sampled before backing off to [`LEARN_PERIOD`], so 4/8-frame
+/// periodic CPU-written buffers promote to `Snapshot` on their first write without stalling the GPU.
+pub(crate) const WATCH_FAST_PROBES: u32 = 12;
+/// Initial fast `Kind::Probe` count for new `<= MAX_BYTES` `Never` ranges before backing off to [`LEARN_PERIOD`].
+pub(crate) const NEVER_FAST_PROBES: u32 = 8;
+/// Flush cadence (coprime to 2, 4, 8 and > 2-flush probe latency) for the initial fast probes of `Never` ranges.
+pub(crate) const NEVER_FAST_PERIOD: u64 = 3;
+/// Consecutive distinct host write-backs whose written word was clobbered by a pre-wait CPU reset before disabling `rmask` write-back.
+pub(super) const WB_CLOBBER_LIMIT: u8 = 3;
 /// Flushes after which a settled range is judged again.
 const REPROBE: u64 = 600;
 /// Flushes in a row in which a classified range passed the check against other uses before the check is skipped for it
@@ -89,6 +97,19 @@ const REPROBE: u64 = 600;
 const CLEAR_RUN: u16 = 8;
 /// The largest range that is renamed. Matches [`SNAPSHOT_MAX_BYTES`] so vertex/uniform buffers above 64 KiB stay merge candidates instead of oscillating through `Snapshot`.
 pub(crate) const MAX_BYTES: u32 = SNAPSHOT_MAX_BYTES;
+/// Largest writable storage range eligible for prefix-monitored `Merge` (`32 MiB`).
+pub(crate) const MAX_BIG_BYTES: u32 = 32 << 20;
+/// CPU-monitored prefix window for writable ranges larger than [`SNAPSHOT_MAX_BYTES`] (`64 KiB`).
+pub(crate) const BIG_HEAD_BYTES: u32 = 64 << 10;
+
+/// Number of prefix bytes monitored/read on the CPU for a candidate of `size` bytes.
+pub(super) fn sample_len(size: u32, ro: bool) -> u32 {
+    if !ro && size > SNAPSHOT_MAX_BYTES {
+        BIG_HEAD_BYTES
+    } else {
+        size
+    }
+}
 /// The most candidate ranges.
 const MAX_CANDIDATES: usize = 2048;
 /// The part of a buffer of unknown size that counts as touched by a copy or a vertex stream.
@@ -167,10 +188,12 @@ pub(crate) struct Learn {
 // The capture of a frame travels in its `FrameDetail`, so its types are in `crate::detail` (W29).
 pub(crate) use crate::detail::{CapRange, Capture, Kind};
 
-/// Where each renamed range of a frame is read: `(guest address, size, real address of the copy)`, sorted by address.
+/// Where each renamed range of a frame is read: `(guest address, size, real address of the copy)`, sorted by address,
+/// plus merged disjoint GPU-written ranges of the frame so stale CPU snapshots are not bound over them.
 #[derive(Default)]
 pub(crate) struct RenameMap {
     entries: Vec<(u64, u32, u64)>,
+    gpu_writes: Vec<(u64, u64)>,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -180,13 +203,15 @@ pub(crate) struct RenameMap {
 /// The bytes of one frame of a range that is being judged.
 struct Sample {
     fence: u64,
-    /// The flush counter of the frame. The sample is judged at the next flush and dropped if that does not bind it.
+    /// The flush counter of the frame. A learning sample is judged at the next flush; a probe completes up to two flushes later.
     frame: u64,
     pre: Vec<u8>,
     /// The bytes after the GPU finished the frame, when they were read before the next flush.
     post: Option<Vec<u8>>,
     /// The bytes at the start of the wait for the frame, before the GPU was known to be done (`NXKIT_DIAG=rename`).
     atwait: Option<Vec<u8>>,
+    /// True when the sample is an overlapped `Kind::Probe` on a private GPU slot copy.
+    probe: bool,
 }
 
 struct Cand {
@@ -214,6 +239,16 @@ struct Cand {
     keys: Vec<Key>,
     /// The class comes from the keys of its bindings, not from judging the range.
     derived: bool,
+    /// Consecutive distinct host write-backs whose written word was still present at the next flush (`>= WB_CLOBBER_LIMIT` disables `rmask` write-back).
+    wb_clobbers: u8,
+    /// Fence of the last `Chain` write-back judged by `heal_clobbered_merge_wb`, so two flushes before the next write-back do not double-count.
+    last_wb_fence: u64,
+}
+
+impl Cand {
+    pub(super) fn is_no_wb(&self) -> bool {
+        self.wb_clobbers >= WB_CLOBBER_LIMIT
+    }
 }
 
 /// A binding as a class is learned for it: the program, the stage and slot, and the size in blocks of 256 bytes. The ring
@@ -324,6 +359,12 @@ struct State {
     rw_str: FastMap<(u64, u32), bool>,
     /// The flush counter at the last event: a candidate with an address not seen before, or a change of class.
     last_event: u64,
+    /// Flush counter until which honest learning runs at [`LEARN_PERIOD`] (set on scene-load bursts of new rw buffers).
+    burst_until: u64,
+    /// Start flush of the current 60-frame window counting brand-new `rw` candidates.
+    rw_window_start: u64,
+    /// Number of brand-new `rw` candidates inserted in the current 60-frame window.
+    rw_window_count: u32,
     /// Every address that was a candidate, so that a ring of buffers that comes round is not new each time.
     seen: FastSet<u64>,
     /// Judge one flush in [`LEARN_PERIOD`] always (for tests).
@@ -368,10 +409,11 @@ struct Pending {
     probes: Vec<(usize, u64, u64)>,
 }
 
-/// The last write-back of a range, stored sparsely as sorted `(word_index, value)` pairs.
+/// The last write-back of a range, stored sparsely as sorted `(word_index, start_val, wrote_val)` triples.
 struct Chain {
+    fence: u64,
     epoch: u64,
-    wrote: Vec<(u32, u32)>,
+    wrote: Vec<(u32, u32, u32)>,
 }
 
 #[derive(Default)]

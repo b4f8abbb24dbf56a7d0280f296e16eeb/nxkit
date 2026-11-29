@@ -218,11 +218,10 @@ pub(super) fn plan_group(
     if ir.op(first).sources.len() != 2 {
         return Ok(false);
     }
-    let (base_lo, base_hi, k0) = decompose(ir, lo, hi);
-    if matches!(
-        ir.ty(base_lo),
-        OperandType::Constant | OperandType::Undefined
-    ) {
+    let (base, k0, c0) = indexed::decompose_addr(ir, lo, hi);
+    if let indexed::AddrBase::Direct(bl, _) = base
+        && matches!(ir.ty(bl), OperandType::Constant | OperandType::Undefined)
+    {
         return Ok(false);
     }
     if !trace_targets(ir, blocks, bi, first, ctx)?.is_empty() {
@@ -234,7 +233,7 @@ pub(super) fn plan_group(
         .clone();
     let reachable = |cb: usize| cb == 0 || idom.get(cb).copied().flatten().is_some();
     // Every raw word load of the function that reads near the same base, in the blocks the entry reaches
-    let mut members = vec![(first, k0, bi)];
+    let mut members = vec![(first, k0, bi, c0)];
     for cb in 0..blocks.len() {
         if !reachable(cb) {
             continue;
@@ -253,15 +252,12 @@ pub(super) fn plan_group(
                 continue;
             }
             let (l, h) = (s(ir, n, 0)?, s(ir, n, 1)?);
-            let (bl, bh, k) = decompose(ir, l, h);
-            if !same_operand(ir, bl, base_lo)
-                || !same_operand(ir, bh, base_hi)
-                || k.abs_diff(k0) > GROUP_WINDOW
-            {
+            let (nb, k, nc) = indexed::decompose_addr(ir, l, h);
+            if !indexed::same_base(ir, nb, base) || k.abs_diff(k0) > GROUP_WINDOW {
                 continue;
             }
             if trace_targets(ir, blocks, cb, n, ctx)?.is_empty() {
-                members.push((n, k, cb));
+                members.push((n, k, cb, nc));
             }
         }
     }
@@ -271,12 +267,12 @@ pub(super) fn plan_group(
     // The resolve goes into the block that dominates all of them, before the first of them in it, or before its
     // branch. The base is computed by then.
     let mut at_block = bi;
-    for (_, _, cb) in &members {
+    for (_, _, cb, _) in &members {
         while !dominates(&idom, at_block, *cb) {
             at_block = idom[at_block].ok_or("block without dominator")?;
         }
     }
-    for o in [base_lo, base_hi] {
+    for o in indexed::base_operands(base).into_iter().flatten() {
         if ir.ty(o) != OperandType::LocalVariable {
             continue;
         }
@@ -308,10 +304,10 @@ pub(super) fn plan_group(
         .filter_map(|m| blocks[at_block].ops.iter().position(|n| *n == m.0))
         .min()
         .map_or(ends, |p| p.min(ends));
-    let members: Vec<(NodeId, u32)> = members.into_iter().map(|m| (m.0, m.1)).collect();
+    let members_with_block = members;
     let (Some(min_k), Some(max_k)) = (
-        members.iter().map(|m| m.1).min(),
-        members.iter().map(|m| m.1).max(),
+        members_with_block.iter().map(|m| m.1).min(),
+        members_with_block.iter().map(|m| m.1).max(),
     ) else {
         return Ok(false);
     };
@@ -327,34 +323,45 @@ pub(super) fn plan_group(
             r
         }
     };
-    if ctx.load_fn.is_none() {
-        let Some(f) = super::super::gts_raw::raw_load_in_range(ir, env)? else {
-            return Ok(false);
-        };
-        ctx.load_fn = Some(hfm.add_function(f));
-    }
     let mut ops: Vec<NodeId> = Vec::new();
+    let (base_lo, base_hi) = indexed::emit_base(ir, &mut ops, base);
     let mut add = |ir: &mut Ir, inst: Inst, kind: StorageKind, src: &[Opd]| -> Opd {
         let d = ir.local();
         let n = ir.new_op(inst, kind, Some(d), src);
         ops.push(n);
         d
     };
-    // A constant base word, or the zero register, is a constant argument
-    let arg = |ir: &mut Ir, o: Opd| match constant_of(ir, o) {
-        Some(v) => ir.const_(v),
-        None => o,
-    };
-    let base_lo = arg(ir, base_lo);
-    let base_hi = arg(ir, base_hi);
     let c_fn = ir.const_(range_id);
     let (c_min, c_span) = (ir.const_(min_k as i32), ir.const_(span as i32));
-    let entry = add(
+    let raw_entry = add(
         ir,
         Inst::Call,
         StorageKind::None,
         &[c_fn, base_lo, base_hi, c_min, c_span],
     );
+    let max_c = members_with_block.iter().map(|m| m.3).max().unwrap_or(0);
+    let entry = if let indexed::AddrBase::Indexed { idx_root, .. } = base
+        && max_c > 0
+    {
+        // Guard against 32-bit unsigned wraparound of `idx_root + c`: when `idx_root > u32::MAX - max_c`, force
+        // `entry = 0` so every member takes the exact per-word slow path.
+        let lim = ir.const_((u32::MAX - max_c) as i32);
+        let no_wrap = add(
+            ir,
+            Inst::CompareLessOrEqualU32,
+            StorageKind::None,
+            &[idx_root, lim],
+        );
+        let c_zero = ir.const_(0);
+        add(
+            ir,
+            Inst::ConditionalSelect,
+            StorageKind::None,
+            &[no_wrap, raw_entry, c_zero],
+        )
+    } else {
+        raw_entry
+    };
     // The resolve leaves the chosen entry's delta in its last-entry memory: no table read waits between the resolve
     // and the loads
     let mut last_word = |ir: &mut Ir, word: i32| -> Opd {
@@ -371,8 +378,196 @@ pub(super) fn plan_group(
     for (i, op) in ops.into_iter().enumerate() {
         blocks[at_block].ops.insert(put_at + i, op);
     }
-    for (n, _) in members {
-        ctx.members.insert(n, resolved);
+    let vectorized = vectorize_runs(ir, blocks, &members_with_block, resolved, env, ctx, hfm)?;
+    let mut any_scalar = false;
+    for (n, _, _, _) in members_with_block {
+        if !vectorized.contains(&n) {
+            ctx.members.insert(n, resolved);
+            any_scalar = true;
+        }
+    }
+    if any_scalar && ctx.load_fn.is_none() {
+        let slow_id = match ctx.slow_load_fn {
+            Some(id) => id,
+            None => {
+                let Some(f) = super::super::gts_raw::raw_target(
+                    ir,
+                    env,
+                    Inst::Load,
+                    StorageKind::GlobalMemory,
+                    true,
+                )?
+                else {
+                    return Ok(false);
+                };
+                let id = hfm.add_function(f);
+                ctx.slow_load_fn = Some(id);
+                id
+            }
+        };
+        let Some(f) = super::super::gts_raw::raw_load_in_range(ir, env, slow_id)? else {
+            return Ok(false);
+        };
+        ctx.load_fn = Some(hfm.add_function(f));
     }
     Ok(true)
+}
+
+fn is_vec_barrier(ir: &Ir, n: NodeId) -> bool {
+    if !ir.is_op(n) {
+        return false;
+    }
+    let o = ir.op(n);
+    matches!(
+        o.inst,
+        Inst::Store
+            | Inst::Barrier
+            | Inst::GroupMemoryBarrier
+            | Inst::MemoryBarrier
+            | Inst::Call
+            | Inst::AtomicAdd
+            | Inst::AtomicAnd
+            | Inst::AtomicCompareAndSwap
+            | Inst::AtomicMaxS32
+            | Inst::AtomicMaxU32
+            | Inst::AtomicMinS32
+            | Inst::AtomicMinU32
+            | Inst::AtomicOr
+            | Inst::AtomicSwap
+            | Inst::AtomicXor
+    )
+}
+
+/// Fuses contiguous 2..=4 word raw global load runs within the same basic block and index addend into
+/// `LoadMultiRawVec{2,3,4}` calls.
+fn vectorize_runs(
+    ir: &mut Ir,
+    blocks: &mut [Block],
+    members: &[(NodeId, u32, usize, u32)],
+    resolved: Resolved,
+    env: &mut Env,
+    ctx: &mut Gts,
+    hfm: &mut Hfm,
+) -> R<std::collections::HashSet<NodeId>> {
+    use std::collections::{BTreeMap, HashSet};
+    let mut done = HashSet::new();
+    let mut by_block_c: BTreeMap<(usize, u32), Vec<(NodeId, u32)>> = BTreeMap::new();
+    for &(n, k, cb, c) in members {
+        by_block_c.entry((cb, c)).or_default().push((n, k));
+    }
+    for ((cb, _c), mut items) in by_block_c {
+        items.sort_by_key(|&(_, k)| k);
+        // Deduplicate offsets (keep first node per offset).
+        let mut by_off: BTreeMap<u32, NodeId> = BTreeMap::new();
+        for (n, k) in items {
+            by_off.entry(k).or_insert(n);
+        }
+        let keys: Vec<u32> = by_off.keys().copied().collect();
+        let mut used_off: HashSet<u32> = HashSet::new();
+        for &k in &keys {
+            if used_off.contains(&k) {
+                continue;
+            }
+            let mut run_nodes = Vec::with_capacity(4);
+            for lane in 0..4u32 {
+                let off = k.saturating_add(lane * 4);
+                if used_off.contains(&off) {
+                    break;
+                }
+                if let Some(&n) = by_off.get(&off) {
+                    run_nodes.push((off, n));
+                } else {
+                    break;
+                }
+            }
+            if run_nodes.len() < 2 {
+                continue;
+            }
+            // Locate each node's current index in `blocks[cb].ops` and verify no intervening side effects.
+            let mut run_pos = Vec::with_capacity(run_nodes.len());
+            let mut dests = Vec::with_capacity(run_nodes.len());
+            let mut ok = true;
+            for &(_, n) in &run_nodes {
+                let Some(p) = blocks[cb].ops.iter().position(|&x| x == n) else {
+                    ok = false;
+                    break;
+                };
+                let Some(d) = ir.op(n).dests.first().copied().flatten() else {
+                    ok = false;
+                    break;
+                };
+                run_pos.push(p);
+                dests.push(d);
+            }
+            if !ok {
+                continue;
+            }
+            let pos0 = run_pos[0];
+            if run_pos[1..].iter().any(|&p| p <= pos0) {
+                continue;
+            }
+            let max_pos = run_pos.iter().copied().max().unwrap_or(pos0);
+            if ((pos0 + 1)..max_pos).any(|p| is_vec_barrier(ir, blocks[cb].ops[p])) {
+                continue;
+            }
+            let len = run_nodes.len();
+            let slow_id = match ctx.slow_load_fn {
+                Some(id) => id,
+                None => {
+                    let Some(f) = super::super::gts_raw::raw_target(
+                        ir,
+                        env,
+                        Inst::Load,
+                        StorageKind::GlobalMemory,
+                        true,
+                    )?
+                    else {
+                        continue;
+                    };
+                    let id = hfm.add_function(f);
+                    ctx.slow_load_fn = Some(id);
+                    id
+                }
+            };
+            let vec_id = match ctx.vec_load_fn[len - 2] {
+                Some(id) => id,
+                None => {
+                    let Some(f) = super::super::gts_raw::raw_load_vec(ir, env, len, slow_id)?
+                    else {
+                        continue;
+                    };
+                    let id = hfm.add_function(f);
+                    ctx.vec_load_fn[len - 2] = Some(id);
+                    id
+                }
+            };
+            let n0 = run_nodes[0].1;
+            let (lo0, hi0) = (s(ir, n0, 0)?, s(ir, n0, 1)?);
+            let mut call_args = Vec::with_capacity(6 + len);
+            call_args.push(ir.const_(vec_id));
+            call_args.push(lo0);
+            call_args.push(hi0);
+            call_args.push(resolved.entry);
+            call_args.push(resolved.delta_low);
+            call_args.push(resolved.delta_high);
+            for &(_, n) in &run_nodes {
+                ir.clear_dests(n);
+            }
+            call_args.extend_from_slice(&dests);
+            let call = ir.new_op(Inst::Call, StorageKind::None, None, &call_args);
+            // Remove tail loads in descending position order, then replace `pos0` with `call`.
+            let mut del_pos: Vec<usize> = run_pos[1..].to_vec();
+            del_pos.sort_unstable();
+            for p in del_pos.into_iter().rev() {
+                crate::opt::utils::delete_node(ir, &mut blocks[cb], p);
+            }
+            blocks[cb].ops.insert(pos0, call);
+            crate::opt::utils::delete_node(ir, &mut blocks[cb], pos0 + 1);
+            for (off, n) in run_nodes {
+                used_off.insert(off);
+                done.insert(n);
+            }
+        }
+    }
+    Ok(done)
 }

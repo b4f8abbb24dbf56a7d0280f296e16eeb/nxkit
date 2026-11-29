@@ -40,6 +40,7 @@ mod geom_lean_tests;
 pub mod geom_reader;
 #[cfg(test)]
 mod geom_tests;
+mod gmem_raw;
 #[cfg(test)]
 mod gmem_tests;
 pub mod handles;

@@ -279,6 +279,11 @@ impl Texture {
         self.inner.raw.allocatedSize() as u64
     }
 
+    /// True when no other handle, view parent, or in-flight command buffer holds a clone of this texture.
+    pub fn is_unique(&self) -> bool {
+        Arc::strong_count(&self.inner) == 1
+    }
+
     /// The 64 bit resource ID that a shader reads from an argument buffer to sample or write this texture.
     /// The ID stays valid as long as the texture lives.
     pub fn gpu_resource_id(&self) -> u64 {

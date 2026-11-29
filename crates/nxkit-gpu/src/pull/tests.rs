@@ -163,6 +163,7 @@ fn draw(attributes: Vec<AttributeDetail>, streams: Vec<StreamDetail>) -> DrawDet
         },
         ubos: vec![],
         sbufs: vec![],
+        has_snapshot: false,
         textures: vec![],
         samplers: Vec::new(),
         images: vec![],
@@ -363,8 +364,17 @@ fragment float4 fs() { return float4(1); }
         colors: Some(vec![0]),
         threadgroup: [1; 3],
         c1: vec![],
+        c1_gpu: 0,
         mesh: None,
         swap: 0,
+        no_discard: false,
+        depth_only_noop: false,
+        writes_memory: false,
+        binds_pool: false,
+        samples_textures: false,
+        reads_drv_dispatch: false,
+        bind_mask: 0x3f,
+        kpass: None,
     };
     let (vs, fs) = (stage("vs", true), stage("fs", false));
     let targets = Targets {

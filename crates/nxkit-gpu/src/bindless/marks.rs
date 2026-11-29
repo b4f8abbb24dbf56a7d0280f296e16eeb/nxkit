@@ -29,17 +29,34 @@ pub(crate) struct Marks {
 impl Marks {
     /// Reads the first `words` words of the bitmap with `load`, sweeps when it is time (`clear(word, bits)` clears
     /// `bits` of a word) and returns the wanted IDs in ascending order. Words that are zero are skipped.
+    #[cfg(test)]
     pub(crate) fn step(
         &mut self,
         words: usize,
         mut load: impl FnMut(usize) -> u32,
+        clear: impl FnMut(usize, u32),
+    ) -> Vec<u32> {
+        self.step_bulk(
+            words,
+            |dst| {
+                for (w, c) in dst.iter_mut().enumerate() {
+                    *c = load(w);
+                }
+            },
+            clear,
+        )
+    }
+
+    /// Bulk variant of [`Marks::step`] filling `self.current[..words]` in one slice call.
+    pub(crate) fn step_bulk(
+        &mut self,
+        words: usize,
+        fill: impl FnOnce(&mut [u32]),
         mut clear: impl FnMut(usize, u32),
     ) -> Vec<u32> {
         self.current.clear();
         self.current.resize(words, 0);
-        for (w, c) in self.current.iter_mut().enumerate() {
-            *c = load(w);
-        }
+        fill(&mut self.current);
         self.previous.resize(words, 0);
         self.frames += 1;
         if self.frames.is_multiple_of(SWEEP_EVERY) {
@@ -90,9 +107,12 @@ impl PoolHint {
             .clone()
     }
 
-    /// Replaces the wanted IDs.
+    /// Replaces the wanted IDs only when they differ from the current slice.
     pub(crate) fn set_ids(&self, ids: &[u32]) {
-        *self.ids.lock().unwrap_or_else(PoisonError::into_inner) = Arc::from(ids);
+        let mut guard = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
+        if &**guard != ids {
+            *guard = Arc::from(ids);
+        }
     }
 
     /// The sampler epoch of the last write of the sampler table.

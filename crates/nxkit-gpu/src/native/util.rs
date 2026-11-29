@@ -35,6 +35,7 @@ pub(super) fn blob_start(address: u64, offset: u64) -> Option<u64> {
     address.checked_sub(offset)
 }
 
+#[cfg(test)]
 pub(super) fn hash_blobs(blobs: &[Vec<u8>]) -> u64 {
     let mut h = foldhash::fast::FixedState::with_seed(0).build_hasher();
     for b in blobs {
@@ -42,6 +43,89 @@ pub(super) fn hash_blobs(blobs: &[Vec<u8>]) -> u64 {
         h.write(b);
     }
     h.finish()
+}
+
+/// Start addresses, `(guest_offset, len)` ranges, and combined content hash of a native run's weight blobs.
+pub(super) type LocatedBlobs = (Vec<u64>, Vec<(u64, usize)>, u64);
+
+/// Validates and locates all weight blobs of a native run and hashes them directly in guest memory without copying.
+pub(super) fn locate_and_hash_blobs(
+    name: &str,
+    specs: &[BlobSpec],
+    dispatches: &[DispatchDetail],
+    run: Run,
+    cx: &PrepareCx<'_>,
+) -> Result<LocatedBlobs, Refusal> {
+    let mut starts = Vec::with_capacity(specs.len());
+    let mut ranges = Vec::with_capacity(specs.len());
+    let mut h = foldhash::fast::FixedState::with_seed(0).build_hasher();
+    for spec in specs {
+        let dd = dispatches
+            .get(run.start + spec.dispatch)
+            .filter(|_| spec.dispatch < run.len)
+            .ok_or_else(|| {
+                Refusal(
+                    "binding",
+                    format!("{name}: no dispatch {} in the run", spec.dispatch),
+                )
+            })?;
+        let sbuf = sbuf_of(dd, spec.slot).ok_or_else(|| {
+            Refusal(
+                "binding",
+                format!(
+                    "{name}: dispatch {} binds no storage buffer {}",
+                    spec.dispatch, spec.slot
+                ),
+            )
+        })?;
+        let start = blob_start(sbuf.address, spec.offset).ok_or_else(|| {
+            Refusal(
+                "binding",
+                format!(
+                    "{name}: address {:#x} is below offset {:#x}",
+                    sbuf.address, spec.offset
+                ),
+            )
+        })?;
+        let at = cx.guest_offset(start, spec.len).ok_or_else(|| {
+            Refusal(
+                "memory",
+                format!(
+                    "{name}: blob {start:#x} + {:#x} is outside guest memory",
+                    spec.len
+                ),
+            )
+        })?;
+        let len = spec.len as usize;
+        cx.guest
+            .with_bytes(at, len, |bytes| {
+                h.write_usize(bytes.len());
+                h.write(bytes);
+            })
+            .map_err(|e| Refusal("memory", format!("{name}: blob read: {e}")))?;
+        starts.push(start);
+        ranges.push((at, len));
+    }
+    Ok((starts, ranges, h.finish()))
+}
+
+/// Copies the located weight blobs out of guest memory (used only on cache miss or diagnostic capture).
+pub(super) fn read_guest_blobs(
+    name: &str,
+    ranges: &[(u64, usize)],
+    cx: &PrepareCx<'_>,
+    out: &mut Vec<Vec<u8>>,
+) -> Result<(), Refusal> {
+    if out.len() != ranges.len() {
+        out.resize_with(ranges.len(), Vec::new);
+    }
+    for (&(at, len), bytes) in ranges.iter().zip(out.iter_mut()) {
+        bytes.resize(len, 0);
+        cx.guest
+            .read(at, bytes)
+            .map_err(|e| Refusal("memory", format!("{name}: blob read: {e}")))?;
+    }
+    Ok(())
 }
 
 /// The command indices of the first and the last dispatch of the run, when only dispatches, barriers and fences lie

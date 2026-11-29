@@ -381,3 +381,92 @@ fn separate_textures_and_samplers_keep_their_own_slots() {
         ]
     );
 }
+
+#[test]
+fn prewalk_captures_sbuf_snapshots_for_mesh_draws_under_overlap() {
+    use nxkit_nvn::backend::{ShaderKey, StageKey};
+    use nxkit_nvn::cmdbuf::CommandHandle;
+    use nxkit_nvn::record::Record;
+
+    let dir = std::env::temp_dir().join(format!("nxkit_walk_mesh_sbuf_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mesh_key = "0202020202020202";
+    std::fs::write(
+        dir.join(format!("{mesh_key}_b.json")),
+        r#"{"stage":"cs","mesh_stage":{"kind":"ms"}}"#,
+    )
+    .unwrap();
+
+    let map = AddressMap::new(0x1000, 0x2000, 0x400).unwrap();
+    let mut w_pre = Walker::new(dir.clone(), map);
+    let mut w_dir = Walker::new(dir.clone(), map);
+    w_pre.set_overlap(true);
+    w_dir.set_overlap(true);
+
+    let vs = [StageKey {
+        index: 0,
+        key: Some(ShaderKey([1; 8])),
+        code: 0,
+        code_len: 0,
+    }];
+    let ms = [StageKey {
+        index: 4,
+        key: Some(ShaderKey([2; 8])),
+        code: 0,
+        code_len: 0,
+    }];
+    w_pre.program_set(0x2000, &vs);
+    w_pre.program_set(0x3000, &ms);
+    w_dir.program_set(0x2000, &vs);
+    w_dir.program_set(0x3000, &ms);
+
+    let mut mem_pre = VecMem::new(0x1000, 0x400);
+    let mut mem_dir = VecMem::new(0x1000, 0x400);
+    mem_pre.write(0x1380, &[0xab; 16]).unwrap();
+    mem_dir.write(0x1380, &[0xab; 16]).unwrap();
+
+    let sbuf = Ext::new(ExtCode::StorageBuffer, 1 << 8).u64(0x2380).u64(16);
+    let prog_v = Ext::new(ExtCode::Program, 0).u64(0x2000).u32(0b01);
+    let draw_v = Ext::new(ExtCode::Draw, DrawKind::Arrays as u16)
+        .u32(4)
+        .u32(0)
+        .u32(3);
+    let prog_m = Ext::new(ExtCode::Program, 0)
+        .u64(0x3000)
+        .u32((1 << 4) | (1 << 7));
+    let draw_m = Ext::new(ExtCode::Draw, DrawKind::MeshTasks as u16)
+        .u32(0)
+        .u32(4);
+    let recs = [
+        Record::Ext(sbuf),
+        Record::Ext(prog_v),
+        Record::Ext(draw_v),
+        Record::Ext(prog_m),
+        Record::Ext(draw_m),
+        Record::End,
+    ];
+    let mut pos = 0x1000u64;
+    for r in recs {
+        let enc = r.encode().unwrap();
+        let bytes = enc.as_bytes();
+        mem_pre.write(pos, bytes).unwrap();
+        mem_dir.write(pos, bytes).unwrap();
+        pos += bytes.len() as u64;
+    }
+
+    let h = [CommandHandle(0x1000)];
+    w_pre.prewalk(&mut mem_pre, 1, &h, true);
+    w_pre.submit(&mut mem_pre, 1, &h);
+    w_dir.submit(&mut mem_dir, 1, &h);
+
+    let d_pre = w_pre.take();
+    let d_dir = w_dir.take();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(d_pre.draws.len(), 2);
+    assert_eq!(d_pre.draws, d_dir.draws);
+    assert!(d_pre.draws[0].program.mesh.is_none());
+    assert!(d_pre.draws[0].sbufs[0].snapshot.is_some());
+    assert!(d_pre.draws[1].program.mesh.is_some());
+    assert!(d_pre.draws[1].sbufs[0].snapshot.is_some());
+}

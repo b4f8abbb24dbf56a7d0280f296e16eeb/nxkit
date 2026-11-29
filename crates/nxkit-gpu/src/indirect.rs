@@ -62,70 +62,10 @@ kernel void nxkit_indirect(device const job *j [[buffer(0)]], uint t [[thread_po
 }
 "#;
 
-/// Same-frame GPU conditional rendering kernel (`nxkit_cond_draw`). Evaluates two operands summing vis-buffer slots
-/// plus CPU-known constants, then writes indirect draw or mesh grid arguments (`kind`: 0 arrays, 1 indexed, 2 mesh),
-/// zeroing `instanceCount` or threadgroup count when false.
-const COND_MSL: &str = r#"
-#include <metal_stdlib>
-using namespace metal;
-struct cond_job {
-    device const ulong *vis;
-    device const uint *src;
-    device uint *out;
-    ulong const_a;
-    ulong const_b;
-    uint offsets_a[4];
-    uint offsets_b[4];
-    uint count_a;
-    uint count_b;
-    uint mode;
-    uint w0;
-    uint w1;
-    uint w2;
-    uint w3;
-    uint w4;
-    uint kind;
-    uint _pad;
-};
-kernel void nxkit_cond_draw(device const cond_job *j [[buffer(0)]], uint t [[thread_position_in_grid]]) {
-    cond_job m = j[t];
-    if (!m.out) return;
-    ulong a = m.const_a;
-    for (uint k = 0; k < m.count_a; k++) a += m.vis[m.offsets_a[k]];
-    ulong b = m.const_b;
-    for (uint k = 0; k < m.count_b; k++) b += m.vis[m.offsets_b[k]];
-    bool live = (m.mode == 0u) ? (a == b) : (a != b);
-    if (m.kind == 2u) {
-        uint c = live ? (m.src ? m.src[0] : m.w0) : 0u;
-        uint first = m.src ? m.src[1] : m.w1;
-        m.out[0] = min(c > m.w2 ? c - m.w2 : 0u, m.w3);
-        m.out[1] = 1u;
-        m.out[2] = 1u;
-        m.out[4] = first + m.w2;
-        return;
-    }
-    uint w0 = m.src ? m.src[0] : m.w0;
-    uint w1 = m.src ? m.src[1] : m.w1;
-    uint w2 = m.src ? m.src[2] : m.w2;
-    uint w3 = m.src ? m.src[3] : m.w3;
-    uint w4 = m.src ? (m.kind == 1u ? m.src[4] : 0u) : m.w4;
-    m.out[0] = w0;
-    m.out[1] = live ? w1 : 0u;
-    m.out[2] = w2;
-    m.out[3] = w3;
-    if (m.kind == 1u) m.out[4] = w4;
-}
-"#;
-
-const COND_JOB_BYTES: usize = 112;
-
-struct CondJob {
-    vis: u64,
-    src: u64,
-    cond: crate::queries::ResolvedGpuCond,
-    words: [u32; 5],
-    kind: u32,
-}
+mod cond;
+#[cfg(test)]
+use cond::{COND_MSL, encode_cond_jobs};
+use cond::{CondJob, run_cond};
 
 /// One job of the kernel. `rec` and `cnt` are real addresses.
 struct Job {
@@ -233,16 +173,38 @@ fn jobs_of(
     }
 }
 
-/// Runs the pre-pass for the draws `range` of a render pass, when one of them needs it.
+/// Runs the pre-pass for the draws `range` of render pass `pass_index`, when one of them needs it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepass(
     sh: &Shared<'_>,
     cb: &mut CommandBuffer,
     table: &ArgumentTable,
     scratch: &Scratch,
     queries: Option<&crate::queries::FrameQueries>,
+    pass_index: usize,
     range: std::ops::Range<u32>,
     stats: &mut EncodeStats,
 ) -> Prepass {
+    prepass_ranges(sh, cb, table, scratch, queries, pass_index, &[range], stats)
+}
+
+/// Runs one combined pre-pass across one or more draw ranges (for merged render passes).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepass_ranges(
+    sh: &Shared<'_>,
+    cb: &mut CommandBuffer,
+    table: &ArgumentTable,
+    scratch: &Scratch,
+    queries: Option<&crate::queries::FrameQueries>,
+    pass_index: usize,
+    ranges: &[std::ops::Range<u32>],
+    stats: &mut EncodeStats,
+) -> Prepass {
+    if !sh.detail.has_indirect_or_mesh()
+        && !queries.is_some_and(crate::queries::FrameQueries::has_gpu_conds)
+    {
+        return Prepass::default();
+    }
     let mut out = Prepass::default();
     let mut jobs = Vec::new();
     // The draw ordinal and first job of each draw that gets copies.
@@ -251,152 +213,154 @@ pub(crate) fn prepass(
     let mut cond_draw_ords: Vec<(u32, usize)> = Vec::new();
     let mut cond_mesh_ords: Vec<(u32, usize)> = Vec::new();
     let vis_addr = queries.and_then(|q| q.buffer()).map(|b| b.gpu_address());
-    for n in range {
-        let Some(d) = sh.detail.draws.get(n as usize) else {
-            continue;
-        };
-        // A task or mesh shader reads what the culling of the frame wrote, through its storage buffers.
-        out.gpu_driven |= d.args.is_indirect() || d.args.is_mesh();
-        let cond = vis_addr
-            .zip(queries.and_then(|q| q.gpu_cond(n)))
-            .filter(|_| d.topology != crate::translate::QUADS);
-        let mut handled_mesh_indirect = false;
-        if let Some((vis, cond)) = cond {
-            match d.args {
-                DrawArgs::Arrays {
-                    first,
-                    count,
-                    instances,
-                    base_instance,
-                } => {
-                    let at = cond_jobs.len();
-                    cond_jobs.push(CondJob {
-                        vis,
-                        src: 0,
-                        cond,
-                        words: [count, instances, first, base_instance, 0],
-                        kind: 0,
-                    });
-                    cond_draw_ords.push((n, at));
-                    add_cond_stage(&mut out.cond_stages, Stages::VERTEX);
-                }
-                DrawArgs::Indexed {
-                    index_type,
-                    count,
-                    instances,
-                    base_vertex,
-                    base_instance,
-                    ..
-                } if index_type != 0 => {
-                    let at = cond_jobs.len();
-                    cond_jobs.push(CondJob {
-                        vis,
-                        src: 0,
-                        cond,
-                        words: [count, instances, 0, base_vertex as u32, base_instance],
-                        kind: 1,
-                    });
-                    cond_draw_ords.push((n, at));
-                    add_cond_stage(&mut out.cond_stages, Stages::VERTEX);
-                }
-                DrawArgs::ArraysIndirect { indirect } => {
-                    if let Ok(src) = sh.indirect_real(indirect, 16) {
+    for range in ranges {
+        for n in range.clone() {
+            let Some(d) = sh.detail.draws.get(n as usize) else {
+                continue;
+            };
+            // A task or mesh shader reads what the culling of the frame wrote, through its storage buffers.
+            out.gpu_driven |= d.args.is_indirect() || d.args.is_mesh();
+            let cond = vis_addr
+                .zip(queries.and_then(|q| q.gpu_cond(n)))
+                .filter(|_| d.topology != crate::translate::QUADS);
+            let mut handled_mesh_indirect = false;
+            if let Some((vis, cond)) = cond {
+                match d.args {
+                    DrawArgs::Arrays {
+                        first,
+                        count,
+                        instances,
+                        base_instance,
+                    } => {
                         let at = cond_jobs.len();
                         cond_jobs.push(CondJob {
                             vis,
-                            src,
+                            src: 0,
                             cond,
-                            words: [0; 5],
+                            words: [count, instances, first, base_instance, 0],
                             kind: 0,
                         });
                         cond_draw_ords.push((n, at));
                         add_cond_stage(&mut out.cond_stages, Stages::VERTEX);
                     }
-                }
-                DrawArgs::IndexedIndirect {
-                    index_type,
-                    indirect,
-                    ..
-                } if index_type != 0 => {
-                    if let Ok(src) = sh.indirect_real(indirect, 20) {
+                    DrawArgs::Indexed {
+                        index_type,
+                        count,
+                        instances,
+                        base_vertex,
+                        base_instance,
+                        ..
+                    } if index_type != 0 => {
                         let at = cond_jobs.len();
                         cond_jobs.push(CondJob {
                             vis,
-                            src,
+                            src: 0,
                             cond,
-                            words: [0; 5],
+                            words: [count, instances, 0, base_vertex as u32, base_instance],
                             kind: 1,
                         });
                         cond_draw_ords.push((n, at));
                         add_cond_stage(&mut out.cond_stages, Stages::VERTEX);
                     }
-                }
-                DrawArgs::MeshTasks { first, count } => {
-                    let task = d.program.task.is_some();
-                    let splits = crate::mesh::splits(count, task).max(1);
-                    let limit = if task { u32::MAX } else { MAX_GRID };
-                    let at = cond_jobs.len();
-                    for k in 0..splits {
-                        cond_jobs.push(CondJob {
-                            vis,
-                            src: 0,
-                            cond,
-                            words: [count, first, k * MAX_GRID, limit, 0],
-                            kind: 2,
-                        });
-                    }
-                    cond_mesh_ords.push((n, at));
-                    add_cond_stage(&mut out.cond_stages, Stages::OBJECT | Stages::MESH);
-                }
-                DrawArgs::MeshTasksIndirect { indirect } => {
-                    handled_mesh_indirect = true;
-                    match sh.indirect_real(indirect, 8) {
-                        Ok(src) => {
-                            let task = d.program.task.is_some();
-                            let splits = if task { 1 } else { INDIRECT_SPLITS };
-                            let limit = if task { u32::MAX } else { MAX_GRID };
+                    DrawArgs::ArraysIndirect { indirect } => {
+                        if let Ok(src) = sh.indirect_real(indirect, 16) {
                             let at = cond_jobs.len();
-                            for k in 0..splits {
-                                cond_jobs.push(CondJob {
-                                    vis,
-                                    src,
-                                    cond,
-                                    words: [0, 0, k * MAX_GRID, limit, 0],
-                                    kind: 2,
-                                });
-                            }
-                            cond_mesh_ords.push((n, at));
-                            add_cond_stage(&mut out.cond_stages, Stages::OBJECT | Stages::MESH);
-                        }
-                        Err(_) => {
-                            out.copies.insert(
-                                n,
-                                Err(crate::buf_skip(format_args!(
-                                    "mesh draw arguments at {indirect:#x}"
-                                ))),
-                            );
+                            cond_jobs.push(CondJob {
+                                vis,
+                                src,
+                                cond,
+                                words: [0; 5],
+                                kind: 0,
+                            });
+                            cond_draw_ords.push((n, at));
+                            add_cond_stage(&mut out.cond_stages, Stages::VERTEX);
                         }
                     }
+                    DrawArgs::IndexedIndirect {
+                        index_type,
+                        indirect,
+                        ..
+                    } if index_type != 0 => {
+                        if let Ok(src) = sh.indirect_real(indirect, 20) {
+                            let at = cond_jobs.len();
+                            cond_jobs.push(CondJob {
+                                vis,
+                                src,
+                                cond,
+                                words: [0; 5],
+                                kind: 1,
+                            });
+                            cond_draw_ords.push((n, at));
+                            add_cond_stage(&mut out.cond_stages, Stages::VERTEX);
+                        }
+                    }
+                    DrawArgs::MeshTasks { first, count } => {
+                        let task = d.program.task.is_some();
+                        let splits = crate::mesh::splits(count, task).max(1);
+                        let limit = if task { u32::MAX } else { MAX_GRID };
+                        let at = cond_jobs.len();
+                        for k in 0..splits {
+                            cond_jobs.push(CondJob {
+                                vis,
+                                src: 0,
+                                cond,
+                                words: [count, first, k * MAX_GRID, limit, 0],
+                                kind: 2,
+                            });
+                        }
+                        cond_mesh_ords.push((n, at));
+                        add_cond_stage(&mut out.cond_stages, Stages::OBJECT | Stages::MESH);
+                    }
+                    DrawArgs::MeshTasksIndirect { indirect } => {
+                        handled_mesh_indirect = true;
+                        match sh.indirect_real(indirect, 8) {
+                            Ok(src) => {
+                                let task = d.program.task.is_some();
+                                let splits = if task { 1 } else { INDIRECT_SPLITS };
+                                let limit = if task { u32::MAX } else { MAX_GRID };
+                                let at = cond_jobs.len();
+                                for k in 0..splits {
+                                    cond_jobs.push(CondJob {
+                                        vis,
+                                        src,
+                                        cond,
+                                        words: [0, 0, k * MAX_GRID, limit, 0],
+                                        kind: 2,
+                                    });
+                                }
+                                cond_mesh_ords.push((n, at));
+                                add_cond_stage(&mut out.cond_stages, Stages::OBJECT | Stages::MESH);
+                            }
+                            Err(_) => {
+                                out.copies.insert(
+                                    n,
+                                    Err(crate::buf_skip(format_args!(
+                                        "mesh draw arguments at {indirect:#x}"
+                                    ))),
+                                );
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-        if !handled_mesh_indirect {
-            let at = jobs.len();
-            match jobs_of(
-                &|a, b| sh.indirect_real(a, b),
-                &d.args,
-                d.program.task.is_some(),
-                &mut jobs,
-            ) {
-                Some(Ok(())) => firsts.push((n, at)),
-                Some(Err(why)) => {
-                    out.copies.insert(n, Err(why));
+            if !handled_mesh_indirect {
+                let at = jobs.len();
+                match jobs_of(
+                    &|a, b| sh.indirect_real(a, b),
+                    &d.args,
+                    d.program.task.is_some(),
+                    &mut jobs,
+                ) {
+                    Some(Ok(())) => firsts.push((n, at)),
+                    Some(Err(why)) => {
+                        out.copies.insert(n, Err(why));
+                    }
+                    None => {}
                 }
-                None => {}
-            }
-            if let DrawArgs::MultiIndirectCount { max, .. } = d.args {
-                stats.kinds.clamped += max.saturating_sub(MAX_MULTI);
+                if let DrawArgs::MultiIndirectCount { max, .. } = d.args {
+                    stats.kinds.clamped += max.saturating_sub(MAX_MULTI);
+                }
             }
         }
     }
@@ -423,7 +387,14 @@ pub(crate) fn prepass(
             .extend(firsts.into_iter().map(|(n, _)| (n, Ok(0))));
         return out;
     }
-    let r = run(sh, cb, table, scratch, &jobs);
+    let r = run(
+        sh,
+        cb,
+        table,
+        scratch,
+        &jobs,
+        sh.fragment_wrote_before(pass_index),
+    );
     for (n, at) in firsts {
         out.copies
             .insert(n, r.map(|base| base + RECORD * at as u64));
@@ -436,46 +407,40 @@ pub(crate) fn prepass(
     out
 }
 
-/// Evaluates same-frame `GpuCond` occlusion jobs on the GPU into `scratch` indirect draw records.
-fn run_cond(
+#[allow(clippy::too_many_arguments)]
+fn run_prepass(
     sh: &Shared<'_>,
     cb: &mut CommandBuffer,
     table: &ArgumentTable,
     scratch: &Scratch,
-    jobs: &[CondJob],
+    kernel: (&'static str, &'static str, &'static str),
+    tag: &str,
+    count: usize,
+    stride: usize,
+    wait: ComputeCommand,
+    encode: impl FnOnce(u64, &mut [u8]),
 ) -> Result<u64, Skip> {
-    let pipeline = sh
-        .pipelines
-        .host_compute("nxkit-cond-draw", COND_MSL, "nxkit_cond_draw")?;
+    let pipeline = sh.pipelines.host_compute(kernel.0, kernel.1, kernel.2)?;
     let push = |b: &[u8]| {
         scratch
             .push(b)
-            .map_err(|e| crate::buf_skip(format_args!("cond-draw {} bytes: {e:?}", b.len())))
+            .map_err(|e| crate::buf_skip(format_args!("{tag} {} bytes: {e:?}", b.len())))
     };
-    let outputs = push(&vec![0u8; jobs.len() * RECORD as usize])?;
-    let bytes = encode_cond_jobs(jobs, outputs);
+    let outputs = push(&vec![0u8; count * RECORD as usize])?;
+    let padded = count.next_multiple_of(GROUP);
+    let mut bytes = vec![0u8; padded * stride];
+    encode(outputs, &mut bytes);
     let list = push(&bytes)?;
-    let mut after = Stages::FRAGMENT;
-    if jobs.iter().any(|j| j.src != 0) {
-        after = after | Stages::DISPATCH | Stages::BLIT;
-    }
-    let dep = Dependency {
-        scope: Scope::FromEarlierPasses,
-        after,
-        before: Stages::DISPATCH,
-        visibility: Visibility::Device,
-    };
     let mut cp = cb.begin_compute_pass(table).map_err(|_| Skip::Encode)?;
-    let groups = bytes.len() / (GROUP * COND_JOB_BYTES);
     for c in [
-        ComputeCommand::Depend(dep),
+        wait,
         ComputeCommand::SetPipeline(pipeline),
         ComputeCommand::SetBuffer {
             index: 0,
             gpu_addr: list,
         },
         ComputeCommand::DispatchThreadgroups {
-            groups: [groups as u32, 1, 1],
+            groups: [(padded / GROUP) as u32, 1, 1],
             threads: [GROUP as u32, 1, 1],
         },
     ] {
@@ -485,43 +450,16 @@ fn run_cond(
     Ok(outputs)
 }
 
-fn encode_cond_jobs(jobs: &[CondJob], outputs: u64) -> Vec<u8> {
-    let padded = jobs.len().next_multiple_of(GROUP);
-    let mut bytes = vec![0u8; padded * COND_JOB_BYTES];
-    for (k, (j, b)) in jobs
-        .iter()
-        .zip(bytes.as_chunks_mut::<COND_JOB_BYTES>().0)
-        .enumerate()
-    {
-        let dst = outputs + RECORD * k as u64;
-        b[0..8].copy_from_slice(&j.vis.to_le_bytes());
-        b[8..16].copy_from_slice(&j.src.to_le_bytes());
-        b[16..24].copy_from_slice(&dst.to_le_bytes());
-        b[24..32].copy_from_slice(&j.cond.const_a.to_le_bytes());
-        b[32..40].copy_from_slice(&j.cond.const_b.to_le_bytes());
-        for (idx, off) in j.cond.offsets_a.iter().enumerate() {
-            b[40 + idx * 4..44 + idx * 4].copy_from_slice(&off.to_le_bytes());
-        }
-        for (idx, off) in j.cond.offsets_b.iter().enumerate() {
-            b[56 + idx * 4..60 + idx * 4].copy_from_slice(&off.to_le_bytes());
-        }
-        let tail = [
-            u32::from(j.cond.count_a),
-            u32::from(j.cond.count_b),
-            j.cond.mode,
-            j.words[0],
-            j.words[1],
-            j.words[2],
-            j.words[3],
-            j.words[4],
-            j.kind,
-            0,
-        ];
-        for (w, v) in b[72..112].as_chunks_mut::<4>().0.iter_mut().zip(tail) {
-            w.copy_from_slice(&v.to_le_bytes());
-        }
+fn write_le4(dst: &mut [u8], src: &[u32]) {
+    for (w, v) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src) {
+        w.copy_from_slice(&v.to_le_bytes());
     }
-    bytes
+}
+
+fn write_le8(dst: &mut [u8], src: &[u64]) {
+    for (w, v) in dst.as_chunks_mut::<8>().0.iter_mut().zip(src) {
+        w.copy_from_slice(&v.to_le_bytes());
+    }
 }
 
 /// Writes the jobs and their outputs into the scratch buffer and encodes the kernel. Gives the address of the output of
@@ -532,55 +470,39 @@ fn run(
     table: &ArgumentTable,
     scratch: &Scratch,
     jobs: &[Job],
+    frag_barrier: bool,
 ) -> Result<u64, Skip> {
-    let pipeline = sh
-        .pipelines
-        .host_compute("nxkit-indirect", MSL, "nxkit_indirect")?;
-    let push = |b: &[u8]| {
-        scratch
-            .push(b)
-            .map_err(|e| crate::buf_skip(format_args!("pre-pass {} bytes: {e:?}", b.len())))
+    let wait = if frag_barrier {
+        ComputeCommand::WaitForEarlierPasses
+    } else {
+        ComputeCommand::Depend(Dependency {
+            scope: Scope::FromEarlierPasses,
+            after: Stages::DISPATCH | Stages::BLIT,
+            before: Stages::DISPATCH,
+            visibility: Visibility::Device,
+        })
     };
-    let outputs = push(&vec![0u8; jobs.len() * RECORD as usize])?;
-    let padded = jobs.len().next_multiple_of(GROUP);
-    let mut bytes = vec![0u8; padded * JOB_BYTES];
-    for (k, (j, b)) in jobs
-        .iter()
-        .zip(bytes.as_chunks_mut::<JOB_BYTES>().0)
-        .enumerate()
-    {
-        let dst = outputs + RECORD * k as u64;
-        b[0..8].copy_from_slice(&j.rec.to_le_bytes());
-        b[8..16].copy_from_slice(&j.cnt.to_le_bytes());
-        b[16..24].copy_from_slice(&dst.to_le_bytes());
-        for (w, v) in b[24..40]
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip([j.i, j.words, j.base, j.limit])
-        {
-            w.copy_from_slice(&v.to_le_bytes());
-        }
-    }
-    let list = push(&bytes)?;
-    let mut cp = cb.begin_compute_pass(table).map_err(|_| Skip::Encode)?;
-    let groups = (padded / GROUP) as u32;
-    for c in [
-        ComputeCommand::WaitForEarlierPasses,
-        ComputeCommand::SetPipeline(pipeline),
-        ComputeCommand::SetBuffer {
-            index: 0,
-            gpu_addr: list,
+    run_prepass(
+        sh,
+        cb,
+        table,
+        scratch,
+        ("nxkit-indirect", MSL, "nxkit_indirect"),
+        "pre-pass",
+        jobs.len(),
+        JOB_BYTES,
+        wait,
+        |outputs, bytes| {
+            for (k, (j, b)) in jobs
+                .iter()
+                .zip(bytes.as_chunks_mut::<JOB_BYTES>().0)
+                .enumerate()
+            {
+                write_le8(&mut b[0..24], &[j.rec, j.cnt, outputs + RECORD * k as u64]);
+                write_le4(&mut b[24..40], &[j.i, j.words, j.base, j.limit]);
+            }
         },
-        ComputeCommand::DispatchThreadgroups {
-            groups: [groups, 1, 1],
-            threads: [GROUP as u32, 1, 1],
-        },
-    ] {
-        cp.encode(&c).map_err(|_| Skip::Encode)?;
-    }
-    cp.end();
-    Ok(outputs)
+    )
 }
 
 #[cfg(test)]

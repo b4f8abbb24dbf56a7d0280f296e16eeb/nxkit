@@ -19,6 +19,10 @@ impl Swaps {
         if let Some((lib, n)) = map.get(key) {
             p.lib = lib.clone();
             p.swap = *n;
+            p.no_discard = false;
+            p.depth_only_noop = false;
+            p.writes_memory = true;
+            p.samples_textures = true;
         }
     }
 }

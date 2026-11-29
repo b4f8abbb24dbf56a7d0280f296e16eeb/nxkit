@@ -1,0 +1,392 @@
+use super::*;
+use nxkit_nvn::{analyse::Analyser, frame::Span, resource::ResourceTable};
+
+#[test]
+fn sampling_an_alias_waits_for_the_original_storage_write() {
+    let frame = Frame {
+        cmds: vec![Cmd::Dispatch {
+            reads: Span { start: 0, len: 1 },
+            writes: Span::default(),
+        }],
+        lists: vec![TexId(2)],
+        disabled: Vec::new(),
+        counters: Default::default(),
+        gates: Vec::new(),
+        gpu_conds: Vec::new(),
+    };
+    let mut plan = PassPlan::default();
+    let mut table = ResourceTable::new();
+    let desc = nxkit_nvn::layout::TextureDesc {
+        target: nxkit_nvn::layout::Target::D2,
+        format: 0x25,
+        flags: 0,
+        samples: 0,
+        width: 1,
+        height: 1,
+        depth: 1,
+        levels: 1,
+        stride: 0,
+        packaged_block: None,
+    };
+    for i in 0..3 {
+        table
+            .create(
+                desc,
+                nxkit_nvn::space::GpuAddr::new(0x2000 + i * 4096).unwrap(),
+            )
+            .unwrap();
+    }
+    Analyser::new().analyse(&frame, &table, &mut plan).unwrap();
+    let mut state = BarrierState::default();
+    state.seed(TexId(1), Stages::FRAGMENT);
+    let aliases: FastMap<TexId, TexId> = [(TexId(2), TexId(1))].into_iter().collect();
+    let barriers = state.plan(
+        &frame,
+        &plan,
+        &aliases,
+        None,
+        &[],
+        &FastSet::default(),
+        &crate::clearfold::ClearFold::empty(),
+    );
+    assert_eq!(barriers.emitted, 1);
+    let dep = barriers.before[0].unwrap();
+    assert_eq!(dep.after, Stages::FRAGMENT);
+    assert_eq!(dep.before, Stages::DISPATCH);
+    assert_eq!(dep.visibility, Visibility::Device);
+}
+
+#[test]
+fn every_reader_after_a_write_waits_for_the_writer_itself() {
+    let t = Span { start: 0, len: 1 };
+    let frame = Frame {
+        cmds: vec![
+            Cmd::Dispatch {
+                reads: Span::default(),
+                writes: t,
+            },
+            Cmd::Barrier(0),
+            Cmd::Dispatch {
+                reads: t,
+                writes: Span::default(),
+            },
+            Cmd::Barrier(0),
+            Cmd::Dispatch {
+                reads: t,
+                writes: Span::default(),
+            },
+        ],
+        lists: vec![TexId(0)],
+        ..Frame::default()
+    };
+    let mut table = ResourceTable::new();
+    let desc = nxkit_nvn::layout::TextureDesc {
+        target: nxkit_nvn::layout::Target::D2,
+        format: 0x25,
+        flags: 0,
+        samples: 0,
+        width: 4,
+        height: 4,
+        depth: 1,
+        levels: 1,
+        stride: 0,
+        packaged_block: None,
+    };
+    table
+        .create(desc, nxkit_nvn::space::GpuAddr::new(0x10_0000).unwrap())
+        .unwrap();
+    let mut plan = PassPlan::default();
+    Analyser::new().analyse(&frame, &table, &mut plan).unwrap();
+    let computes: Vec<usize> = plan
+        .passes
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.kind == PassKind::Compute)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(computes.len(), 3, "the barriers keep the dispatches apart");
+    let mut state = BarrierState::default();
+    let barriers = state.plan(
+        &frame,
+        &plan,
+        &FastMap::default(),
+        None,
+        &[],
+        &FastSet::default(),
+        &crate::clearfold::ClearFold::empty(),
+    );
+    assert!(barriers.before[computes[0]].is_none());
+    for &reader in &computes[1..] {
+        let dep = barriers.before[reader].expect("each reader waits for the write");
+        assert_eq!(dep.after, Stages::DISPATCH);
+        assert_eq!(dep.before, Stages::DISPATCH);
+    }
+}
+
+#[test]
+fn the_pass_after_a_buffer_command_waits_once_for_it() {
+    let dispatch = Cmd::Dispatch {
+        reads: Span::default(),
+        writes: Span::default(),
+    };
+    let frame = Frame {
+        cmds: vec![dispatch, Cmd::BufferCopy, dispatch, Cmd::BufferCopy],
+        ..Frame::default()
+    };
+    let mut plan = PassPlan::default();
+    Analyser::new()
+        .analyse(&frame, &ResourceTable::new(), &mut plan)
+        .unwrap();
+    let kinds: Vec<_> = plan.passes.iter().map(|p| p.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            PassKind::Compute,
+            PassKind::Copy,
+            PassKind::Compute,
+            PassKind::Copy
+        ]
+    );
+    let mut state = BarrierState::default();
+    let barriers = state.plan(
+        &frame,
+        &plan,
+        &FastMap::default(),
+        None,
+        &[],
+        &FastSet::default(),
+        &crate::clearfold::ClearFold::empty(),
+    );
+    assert!(barriers.before[0].is_none());
+    let dep = barriers.before[2].unwrap();
+    assert_eq!(dep.after, Stages::DISPATCH | Stages::BLIT);
+    assert_eq!(dep.before, Stages::DISPATCH | Stages::BLIT);
+    assert_eq!(dep.visibility, Visibility::Device);
+}
+
+#[test]
+fn a_render_pass_holds_its_vertex_stage_only_when_a_vertex_shader_samples() {
+    let mut rec = nxkit_nvn::frame::CmdStream::new();
+    let mut rt = nxkit_nvn::frame::RtSet::default();
+    rt.color[0] = Some(TexId(2));
+    rec.cmds.push(Cmd::SetRenderTargets(rt));
+    let reads = rec.push_list(&[TexId(0), TexId(1)]);
+    rec.cmds.push(Cmd::Draw {
+        state: nxkit_nvn::frame::DrawState {
+            color_write: 1,
+            ..Default::default()
+        },
+        reads,
+    });
+    let mut frame = Frame::default();
+    frame.append(&rec);
+    let mut table = ResourceTable::new();
+    let desc = nxkit_nvn::layout::TextureDesc {
+        target: nxkit_nvn::layout::Target::D2,
+        format: 0x25,
+        flags: 0,
+        samples: 0,
+        width: 4,
+        height: 4,
+        depth: 1,
+        levels: 1,
+        stride: 0,
+        packaged_block: None,
+    };
+    for i in 0..3 {
+        table
+            .create(
+                desc,
+                nxkit_nvn::space::GpuAddr::new(0x10_0000 + i * 0x1000).unwrap(),
+            )
+            .unwrap();
+    }
+    let mut plan = PassPlan::default();
+    Analyser::new().analyse(&frame, &table, &mut plan).unwrap();
+    let render = plan
+        .passes
+        .iter()
+        .position(|p| p.kind == PassKind::Render)
+        .unwrap();
+
+    // Case 1: VS samples static TexId(0) (not pending), FS samples GPU-written TexId(1) -> only FRAGMENT stalls.
+    let mut state = BarrierState::default();
+    state.seed(TexId(1), Stages::FRAGMENT);
+    let mut scratch = reads::ReadsScratch::default();
+    scratch.passes = vec![reads::PassReadMeta::default(); plan.passes.len()];
+    scratch.flat_reads = vec![TexId(1), TexId(0)];
+    scratch.passes[render] = reads::PassReadMeta {
+        frag_start: 0,
+        frag_len: 1,
+        pre_frag_start: 1,
+        pre_frag_len: 1,
+        use_plan_fallback: false,
+        pre_frag_fallback: false,
+        mesh_samples: false,
+    };
+    let barriers = state.plan(
+        &frame,
+        &plan,
+        &FastMap::default(),
+        Some(&scratch),
+        &[],
+        &FastSet::default(),
+        &crate::clearfold::ClearFold::empty(),
+    );
+    assert_eq!(barriers.before[render].unwrap().before, Stages::FRAGMENT);
+
+    // Case 2: VS samples GPU-written TexId(0) -> VERTEX | FRAGMENT stalls.
+    let mut state = BarrierState::default();
+    state.seed(TexId(0), Stages::FRAGMENT);
+    let barriers = state.plan(
+        &frame,
+        &plan,
+        &FastMap::default(),
+        Some(&scratch),
+        &[],
+        &FastSet::default(),
+        &crate::clearfold::ClearFold::empty(),
+    );
+    assert_eq!(
+        barriers.before[render].unwrap().before,
+        Stages::VERTEX | Stages::FRAGMENT
+    );
+
+    // Case 3: FS binds tex_pool (use_plan_fallback = true, pre_frag_fallback = false) -> plan.reads_of stalls FRAGMENT only.
+    let mut state = BarrierState::default();
+    state.seed(TexId(0), Stages::FRAGMENT);
+    scratch.flat_reads.clear();
+    scratch.passes[render] = reads::PassReadMeta {
+        frag_start: 0,
+        frag_len: 0,
+        pre_frag_start: 0,
+        pre_frag_len: 0,
+        use_plan_fallback: true,
+        pre_frag_fallback: false,
+        mesh_samples: false,
+    };
+    let barriers = state.plan(
+        &frame,
+        &plan,
+        &FastMap::default(),
+        Some(&scratch),
+        &[],
+        &FastSet::default(),
+        &crate::clearfold::ClearFold::empty(),
+    );
+    assert_eq!(barriers.before[render].unwrap().before, Stages::FRAGMENT);
+}
+
+#[test]
+fn clear_completed_drops_cross_frame_hazards_but_keeps_subsequent_seed() {
+    let t = Span { start: 0, len: 1 };
+    let frame = Frame {
+        cmds: vec![Cmd::Dispatch {
+            reads: t,
+            writes: Span::default(),
+        }],
+        lists: vec![TexId(1)],
+        ..Frame::default()
+    };
+    let mut plan = PassPlan::default();
+    let mut table = ResourceTable::new();
+    let desc = nxkit_nvn::layout::TextureDesc {
+        target: nxkit_nvn::layout::Target::D2,
+        format: 0x25,
+        flags: 0,
+        samples: 0,
+        width: 1,
+        height: 1,
+        depth: 1,
+        levels: 1,
+        stride: 0,
+        packaged_block: None,
+    };
+    for i in 0..2 {
+        table
+            .create(
+                desc,
+                nxkit_nvn::space::GpuAddr::new(0x2000 + i * 4096).unwrap(),
+            )
+            .unwrap();
+    }
+    Analyser::new().analyse(&frame, &table, &mut plan).unwrap();
+    let mut state = BarrierState::default();
+    state.pending.insert(
+        TexId(0),
+        Hazard {
+            write: Some(Stages::FRAGMENT),
+            read: None,
+            alias_write: false,
+            last: Some(0),
+        },
+    );
+    state.buffer_write = Some(Stages::DISPATCH);
+    state.clear_completed();
+    state.seed(TexId(1), Stages::BLIT);
+    let barriers = state.plan(
+        &frame,
+        &plan,
+        &FastMap::default(),
+        None,
+        &[],
+        &FastSet::default(),
+        &crate::clearfold::ClearFold::empty(),
+    );
+    assert_eq!(barriers.emitted, 1);
+    assert_eq!(barriers.before[0].unwrap().after, Stages::BLIT);
+}
+
+#[test]
+fn consecutive_kpass_passes_sharing_target_produce_dispatch_device_alias_barrier() {
+    use nxkit_nvn::frame::ClearKeeps;
+    use nxkit_nvn::passes::{AttachmentPlan, Boundary, LoadAction, Pass, Slot, StoreAction};
+
+    let frame = Frame::default();
+    let att0 = AttachmentPlan::from_parts(
+        TexId(1),
+        Slot::Color(0),
+        Default::default(),
+        0,
+        LoadAction::Clear,
+        StoreAction::Store,
+        false,
+        false,
+        ClearKeeps::Nothing,
+        32,
+    );
+    let att1 = AttachmentPlan::from_parts(
+        TexId(1),
+        Slot::Color(0),
+        Default::default(),
+        0,
+        LoadAction::Load,
+        StoreAction::Store,
+        false,
+        false,
+        ClearKeeps::Nothing,
+        32,
+    );
+    let mut plan = PassPlan::default();
+    plan.passes = vec![
+        Pass::from_parts(PassKind::Render, Boundary::Start, 0..0, 0..1, 0..0, 0..0),
+        Pass::from_parts(PassKind::Render, Boundary::Targets, 0..0, 1..2, 0..0, 0..0),
+    ];
+    plan.attachments = vec![att0, att1];
+    let mut state = BarrierState::default();
+    let barriers = state.plan_ordered(
+        &frame,
+        &plan,
+        &FastMap::default(),
+        None,
+        &[],
+        &FastSet::default(),
+        &crate::clearfold::ClearFold::empty(),
+        &[0, 1],
+        &FastMap::default(),
+        &[true, true],
+    );
+    let dep = barriers.before[1].expect("second kpass must depend on first");
+    assert!(dep.after.contains(Stages::DISPATCH));
+    assert_eq!(dep.visibility, Visibility::DeviceAlias);
+}

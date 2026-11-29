@@ -12,6 +12,15 @@ pub(crate) struct ChunkScratch {
     pub(crate) stages: crate::drawctx::StageCache,
 }
 
+impl ChunkScratch {
+    /// Resets per-frame and per-pass scratch while retaining backing allocations across frames.
+    pub(crate) fn reset_frame(&mut self) {
+        self.memo.set_immutable(true);
+        self.memo.reset();
+        self.stages.clear();
+    }
+}
+
 /// Sets the visibility offset that the next draws count into (None: they do not count). False when the encoder
 /// refused it: the draws after it are not counted.
 pub(super) fn set_counting(
@@ -38,8 +47,8 @@ pub(super) fn set_counting(
 /// What a GPU driven draw needs besides its [`Prep`]: the table of the object stage and the records that the pre-pass
 /// of the render pass copied for it.
 pub(super) struct Driven<'a> {
-    object: &'a ArgumentTable,
-    copies: Option<u64>,
+    pub(super) object: &'a ArgumentTable,
+    pub(super) copies: Option<u64>,
 }
 
 pub(super) fn emit(
@@ -354,90 +363,96 @@ pub(super) fn draw(
     let Some(d) = sh.detail.draws.get(n as usize) else {
         return stats.skip(Skip::Detail);
     };
-    static DRAW_SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    if crate::diag::skip_list_on() && listed_skip(&d.program) {
-        return stats.skip_draw(Some(&d.args), Skip::Listed);
-    }
-    // A patch module (W38) may skip the draw or change its blend state, textures and stencil reference.
     let patched;
-    let d = match crate::patch::draw(sh, DIAG_PASS.with(std::cell::Cell::get), n, d) {
-        crate::patch::Draw::Keep => d,
-        crate::patch::Draw::Skip => return stats.skip_draw(Some(&d.args), Skip::Listed),
-        crate::patch::Draw::Replace(p) => {
-            patched = p;
-            &*patched
+    let d = if sh.draw_diag_any {
+        if crate::diag::skip_list_on() && listed_skip(&d.program) {
+            return stats.skip_draw(Some(&d.args), Skip::Listed);
         }
-    };
-    // With NXKIT_DIAG_FS, every draw of a listed fragment program prints, on every frame.
-    let listed = crate::diag("draw") && listed_draw(d);
-    if listed || draw_diag("draw", &DRAW_SHOWN) {
-        let targets = if crate::diag::fs_programs().is_empty() {
-            String::new()
-        } else {
-            format!(
-                " pass {} size {:?} targets {}",
-                DIAG_PASS.with(std::cell::Cell::get),
-                pc.size,
-                target_state(pc, d)
-            )
+        // A patch module (W38) may skip the draw or change its blend state, textures and stencil reference.
+        let d = match crate::patch::draw(sh, DIAG_PASS.with(std::cell::Cell::get), n, d) {
+            crate::patch::Draw::Keep => d,
+            crate::patch::Draw::Skip => return stats.skip_draw(Some(&d.args), Skip::Listed),
+            crate::patch::Draw::Replace(p) => {
+                patched = p;
+                &*patched
+            }
         };
-        eprintln!(
-            "DIAG draw {n} vs {} fs {:?} topology {} args {:?} depth {:?} raster {:?} masks {:?} blend {:?} inputs {:?} streams {:?} ubos {:?} textures {:?}{targets}",
-            d.program.vertex,
-            d.program.fragment,
-            d.topology,
-            d.args,
-            d.depth_stencil,
-            d.raster,
-            d.write_masks,
-            d.blend,
-            d.attributes,
-            d.streams,
-            d.ubos
-                .iter()
-                .map(|u| (
-                    u.stage,
-                    u.slot,
-                    u.address,
-                    u.size,
-                    u.snapshot.as_ref().map(|s| s.len())
-                ))
-                .collect::<Vec<_>>(),
-            d.textures
-        );
-    }
-    if crate::diag("ubodump") && crate::diag::sampled() {
-        ubo_dump_draw(sh, n, d);
-    }
-    static UBO_SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    if (listed && crate::diag("ubo")) || draw_diag("ubo", &UBO_SHOWN) {
-        ubo_diag(sh, n, d, listed);
-    }
-    if crate::diag("tex") {
-        let unresolved: Vec<_> = d
-            .textures
-            .iter()
-            .filter(|t| t.handle != 0 && !sh.env.handles.contains_key(&t.handle))
-            .map(|t| (t.stage, t.slot, format!("{:#x}", t.handle)))
-            .collect();
-        static SEEN: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
-        if !unresolved.is_empty() {
-            let key = (
-                format!("{:?}", d.program.fragment),
-                format!("{unresolved:?}"),
+        static DRAW_SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        // With NXKIT_DIAG_FS, every draw of a listed fragment program prints, on every frame.
+        let listed = crate::diag("draw") && listed_draw(d);
+        if listed || draw_diag("draw", &DRAW_SHOWN) {
+            let targets = if crate::diag::fs_programs().is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " pass {} size {:?} targets {}",
+                    DIAG_PASS.with(std::cell::Cell::get),
+                    pc.size,
+                    target_state(pc, d)
+                )
+            };
+            eprintln!(
+                "DIAG draw {n} vs {} fs {:?} topology {} args {:?} depth {:?} raster {:?} masks {:?} blend {:?} inputs {:?} streams {:?} ubos {:?} textures {:?}{targets}",
+                d.program.vertex,
+                d.program.fragment,
+                d.topology,
+                d.args,
+                d.depth_stencil,
+                d.raster,
+                d.write_masks,
+                d.blend,
+                d.attributes,
+                d.streams,
+                d.ubos
+                    .iter()
+                    .map(|u| (
+                        u.stage,
+                        u.slot,
+                        u.address,
+                        u.size,
+                        u.snapshot.as_ref().map(|s| s.len())
+                    ))
+                    .collect::<Vec<_>>(),
+                d.textures
             );
-            if let Ok(mut seen) = SEEN.lock()
-                && !seen.contains(&key)
-                && seen.len() < 400
-            {
-                seen.push(key);
-                eprintln!(
-                    "DIAG tex unresolved draw {n} pass {:?} vs {} fs {:?} {unresolved:?}",
-                    pc.size, d.program.vertex, d.program.fragment
+        }
+        if crate::diag("ubodump") && crate::diag::sampled() {
+            ubo_dump_draw(sh, n, d);
+        }
+        static UBO_SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if (listed && crate::diag("ubo")) || draw_diag("ubo", &UBO_SHOWN) {
+            ubo_diag(sh, n, d, listed);
+        }
+        if crate::diag("tex") {
+            let unresolved: Vec<_> = d
+                .textures
+                .iter()
+                .filter(|t| t.handle != 0 && !sh.env.handles.contains_key(&t.handle))
+                .map(|t| (t.stage, t.slot, format!("{:#x}", t.handle)))
+                .collect();
+            static SEEN: std::sync::Mutex<Vec<(String, String)>> =
+                std::sync::Mutex::new(Vec::new());
+            if !unresolved.is_empty() {
+                let key = (
+                    format!("{:?}", d.program.fragment),
+                    format!("{unresolved:?}"),
                 );
+                if let Ok(mut seen) = SEEN.lock()
+                    && !seen.contains(&key)
+                    && seen.len() < 400
+                {
+                    seen.push(key);
+                    eprintln!(
+                        "DIAG tex unresolved draw {n} pass {:?} vs {} fs {:?} {unresolved:?}",
+                        pc.size, d.program.vertex, d.program.fragment
+                    );
+                }
             }
         }
-    }
+        d
+    } else {
+        d
+    };
     let p = prepare(
         sh,
         pc,
@@ -448,7 +463,11 @@ pub(super) fn draw(
         pre.cond_indirect.get(&n).copied(),
         pre.cond_mesh.contains(&n),
     );
-    if crate::diag("pixel") && crate::diag::sampled() && FOCUS_PASS.with(std::cell::Cell::get) {
+    if sh.draw_diag_any
+        && crate::diag("pixel")
+        && crate::diag::sampled()
+        && FOCUS_PASS.with(std::cell::Cell::get)
+    {
         static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         if SHOWN
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed)

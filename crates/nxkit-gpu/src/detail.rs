@@ -308,8 +308,10 @@ pub struct DrawDetail {
     pub args: DrawArgs,
     /// The uniform buffers.
     pub ubos: Vec<UboDetail>,
-    /// The bound storage buffers. `snapshot` is always `None`.
+    /// The bound storage buffers. `snapshot` is normally `None` unless overlap sbuf snapshots are active.
     pub sbufs: Vec<UboDetail>,
+    /// True when any binding in `ubos` or `sbufs` carries a `snapshot`.
+    pub has_snapshot: bool,
     /// The textures. A separate texture (`nvnCommandBufferBindSeparateTexture`) has the slot
     /// [`SEPARATE_TEXTURE_SLOT0`] + its index, as `reg` of the reflection.
     pub textures: Vec<TextureBind>,
@@ -514,12 +516,28 @@ pub struct FrameDetail {
     pub(crate) rename: Option<Arc<Capture>>,
     /// The storage bindings of the frame whose use (written or only read) the encoder inspects; `None` means all.
     pub(crate) rename_check: Option<Vec<(u8, u32, u32)>>,
+    /// True if any UBO or SBO binding in `draws` or `dispatches` carries a `snapshot`.
+    pub(crate) has_snapshots: bool,
+    /// Bitmask of `DRAW_FLAG_*` summary properties for `draws`.
+    pub(crate) draw_flags: u8,
 }
+
+pub(crate) use flags::{DRAW_FLAG_KNOWN, draw_flags_of};
 
 impl FrameDetail {
     /// Appends the walked commands of another detail, offsetting `runs` by the existing draw count.
     pub(crate) fn append(&mut self, mut other: Self) {
         let draw_base = self.draws.len() as u32;
+        self.has_snapshots |= other.has_snapshots;
+        if !other.draws.is_empty() {
+            self.draw_flags = if self.draws.is_empty() {
+                other.draw_flags
+            } else if (self.draw_flags & other.draw_flags & DRAW_FLAG_KNOWN) != 0 {
+                self.draw_flags | other.draw_flags
+            } else {
+                0
+            };
+        }
         self.draws.append(&mut other.draws);
         self.clears.append(&mut other.clears);
         self.copies.append(&mut other.copies);
@@ -565,6 +583,7 @@ impl CounterReport {
 }
 
 mod capture;
+mod flags;
 pub(crate) use capture::{CapRange, Capture, Kind};
 
 /// The most draws of one multi-draw that the pre-pass copies. The rest are left out and counted.

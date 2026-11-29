@@ -6,13 +6,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_metal::{MTL4ArgumentTable, MTL4ArgumentTableDescriptor, MTLDevice, MTLTexture};
+use objc2_metal::{
+    MTL4ArgumentTable, MTL4ArgumentTableDescriptor, MTLDevice, MTLIndirectCommandBuffer, MTLTexture,
+};
 
 use crate::address::{GUEST_VA_BASE, GUEST_VA_MAX, is_guest_va};
+use crate::databuf::DataBuffer;
 use crate::device::Context;
 use crate::error::{MetalError, Result, create};
+use crate::guest::GuestMemory;
+use crate::pipeline::{ComputePipeline, RenderPipeline};
+use crate::residency::ResidentGuard;
 use crate::sampler::Sampler;
+use crate::scratch::Scratch;
+use crate::state::DepthStencilState;
 use crate::texture::Texture;
+use crate::timestamp::TimestampHeap;
 
 /// How many addresses from the window of virtual guest addresses reached Metal.
 static GUEST_VA_HITS: AtomicU64 = AtomicU64::new(0);
@@ -37,12 +46,76 @@ pub(crate) fn check_real(addr: u64) -> Result<()> {
     Err(MetalError::Invalid("a guest address reached Metal"))
 }
 
-/// A value kept alive for the GPU.
-pub(crate) struct Keep(#[allow(dead_code)] Arc<dyn Any>);
+type IcbKeep = (
+    Retained<ProtocolObject<dyn MTLIndirectCommandBuffer>>,
+    Arc<std::sync::Mutex<Vec<Keep>>>,
+    Arc<ResidentGuard>,
+);
+
+/// A value kept alive for the GPU without heap boxing for common Metal handles.
+#[allow(dead_code)]
+pub(crate) enum Keep {
+    Texture(Texture),
+    Sampler(Sampler),
+    ArgTable(Retained<ProtocolObject<dyn MTL4ArgumentTable>>),
+    RenderPipeline(RenderPipeline),
+    ComputePipeline(ComputePipeline),
+    DepthStencil(DepthStencilState),
+    DataBuffer(Box<DataBuffer>),
+    ArcDataBuffer(Arc<DataBuffer>),
+    GuestMemory(Arc<GuestMemory>),
+    Icb(Box<IcbKeep>),
+    TimestampHeap(Box<TimestampHeap>),
+    Scratch(Arc<Scratch>),
+    Any(Arc<dyn Any>),
+}
+
+const _: () = assert!(std::mem::size_of::<Keep>() <= 24);
 
 impl Keep {
     pub(crate) fn new(v: impl Any) -> Self {
-        Keep(Arc::new(v))
+        Keep::Any(Arc::new(v))
+    }
+}
+
+macro_rules! impl_keep_from {
+    ($($variant:ident($ty:ty)),* $(,)?) => {
+        $(
+            impl From<$ty> for Keep {
+                fn from(v: $ty) -> Self {
+                    Keep::$variant(v)
+                }
+            }
+        )*
+    };
+}
+
+impl_keep_from!(
+    Texture(Texture),
+    Sampler(Sampler),
+    RenderPipeline(RenderPipeline),
+    ComputePipeline(ComputePipeline),
+    DepthStencil(DepthStencilState),
+    ArcDataBuffer(Arc<DataBuffer>),
+    GuestMemory(Arc<GuestMemory>),
+    Scratch(Arc<Scratch>),
+);
+
+impl From<ArgumentTable> for Keep {
+    fn from(v: ArgumentTable) -> Self {
+        Keep::ArgTable(v.raw)
+    }
+}
+
+impl From<DataBuffer> for Keep {
+    fn from(v: DataBuffer) -> Self {
+        Keep::DataBuffer(Box::new(v))
+    }
+}
+
+impl From<TimestampHeap> for Keep {
+    fn from(v: TimestampHeap) -> Self {
+        Keep::TimestampHeap(Box::new(v))
     }
 }
 

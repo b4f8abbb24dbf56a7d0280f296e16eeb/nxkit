@@ -36,6 +36,7 @@ pub(crate) fn empty_draw() -> DrawDetail {
         },
         ubos: Vec::new(),
         sbufs: Vec::new(),
+        has_snapshot: false,
         textures: Vec::new(),
         samplers: Vec::new(),
         images: Vec::new(),

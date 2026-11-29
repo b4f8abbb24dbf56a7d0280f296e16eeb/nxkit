@@ -117,3 +117,68 @@ impl Tracker {
         Ok(())
     }
 }
+
+pub(super) fn vis_covers(a: Visibility, b: Visibility) -> bool {
+    a == b || (a == Visibility::Device && b == Visibility::None)
+}
+
+/// Inserts a `FromEarlierPasses` barrier into `list`, coalescing exact subsumptions or equal-endpoint stage unions.
+pub(super) fn push_render_barrier(
+    list: &mut [Option<Dependency>; 5],
+    len: &mut usize,
+    dep: Dependency,
+) {
+    let mut i = 0usize;
+    while i < *len {
+        if let Some(e) = list[i] {
+            if e.after.contains(dep.after)
+                && e.before.contains(dep.before)
+                && vis_covers(e.visibility, dep.visibility)
+            {
+                return;
+            }
+            if dep.after.contains(e.after)
+                && dep.before.contains(e.before)
+                && vis_covers(dep.visibility, e.visibility)
+            {
+                list[i] = Some(dep);
+                let mut j = i + 1;
+                while j < *len {
+                    if let Some(other) = list[j]
+                        && dep.after.contains(other.after)
+                        && dep.before.contains(other.before)
+                        && vis_covers(dep.visibility, other.visibility)
+                    {
+                        for k in j..*len - 1 {
+                            list[k] = list[k + 1];
+                        }
+                        *len -= 1;
+                        list[*len] = None;
+                        continue;
+                    }
+                    j += 1;
+                }
+                return;
+            }
+            if e.after == dep.after && e.visibility == dep.visibility {
+                list[i] = Some(Dependency {
+                    before: e.before | dep.before,
+                    ..e
+                });
+                return;
+            }
+            if e.before == dep.before && e.visibility == dep.visibility {
+                list[i] = Some(Dependency {
+                    after: e.after | dep.after,
+                    ..e
+                });
+                return;
+            }
+        }
+        i += 1;
+    }
+    if *len < list.len() {
+        list[*len] = Some(dep);
+        *len += 1;
+    }
+}

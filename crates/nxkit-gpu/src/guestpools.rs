@@ -58,5 +58,5 @@ pub(crate) fn per_pool(
             .map(Arc::new)
             .map_err(|e| e.to_string())
     };
-    PoolSet::new(GUEST_VA_BASE, space.host_base(), maker, pins)
+    PoolSet::new(GUEST_VA_BASE, space.host_base(), maker, pins).with_slabs(space.len(), 2u64 << 20)
 }

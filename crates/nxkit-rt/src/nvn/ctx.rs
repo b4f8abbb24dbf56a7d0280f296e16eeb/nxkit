@@ -41,7 +41,7 @@
 //! residency of a texture (`nvnTextureReadTexels`). [`Backend::flush_frame`] settles the frame before it.
 
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use nxkit_abi::guest;
@@ -198,7 +198,7 @@ struct CommandBufferIds {
 
 /// The GPU context. See the module documentation.
 pub(crate) struct Gpu {
-    front: Mutex<Front>,
+    front: Arc<Mutex<Front>>,
     /// A copy of the address mapping of the front end. It never changes, so address queries need no lock.
     space: LinearSpace,
     backend: Arc<dyn Backend>,
@@ -221,11 +221,14 @@ pub(crate) struct Gpu {
     pending_recorded: Mutex<Vec<std::ops::Range<u64>>>,
     /// True when `pending_writes` or `pending_recorded` may hold a range. Keeps the common case of [`Gpu::lock`] to one
     /// atomic load.
-    writes_dirty: AtomicBool,
+    writes_dirty: Arc<AtomicBool>,
+    front_waiters: Arc<AtomicU32>,
     /// The virtual memory pools (`vpools`).
     vpools: vpools::VPools,
-    /// Persistent worker for speculative prewalk alongside front-end predecode.
+    /// Persistent workers for speculative prewalk, predecode, and submit walks.
     prewalk_worker: worker::PrewalkWorker,
+    predecode_worker: worker::PrewalkWorker,
+    submit_worker: worker::SubmitWorker,
     /// The guest address of an initialised `NVNtexture` to its id in the resource table. The texture group maintains it.
     pub(crate) textures: Registry<TexId>,
     /// The guest address of an initialised `NVNprogram` to its stages. The program group maintains it.
@@ -250,7 +253,7 @@ impl Gpu {
         let env = settings.env;
         let vpools = vpools::VPools::new(backend.virtual_window());
         Self {
-            front: Mutex::new(FrontEnd::new(space, GuestMemory)),
+            front: Arc::new(Mutex::new(FrontEnd::new(space, GuestMemory))),
             space,
             backend,
             settings,
@@ -265,8 +268,11 @@ impl Gpu {
             queue_flush: super::qflush::QueueFlush::default(),
             pending_writes: Mutex::new(Vec::new()),
             pending_recorded: Mutex::new(Vec::new()),
-            prewalk_worker: worker::PrewalkWorker::new(),
-            writes_dirty: AtomicBool::new(false),
+            prewalk_worker: worker::PrewalkWorker::new("nxkit-prewalk"),
+            predecode_worker: worker::PrewalkWorker::new("nxkit-predecode"),
+            submit_worker: worker::SubmitWorker::new(),
+            writes_dirty: Arc::new(AtomicBool::new(false)),
+            front_waiters: Arc::new(AtomicU32::new(0)),
             vpools,
             textures: Registry::new(),
             programs: Registry::new(),
@@ -300,7 +306,9 @@ impl Gpu {
     /// `guest_wrote` is logged once and does not fail the caller. The same holds for the spans of the recordings that
     /// ended ([`Gpu::recorded_deferred`]): [`Front::recorded`] runs for them before anything else uses the front end.
     pub(crate) fn lock(&self) -> MutexGuard<'_, Front> {
+        self.front_waiters.fetch_add(1, Ordering::Release);
         let mut front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        self.front_waiters.fetch_sub(1, Ordering::Release);
         if self.writes_dirty.swap(false, Ordering::Acquire) {
             let spans = std::mem::take(
                 &mut *self
@@ -438,14 +446,17 @@ impl Gpu {
         if !forced.is_empty() {
             self.backend.forced_waits(fence, &forced);
         }
-        let (frame, plan, table, descriptors) = front.flush_parts();
+        let (frame, plan, table, descriptors) =
+            front.take_flush_parts(self.backend.take_recycled_frame());
         let vpools = self.vpool_snapshot();
         let cx = FlushCx {
             table,
             descriptors,
             vpools,
         };
-        let sent = self.backend.flush_frame(frame, plan, reason, fence, cx);
+        let sent = self
+            .backend
+            .flush_frame_owned(frame, plan, reason, fence, cx);
         front.begin_frame();
         self.flushed.store(fence.0, Ordering::Release);
         sent?;
@@ -497,9 +508,7 @@ impl Gpu {
         Ok(())
     }
 
-    /// Puts `handles` into the frame, in order on the queue at the guest address `queue` (`nvnQueueSubmitCommands`
-    /// once the gate lets them run, see `order`). The queue keeps the state that the recordings leave. The backend
-    /// sees the handles after the front end accepted all of them.
+    /// Puts `handles` into the frame on `queue` (`nvnQueueSubmitCommands` once the gate lets them run).
     fn run_submit(
         &self,
         front: &mut Front,
@@ -507,33 +516,21 @@ impl Gpu {
         handles: &[CommandHandle],
         origin_lower_left: bool,
     ) -> AbiResult<()> {
-        // The backend's walk and the front end's decode read the same recordings and do not depend on each other, so the
-        // walk runs on a helper thread while this one decodes. The walk ends before the front lock goes, so the next
-        // flush finds it done, as when both ran here one after the other.
         self.queue_flush.submitted();
-        let deferred = self.backend.submit(queue, handles, origin_lower_left);
-        let qos = nxkit_hos::sys::current_qos();
-        let failed = std::thread::scope(|s| {
-            let walk = deferred.map(|run| {
-                s.spawn(move || {
-                    if let Some(q) = qos {
-                        nxkit_hos::sys::set_current_qos(q);
-                    }
-                    run();
+        let failed = self.submit_worker.run(
+            || {
+                self.backend
+                    .submit_owned(queue, handles.to_vec(), origin_lower_left)
+            },
+            || self.backend.submit(queue, handles, origin_lower_left),
+            || {
+                super::frametime::sub(2, || {
+                    handles
+                        .iter()
+                        .find_map(|h| front.submit_on(queue as usize, *h).err())
                 })
-            });
-            let failed = super::frametime::sub(2, || {
-                handles
-                    .iter()
-                    .find_map(|h| front.submit_on(queue as usize, *h).err())
-            });
-            if let Some(w) = walk
-                && let Err(p) = super::frametime::sub(3, || w.join())
-            {
-                std::panic::resume_unwind(p);
-            }
-            failed
-        });
+            },
+        );
         failed.map_or(Ok(()), |e| Err(e.into()))
     }
 

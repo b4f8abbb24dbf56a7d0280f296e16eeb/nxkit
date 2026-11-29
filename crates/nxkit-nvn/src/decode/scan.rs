@@ -8,11 +8,12 @@
 //! later by the submit, beside the walk.
 
 use super::{MAX_CALL_DEPTH, MAX_RECORDS};
+use crate::cache::RecCache;
 use crate::error::{NvnError, Result};
 use crate::ext::ExtCode;
 use crate::marks::MarkOp;
 use crate::mem::GuestMem;
-use crate::record::{HEADER_BYTES, MAX_RECORD_BYTES, Record};
+use crate::record::{Record, RecordChunk};
 
 /// The operation codes of the header that the scan follows. They are the ones of `record`.
 const OP_END: u16 = 0;
@@ -21,10 +22,17 @@ const OP_CALL: u16 = 2;
 
 /// Appends the marks that order queues of the recording at `handle` and of the recordings it calls, in record order.
 pub fn queue_marks<M: GuestMem>(mem: &M, handle: u64, out: &mut Vec<MarkOp>) -> Result<()> {
-    let mut at = Vec::new();
-    scan(mem, handle, &mut at, &mut Vec::new())?;
-    out.extend(at.into_iter().map(|(m, _)| m));
-    Ok(())
+    scan_marks(mem, handle, out, 0)
+}
+
+/// Appends the marks that order queues of `handle`, reusing `RecCache` summaries and cached chunk readers.
+pub fn queue_marks_cached<M: GuestMem>(
+    cache: &mut RecCache,
+    mem: &M,
+    handle: u64,
+    out: &mut Vec<MarkOp>,
+) -> Result<()> {
+    scan_marks_cached(cache, mem, handle, out, 0)
 }
 
 /// The marks of [`queue_marks`] with the place of each: the guest addresses of the call records that lead to it, from
@@ -38,6 +46,117 @@ pub fn queue_marks_at<M: GuestMem>(
     scan(mem, handle, out, &mut Vec::new())
 }
 
+#[inline]
+fn raw_u32(body: &[u8], i: usize) -> u32 {
+    body.get(4 * i..4 * i + 4)
+        .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+#[inline]
+fn raw_u64(body: &[u8], i: usize) -> u64 {
+    u64::from(raw_u32(body, i)) | (u64::from(raw_u32(body, i + 1)) << 32)
+}
+
+#[inline]
+fn jump_target(body: &[u8]) -> Result<u64> {
+    body.get(..8)
+        .map(|b| u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
+        .ok_or(NvnError::BadRecord("jump or call"))
+}
+
+fn read_mark_raw(op: u16, body: &[u8]) -> MarkOp {
+    if op == ExtCode::FenceSync as u16 {
+        MarkOp::FenceSync {
+            sync: raw_u64(body, 0),
+        }
+    } else if op == ExtCode::SignalEvent as u16 {
+        MarkOp::SignalEvent {
+            event: raw_u64(body, 0),
+            mode: raw_u32(body, 2),
+            value: raw_u32(body, 5),
+        }
+    } else if op == ExtCode::WaitSync as u16 {
+        MarkOp::WaitSync {
+            sync: raw_u64(body, 0),
+        }
+    } else {
+        MarkOp::WaitEvent {
+            event: raw_u64(body, 0),
+            mode: raw_u32(body, 2),
+            value: raw_u32(body, 3),
+        }
+    }
+}
+
+fn scan_marks<M: GuestMem>(mem: &M, handle: u64, out: &mut Vec<MarkOp>, depth: u32) -> Result<()> {
+    if depth > MAX_CALL_DEPTH {
+        return Err(NvnError::BadRecord("calls are nested too deep"));
+    }
+    let mut reader = RecordChunk::new();
+    let mut pos = handle;
+    for _ in 0..MAX_RECORDS {
+        let (op, _arg, size) = reader.header(mem, pos)?;
+        match op {
+            OP_END => return Ok(()),
+            OP_JUMP => {
+                pos = jump_target(reader.payload(mem, pos, size)?)?;
+                continue;
+            }
+            OP_CALL => {
+                let h = jump_target(reader.payload(mem, pos, size)?)?;
+                scan_marks(mem, h, out, depth + 1)?;
+            }
+            op if orders_queues(op) => {
+                let body = reader.payload(mem, pos, size)?;
+                out.push(read_mark_raw(op, body));
+            }
+            _ => {}
+        }
+        pos += u64::from(size);
+    }
+    Err(NvnError::BadRecord("recording does not end"))
+}
+
+fn scan_marks_cached<M: GuestMem>(
+    cache: &mut RecCache,
+    mem: &M,
+    handle: u64,
+    out: &mut Vec<MarkOp>,
+    depth: u32,
+) -> Result<()> {
+    if cache.cached_queue_marks(handle, out) {
+        return Ok(());
+    }
+    if depth > MAX_CALL_DEPTH {
+        return Err(NvnError::BadRecord("calls are nested too deep"));
+    }
+    cache.scratch.readers[depth as usize].invalidate();
+    let mut pos = handle;
+    for _ in 0..MAX_RECORDS {
+        let (op, _arg, size) = cache.scratch.readers[depth as usize].header(mem, pos)?;
+        match op {
+            OP_END => return Ok(()),
+            OP_JUMP => {
+                let body = cache.scratch.readers[depth as usize].payload(mem, pos, size)?;
+                pos = jump_target(body)?;
+                continue;
+            }
+            OP_CALL => {
+                let body = cache.scratch.readers[depth as usize].payload(mem, pos, size)?;
+                let h = jump_target(body)?;
+                scan_marks_cached(cache, mem, h, out, depth + 1)?;
+            }
+            op if orders_queues(op) => {
+                let body = cache.scratch.readers[depth as usize].payload(mem, pos, size)?;
+                out.push(read_mark_raw(op, body));
+            }
+            _ => {}
+        }
+        pos += u64::from(size);
+    }
+    Err(NvnError::BadRecord("recording does not end"))
+}
+
 fn scan<M: GuestMem>(
     mem: &M,
     handle: u64,
@@ -48,18 +167,13 @@ fn scan<M: GuestMem>(
     if depth > MAX_CALL_DEPTH {
         return Err(NvnError::BadRecord("calls are nested too deep"));
     }
+    let mut reader = RecordChunk::new();
     let mut pos = handle;
     for _ in 0..MAX_RECORDS {
-        let mut h = [0u8; HEADER_BYTES as usize];
-        mem.read(pos, &mut h)?;
-        let op = u16::from_le_bytes([h[0], h[1]]);
-        let size = u32::from_le_bytes([h[4], h[5], h[6], h[7]]);
-        if size < HEADER_BYTES || size % 8 != 0 || size as usize > MAX_RECORD_BYTES {
-            return Err(NvnError::BadRecord("size"));
-        }
+        let (op, arg, size) = reader.header(mem, pos)?;
         match op {
             OP_END => return Ok(()),
-            OP_JUMP | OP_CALL => match Record::read(mem, pos)?.0 {
+            OP_JUMP | OP_CALL => match reader.read_with_header(mem, pos, op, arg, size)? {
                 Record::Jump(to) => {
                     pos = to;
                     continue;
@@ -73,7 +187,7 @@ fn scan<M: GuestMem>(
                 _ => return Err(NvnError::BadRecord("jump or call")),
             },
             op if orders_queues(op) => {
-                if let (Record::Ext(x), _) = Record::read(mem, pos)? {
+                if let Record::Ext(x) = reader.read_with_header(mem, pos, op, arg, size)? {
                     let m = match x.code {
                         ExtCode::FenceSync => MarkOp::FenceSync { sync: x.word64(0) },
                         ExtCode::SignalEvent => MarkOp::SignalEvent {
@@ -101,15 +215,12 @@ fn scan<M: GuestMem>(
 }
 
 /// Whether the operation of a header is one of the four extended records that order queues.
+#[inline]
 fn orders_queues(op: u16) -> bool {
-    [
-        ExtCode::FenceSync,
-        ExtCode::SignalEvent,
-        ExtCode::WaitSync,
-        ExtCode::WaitEvent,
-    ]
-    .iter()
-    .any(|c| *c as u16 == op)
+    op == ExtCode::FenceSync as u16
+        || op == ExtCode::SignalEvent as u16
+        || op == ExtCode::WaitSync as u16
+        || op == ExtCode::WaitEvent as u16
 }
 
 #[cfg(test)]
@@ -211,6 +322,19 @@ mod tests {
 
         assert_eq!(scanned.len(), 4, "{scanned:?}");
         assert_eq!(scanned, from_summary);
+
+        let mut cached_empty = Vec::new();
+        queue_marks_cached(&mut cache, &VecMem::new(0, 0), a, &mut cached_empty).unwrap();
+        assert_eq!(cached_empty, from_summary);
+
+        // Uncached parent calling a cached child hits the child's cached summary marks.
+        let e = BASE + 0x1000;
+        put(&mut m, e, &[wait(7), Record::Call(a), Record::End]);
+        let mut mixed = Vec::new();
+        queue_marks_cached(&mut cache, &m, e, &mut mixed).unwrap();
+        let mut uncached = Vec::new();
+        queue_marks(&m, e, &mut uncached).unwrap();
+        assert_eq!(mixed, uncached);
 
         // The places: the wait and the signal are records of the top level (the jump stays at the top level), the
         // fence is in the call at the top level, the wait sync in the call in that call.

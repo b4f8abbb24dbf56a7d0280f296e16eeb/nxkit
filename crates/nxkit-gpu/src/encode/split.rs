@@ -14,7 +14,7 @@
 use nxkit_metal::{Dependency, LoadAction, RenderPassDesc, Scope, Stages, StoreAction, Visibility};
 
 use super::EncodeCtx;
-use crate::detail::DrawDetail;
+use crate::detail::{DrawDetail, FrameDetail};
 
 /// A draw that only stores from its vertex stage.
 fn stores(d: &DrawDetail) -> bool {
@@ -36,10 +36,13 @@ pub(super) fn run_end(sh: &EncodeCtx<'_>, n: u32, end: u32) -> u32 {
 }
 
 /// Whether the draws `range` need splitting: a run of store draws with other draws around it.
-pub(super) fn needed(sh: &EncodeCtx<'_>, range: std::ops::Range<u32>) -> bool {
+pub(super) fn needed(detail: &FrameDetail, range: std::ops::Range<u32>) -> bool {
+    if !detail.has_discard_draws() {
+        return false;
+    }
     let (mut store, mut other) = (false, false);
     for n in range {
-        match sh.detail.draws.get(n as usize) {
+        match detail.draws.get(n as usize) {
             Some(d) if stores(d) => store = true,
             Some(d) if d.capture.is_none() => other = true,
             _ => {}

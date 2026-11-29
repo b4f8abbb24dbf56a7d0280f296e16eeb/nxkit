@@ -102,6 +102,23 @@ impl DataBuffer {
         Ok(())
     }
 
+    /// Zeroes `len` bytes starting at `offset`.
+    pub fn zero(&self, offset: u64, len: u64) -> Result<()> {
+        let end = offset
+            .checked_add(len)
+            .filter(|e| *e <= self.len)
+            .ok_or(MetalError::OutOfRange { addr: offset, len })?;
+        debug_assert!(end <= self.len);
+        if len > 0 {
+            // SAFETY: `[offset, end)` is inside the shared buffer (checked above).
+            unsafe {
+                let dst = self.raw.contents().cast::<u8>().add(offset as usize);
+                std::ptr::write_bytes(dst, 0, len as usize);
+            }
+        }
+        Ok(())
+    }
+
     /// Copies `out.len()` bytes from `offset`.
     pub fn read(&self, offset: u64, out: &mut [u8]) -> Result<()> {
         offset
@@ -124,6 +141,42 @@ impl DataBuffer {
     pub fn load_u32(&self, offset: u64) -> Result<u32> {
         let word = self.word(offset)?;
         Ok(word.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// Loads `dst.len()` contiguous `u32` words starting at `offset` with relaxed atomic loads into `dst`.
+    /// `offset` must be a multiple of 4.
+    pub fn load_u32_slice(&self, offset: u64, dst: &mut [u32]) -> Result<()> {
+        if dst.is_empty() {
+            return Ok(());
+        }
+        if !offset.is_multiple_of(4) {
+            return Err(MetalError::Invalid("an atomic word needs a 4 byte offset"));
+        }
+        let bytes = dst
+            .len()
+            .checked_mul(4)
+            .ok_or(MetalError::Invalid("u32 slice load overflow"))?;
+        offset
+            .checked_add(bytes as u64)
+            .filter(|e| *e <= self.len)
+            .ok_or(MetalError::OutOfRange {
+                addr: offset,
+                len: bytes as u64,
+            })?;
+        // SAFETY: `[offset, offset + bytes)` lies within `self.raw`, is 4-byte aligned, and shared memory may be
+        // updated atomically by the GPU while loaded relaxed on the CPU.
+        unsafe {
+            let base = self
+                .raw
+                .contents()
+                .cast::<u8>()
+                .add(offset as usize)
+                .cast::<std::sync::atomic::AtomicU32>();
+            for (i, out) in dst.iter_mut().enumerate() {
+                *out = (*base.add(i)).load(std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        Ok(())
     }
 
     /// ANDs `mask` into the u32 at `offset` with an atomic read-modify-write and returns the word before. A bit that the
@@ -158,6 +211,56 @@ impl DataBuffer {
         })
     }
 
+    /// Bitwise-ORs `blocks` blocks of `acc.len()` little-endian `u32` words spaced `stride_bytes` apart starting at
+    /// `offset` into `acc`, then zeroes those `acc.len()` words in each block.
+    pub fn drain_or_u32_blocks_strided(
+        &self,
+        offset: u64,
+        blocks: usize,
+        stride_bytes: usize,
+        acc: &mut [u32],
+    ) -> Result<()> {
+        if blocks == 0 || acc.is_empty() {
+            return Ok(());
+        }
+        if !offset.is_multiple_of(4) || !stride_bytes.is_multiple_of(4) {
+            return Err(MetalError::Invalid(
+                "u32 block drain needs 4 byte alignment",
+            ));
+        }
+        let block_bytes = acc
+            .len()
+            .checked_mul(4)
+            .ok_or(MetalError::Invalid("u32 block size overflow"))?;
+        if stride_bytes < block_bytes {
+            return Err(MetalError::Invalid("u32 drain stride smaller than block"));
+        }
+        let total_span = (blocks - 1)
+            .checked_mul(stride_bytes)
+            .and_then(|s| s.checked_add(block_bytes))
+            .ok_or(MetalError::Invalid("u32 total drain overflow"))?;
+        offset
+            .checked_add(total_span as u64)
+            .filter(|e| *e <= self.len)
+            .ok_or(MetalError::OutOfRange {
+                addr: offset,
+                len: total_span as u64,
+            })?;
+        // SAFETY: `[offset, offset + total_span)` is within `self.raw`, 4-byte aligned, and exclusively accessed.
+        unsafe {
+            let base = self.raw.contents().cast::<u8>().add(offset as usize);
+            for b in 0..blocks {
+                let ptr = base.add(b * stride_bytes);
+                let chunk = std::slice::from_raw_parts(ptr.cast::<u32>(), acc.len());
+                for (dst, &src) in acc.iter_mut().zip(chunk) {
+                    *dst |= u32::from_le(src);
+                }
+                std::ptr::write_bytes(ptr, 0, block_bytes);
+            }
+        }
+        Ok(())
+    }
+
     /// Bitwise-ORs `blocks` contiguous blocks of `acc.len()` little-endian `u32` words starting at `offset` into `acc`,
     /// then zeroes those bytes in place.
     pub fn drain_or_u32_blocks(&self, offset: u64, blocks: usize, acc: &mut [u32]) -> Result<()> {
@@ -171,28 +274,7 @@ impl DataBuffer {
             .len()
             .checked_mul(4)
             .ok_or(MetalError::Invalid("u32 block size overflow"))?;
-        let total_bytes = blocks
-            .checked_mul(block_bytes)
-            .ok_or(MetalError::Invalid("u32 total drain overflow"))?;
-        offset
-            .checked_add(total_bytes as u64)
-            .filter(|e| *e <= self.len)
-            .ok_or(MetalError::OutOfRange {
-                addr: offset,
-                len: total_bytes as u64,
-            })?;
-        // SAFETY: `[offset, offset + total_bytes)` is within `self.raw`, 4-byte aligned, and exclusively accessed.
-        unsafe {
-            let base = self.raw.contents().cast::<u8>().add(offset as usize);
-            let words = std::slice::from_raw_parts(base.cast::<u32>(), blocks * acc.len());
-            for chunk in words.chunks_exact(acc.len()) {
-                for (dst, &src) in acc.iter_mut().zip(chunk) {
-                    *dst |= u32::from_le(src);
-                }
-            }
-            std::ptr::write_bytes(base, 0, total_bytes);
-        }
-        Ok(())
+        self.drain_or_u32_blocks_strided(offset, blocks, block_bytes, acc)
     }
 }
 
@@ -221,6 +303,10 @@ mod tests {
         let mut zeroed = [0u8; 32];
         buf.read(16, &mut zeroed).unwrap();
         assert!(zeroed.iter().all(|&b| b == 0));
+        buf.write(8, &[0xabu8; 16]).unwrap();
+        buf.zero(8, 16).unwrap();
+        buf.read(8, &mut zeroed[..16]).unwrap();
+        assert!(zeroed[..16].iter().all(|&b| b == 0));
         assert!(matches!(
             buf.drain_or_u32_blocks(2, 1, &mut acc),
             Err(MetalError::Invalid(_))
@@ -228,6 +314,15 @@ mod tests {
         assert!(matches!(
             buf.drain_or_u32_blocks(48, 2, &mut acc),
             Err(MetalError::OutOfRange { .. })
+        ));
+        buf.write(0, &0x1122_3344u32.to_le_bytes()).unwrap();
+        buf.write(4, &0x5566_7788u32.to_le_bytes()).unwrap();
+        let mut slice = [0u32; 2];
+        buf.load_u32_slice(0, &mut slice).unwrap();
+        assert_eq!(slice, [0x1122_3344, 0x5566_7788]);
+        assert!(matches!(
+            buf.load_u32_slice(2, &mut slice),
+            Err(MetalError::Invalid(_))
         ));
     }
 }

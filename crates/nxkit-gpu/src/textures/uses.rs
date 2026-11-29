@@ -4,48 +4,138 @@ use nxkit_nvn::frame::{Cmd, Frame};
 use nxkit_nvn::passes::PassPlan;
 use nxkit_nvn::resource::TexId;
 
-use super::Use;
-use crate::fastmap::{FastMap, FastSet};
+use super::{FLAG_ATOMIC, FLAG_ATT, FLAG_FMT_VIEW, FLAG_IMG_WRITE, FLAG_PINNED, TextureStore, Use};
+use crate::detail::{CopyDetail, CopyKind};
+use crate::fastmap::FastMap;
+
+impl TextureStore {
+    /// True when `id` has already been marked `allow_views` (`format_viewed`).
+    #[inline]
+    pub(crate) fn is_format_viewed(&self, id: TexId) -> bool {
+        (self.flags.get(&id).copied().unwrap_or(0) & FLAG_FMT_VIEW) != 0
+    }
+
+    #[inline]
+    pub(super) fn is_attachment(&self, id: TexId) -> bool {
+        (self.flags.get(&id).copied().unwrap_or(0) & FLAG_ATT) != 0
+    }
+
+    #[inline]
+    pub(super) fn is_pinned(&self, id: TexId) -> bool {
+        (self.flags.get(&id).copied().unwrap_or(0) & FLAG_PINNED) != 0
+    }
+
+    #[inline]
+    pub(super) fn is_atomic(&self, id: TexId) -> bool {
+        (self.flags.get(&id).copied().unwrap_or(0) & FLAG_ATOMIC) != 0
+    }
+
+    /// Notes how the frame uses a texture. Call it for every texture before `ensure`.
+    pub(crate) fn note(&mut self, id: TexId, u: Use) {
+        let mut bits = 0u8;
+        if u.attachment {
+            bits |= FLAG_ATT;
+        }
+        if u.cpu_read || u.pin_native {
+            bits |= FLAG_PINNED;
+        }
+        if u.cpu_read {
+            bits |= FLAG_FMT_VIEW;
+        }
+        if u.atomic {
+            bits |= FLAG_ATOMIC | FLAG_FMT_VIEW;
+        }
+        if u.image_write {
+            bits |= FLAG_IMG_WRITE;
+        }
+        if u.format_view {
+            bits |= FLAG_FMT_VIEW;
+        }
+        if bits != 0 {
+            *self.flags.entry(id).or_insert(0) |= bits;
+        }
+    }
+}
+
+const MIRROR_BITS: u32 = 4 | 8;
+
+fn copy_needs_shader_write(copies: &[CopyDetail], idx: usize) -> bool {
+    copies.get(idx).is_some_and(|c| {
+        c.kind == CopyKind::TextureToTexture
+            && (c.size != c.dst_size || (c.flags & MIRROR_BITS) != 0)
+    })
+}
 
 /// How each texture of the frame is used. A texture is memoryless only when every attachment use says so and no
 /// command samples, copies, presents or reads it.
-pub(crate) fn collect_uses(frame: &Frame, plan: &PassPlan) -> FastMap<TexId, Use> {
-    let mut other: FastSet<TexId> = FastSet::default();
-    let mut read_back: FastSet<TexId> = FastSet::default();
-    for c in &frame.cmds {
-        match *c {
-            Cmd::Draw { reads, .. } => other.extend(frame.list(reads).iter().copied()),
-            Cmd::Dispatch { reads, writes } => {
-                other.extend(frame.list(reads).iter().copied());
-                other.extend(frame.list(writes).iter().copied());
-            }
-            Cmd::Copy { src, dst } => other.extend(src.into_iter().chain(dst)),
-            Cmd::Downsample { src, dst } => other.extend([src, dst]),
-            Cmd::Present(id) => {
-                other.insert(id);
-            }
-            Cmd::CpuRead(id) => {
-                other.insert(id);
-                read_back.insert(id);
-            }
-            _ => {}
-        }
-    }
-    let mut uses: FastMap<TexId, Use> = FastMap::default();
+pub(crate) fn collect_uses(
+    frame: &Frame,
+    plan: &PassPlan,
+    copies: &[CopyDetail],
+) -> FastMap<TexId, Use> {
+    let mut uses: FastMap<TexId, Use> = FastMap::with_capacity_and_hasher(256, Default::default());
     for a in &plan.attachments {
         let u = uses.entry(a.tex).or_insert(Use {
             attachment: true,
             memoryless: true,
-            cpu_read: false,
-            atomic: false,
+            ..Use::default()
         });
-        u.memoryless &= a.memoryless && !other.contains(&a.tex);
+        u.memoryless &= a.memoryless;
     }
-    for id in other {
-        uses.entry(id).or_default();
-    }
-    for id in read_back {
-        uses.entry(id).or_default().cpu_read = true;
+    let mut seen_other = [u32::MAX; 2048];
+    let mut note_other = |id: TexId, image_write: bool, cpu_read: bool| {
+        let slot = ((id.0.wrapping_mul(0x9e37_79b9)) >> 21) as usize;
+        if image_write || cpu_read || seen_other[slot] != id.0 {
+            seen_other[slot] = id.0;
+            let u = uses.entry(id).or_default();
+            u.memoryless = false;
+            u.image_write |= image_write;
+            if cpu_read {
+                u.cpu_read = true;
+                u.format_view = true;
+            }
+        }
+    };
+    let mut last_reads: Option<nxkit_nvn::frame::Span> = None;
+    let mut copy_idx = 0usize;
+    for c in &frame.cmds {
+        match *c {
+            Cmd::Draw { reads, .. } if reads.len > 0 => {
+                if Some(reads) != last_reads {
+                    last_reads = Some(reads);
+                    for &id in frame.list(reads) {
+                        note_other(id, false, false);
+                    }
+                }
+            }
+            Cmd::Draw { .. } => {}
+            Cmd::Dispatch { reads, writes } => {
+                for &id in frame.list(reads) {
+                    note_other(id, false, false);
+                }
+                for &id in frame.list(writes) {
+                    note_other(id, true, false);
+                }
+            }
+            Cmd::Copy { src, dst } => {
+                if let Some(id) = src {
+                    note_other(id, false, false);
+                }
+                if let Some(id) = dst {
+                    note_other(id, copy_needs_shader_write(copies, copy_idx), false);
+                }
+                copy_idx += 1;
+            }
+            Cmd::BufferCopy => copy_idx += 1,
+            Cmd::Downsample { src, dst } => {
+                note_other(src, false, false);
+                note_other(dst, copy_needs_shader_write(copies, copy_idx), false);
+                copy_idx += 1;
+            }
+            Cmd::Present(id) => note_other(id, false, false),
+            Cmd::CpuRead(id) => note_other(id, false, true),
+            _ => {}
+        }
     }
     uses
 }

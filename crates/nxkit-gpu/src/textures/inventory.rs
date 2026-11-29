@@ -445,9 +445,9 @@ impl TextureStore {
                     ..Flags::default()
                 },
             });
-            g.flags.attachment |= self.attachments.contains(id);
-            g.flags.cpu_read |= self.pinned.contains(id);
-            g.flags.atomic |= self.atomic.contains(id);
+            g.flags.attachment |= self.is_attachment(*id);
+            g.flags.cpu_read |= self.is_pinned(*id);
+            g.flags.atomic |= self.is_atomic(*id);
         }
         let mut bytes: FastMap<u64, u64> = FastMap::default();
         let texs: Vec<Tex> = gens
@@ -478,7 +478,7 @@ impl TextureStore {
                 desc: r.desc,
                 generation: r.generation,
                 bytes: bytes.get(&r.generation).copied().unwrap_or(0),
-                attachment: self.attachments.contains(id),
+                attachment: self.is_attachment(*id),
                 idle: self.frame.saturating_sub(
                     self.usage
                         .get(&r.generation)

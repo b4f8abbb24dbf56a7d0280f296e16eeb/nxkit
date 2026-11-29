@@ -18,10 +18,11 @@
 //! entries and no lock, no allocation.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use nxkit_metal::GuestMemory;
 
+mod compact;
 mod life;
 mod set;
 
@@ -42,6 +43,8 @@ pub(crate) fn locate<B: Backing>(
     Ok((mem, loc.offset))
 }
 
+#[cfg(test)]
+mod compact_tests;
 #[cfg(test)]
 mod tests;
 
@@ -234,8 +237,17 @@ pub struct PoolEntry<B: Backing> {
     pub end: u64,
     /// A new number for every registration.
     pub id: u64,
-    /// The buffer, shared with every snapshot that holds this entry.
+    /// The `NVNmemoryPoolFlags` of this registration.
+    pub flags: u32,
+    /// The buffer, shared with every snapshot that holds this entry or slab.
     pub buf: Arc<PoolBuffer<B>>,
+}
+
+impl<B: Backing> PoolEntry<B> {
+    /// The `NVNmemoryPoolFlags` of this registration.
+    pub fn flags(&self) -> u32 {
+        self.flags
+    }
 }
 
 impl<B: Backing> Clone for PoolEntry<B> {
@@ -244,8 +256,46 @@ impl<B: Backing> Clone for PoolEntry<B> {
             start: self.start,
             end: self.end,
             id: self.id,
+            flags: self.flags,
             buf: Arc::clone(&self.buf),
         }
+    }
+}
+
+const CHUNK_SHIFT: u32 = 21;
+const MAX_INDEX_CHUNKS: usize = 16_384;
+
+struct ChunkIndex {
+    base_chunk: u64,
+    starts: Box<[u32]>,
+}
+
+impl ChunkIndex {
+    fn build<B: Backing>(entries: &[PoolEntry<B>]) -> Option<Self> {
+        if entries.len() < 32 {
+            return None;
+        }
+        let min_chunk = entries[0].start >> CHUNK_SHIFT;
+        let max_chunk_excl = entries.last()?.end.div_ceil(1u64 << CHUNK_SHIFT);
+        let num_chunks = usize::try_from(max_chunk_excl.saturating_sub(min_chunk)).ok()?;
+        if num_chunks == 0 || num_chunks > MAX_INDEX_CHUNKS {
+            return None;
+        }
+        let mut starts = vec![0u32; num_chunks + 1];
+        let mut i = 0usize;
+        for (c, slot) in starts.iter_mut().enumerate() {
+            let boundary = (min_chunk + c as u64)
+                .checked_shl(CHUNK_SHIFT)
+                .unwrap_or(u64::MAX);
+            while i < entries.len() && entries[i].end <= boundary {
+                i += 1;
+            }
+            *slot = i as u32;
+        }
+        Some(Self {
+            base_chunk: min_chunk,
+            starts: starts.into_boxed_slice(),
+        })
     }
 }
 
@@ -253,6 +303,8 @@ impl<B: Backing> Clone for PoolEntry<B> {
 pub struct PoolSnapshot<B: Backing = GuestMemory> {
     generation: u64,
     entries: Vec<PoolEntry<B>>,
+    /// Lazy 2 MiB chunk index speeding up [`Self::find`] for snapshots with many pools.
+    chunk_index: OnceLock<Option<ChunkIndex>>,
     /// The page tables of the virtual memory pools at this flush: a texture there is read through them
     /// (`upload::sparse`).
     vpools: Option<Arc<nxkit_nvn::vspace::PageTables>>,
@@ -264,6 +316,7 @@ impl<B: Backing> PoolSnapshot<B> {
         Self {
             generation: 0,
             entries: Vec::new(),
+            chunk_index: OnceLock::new(),
             vpools: None,
         }
     }
@@ -284,11 +337,13 @@ impl<B: Backing> PoolSnapshot<B> {
             start: base,
             end,
             id: 0,
+            flags: 0,
             buf: Arc::new(buf),
         };
         Self {
             generation: 0,
             entries: vec![entry],
+            chunk_index: OnceLock::new(),
             vpools: None,
         }
     }
@@ -300,6 +355,7 @@ impl<B: Backing> PoolSnapshot<B> {
         Self {
             generation: self.generation,
             entries: self.entries.clone(),
+            chunk_index: OnceLock::new(),
             vpools: Some(vpools),
         }
     }
@@ -321,6 +377,27 @@ impl<B: Backing> PoolSnapshot<B> {
 
     /// The index of the pool that holds `va`.
     fn find(&self, va: u64) -> Option<usize> {
+        if let Some(idx) = self
+            .chunk_index
+            .get_or_init(|| ChunkIndex::build(&self.entries))
+        {
+            let off = (va >> CHUNK_SHIFT).checked_sub(idx.base_chunk)? as usize;
+            if off + 1 >= idx.starts.len() {
+                return None;
+            }
+            let lo = idx.starts[off] as usize;
+            let hi = (idx.starts[off + 1] as usize + 1).min(self.entries.len());
+            if lo >= hi {
+                return None;
+            }
+            if lo + 1 == hi {
+                let e = &self.entries[lo];
+                return (e.start <= va && va < e.end).then_some(lo);
+            }
+            let after = self.entries[lo..hi].partition_point(|e| e.start <= va);
+            let i = lo + after.checked_sub(1)?;
+            return (va < self.entries[i].end).then_some(i);
+        }
         let after = self.entries.partition_point(|e| e.start <= va);
         let i = after.checked_sub(1)?;
         (va < self.entries[i].end).then_some(i)

@@ -133,9 +133,13 @@ impl Em<'_> {
                 self.return_stmt(o)?;
             }
             Inst::Discard => {
-                self.line("discard_fragment();");
-                if self.kill() && self.func != 0 {
+                if self.kpass {
                     self.line(&format!("{} = true;", super::facts_ps::KILL));
+                } else {
+                    self.line("discard_fragment();");
+                    if self.kill() && self.func != 0 {
+                        self.line(&format!("{} = true;", super::facts_ps::KILL));
+                    }
                 }
                 self.return_default()?;
             }

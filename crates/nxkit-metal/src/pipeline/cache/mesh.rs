@@ -42,12 +42,18 @@ impl PipelineCache {
             d.setPayloadMemoryLength(desc.payload_bytes.max(16).next_multiple_of(16) as usize);
             if desc.object_threads != 0 {
                 d.setMaxTotalThreadsPerObjectThreadgroup(desc.object_threads as usize);
+                if desc.object_threads.is_multiple_of(32) {
+                    d.setObjectThreadgroupSizeIsMultipleOfThreadExecutionWidth(true);
+                }
             }
         }
         let mf = desc.mesh.0.function(desc.mesh.1)?;
         d.setMeshFunctionDescriptor(Some(&mf));
         if desc.mesh_threads != 0 {
             d.setMaxTotalThreadsPerMeshThreadgroup(desc.mesh_threads as usize);
+            if desc.mesh_threads.is_multiple_of(32) {
+                d.setMeshThreadgroupSizeIsMultipleOfThreadExecutionWidth(true);
+            }
         }
         let nop;
         let (flib, fname) = match desc.fragment {

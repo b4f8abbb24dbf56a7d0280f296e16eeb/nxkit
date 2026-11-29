@@ -231,7 +231,7 @@ impl TextureStore {
                     || r.desc.depth > 1
                     || matches!(r.desc.kind, TextureKind::Cube | TextureKind::CubeArray),
             });
-            s.pinned |= self.pinned.contains(id) || self.sup.sticky.contains(id);
+            s.pinned |= self.is_pinned(*id) || self.sup.sticky.contains(id);
             meta.entry(r.generation).or_insert((*id, r.desc));
         }
         let spans: Vec<Span> = spans.into_values().collect();

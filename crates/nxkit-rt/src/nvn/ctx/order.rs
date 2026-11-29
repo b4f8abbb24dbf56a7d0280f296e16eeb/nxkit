@@ -126,7 +126,7 @@ impl Gpu {
         handles: &[CommandHandle],
         origin_lower_left: bool,
     ) -> AbiResult<()> {
-        let mut front = self.lock();
+        let mut front = crate::nvn::frametime::sub(5, || self.lock());
         let mut gate = self.gate();
         let check = crate::nvn::cmdbuf::waits_recorded() || !gate.is_empty();
         if gateseq::active() {
@@ -155,7 +155,7 @@ impl Gpu {
                 },
             );
         }
-        let r = self.pump(&mut front, &mut gate);
+        let r = crate::nvn::frametime::sub(6, || self.pump(&mut front, &mut gate));
         let pre =
             if r.is_ok() && gate.on && gate.held.iter().filter(|h| h.queue == queue).count() == 1 {
                 gate.held.iter().find(|h| h.queue == queue).and_then(|h| {
@@ -170,20 +170,46 @@ impl Gpu {
             };
         drop(gate);
         if let Some((pre_handles, pre_origin)) = pre {
-            let deferred = self.backend.prewalk(queue, &pre_handles, pre_origin);
-            let qos = nxkit_hos::sys::current_qos();
-            let bg = deferred.map(|run| {
-                let b: Box<dyn FnOnce() + Send + '_> = Box::new(move || {
+            if let Some(bg) = self
+                .backend
+                .prewalk_owned(queue, pre_handles.clone(), pre_origin)
+            {
+                let qos = nxkit_hos::sys::current_qos();
+                self.prewalk_worker.spawn_bg(Box::new(move || {
                     if let Some(q) = qos {
                         nxkit_hos::sys::set_current_qos(q);
                     }
-                    run();
+                    bg();
+                }));
+                drop(front);
+                let front_arc = std::sync::Arc::clone(&self.front);
+                let waiters = std::sync::Arc::clone(&self.front_waiters);
+                let dirty = std::sync::Arc::clone(&self.writes_dirty);
+                let q = queue as usize;
+                crate::nvn::frametime::sub(7, || {
+                    self.predecode_worker.spawn_bg(Box::new(move || {
+                        if let Some(q_qos) = qos {
+                            nxkit_hos::sys::set_current_qos(q_qos);
+                        }
+                        if waiters.load(Ordering::Acquire) != 0 || dirty.load(Ordering::Acquire) {
+                            return;
+                        }
+                        let mut guard = front_arc.lock().unwrap_or_else(PoisonError::into_inner);
+                        if waiters.load(Ordering::Acquire) != 0 || dirty.load(Ordering::Acquire) {
+                            return;
+                        }
+                        let _ = guard.predecode_on_cancellable(q, &pre_handles, &waiters);
+                    }));
                 });
-                b
-            });
-            self.prewalk_worker.run_with(bg, || {
-                let _ = front.predecode_on(queue as usize, &pre_handles);
-            });
+            } else {
+                let _ = crate::nvn::frametime::sub(7, || {
+                    front.predecode_on(queue as usize, &pre_handles)
+                });
+                drop(front);
+                if let Some(deferred) = self.backend.prewalk(queue, &pre_handles, pre_origin) {
+                    deferred();
+                }
+            }
         }
         r
     }

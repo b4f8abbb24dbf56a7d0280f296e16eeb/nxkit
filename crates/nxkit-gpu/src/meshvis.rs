@@ -122,7 +122,8 @@ fn guest_offset(guest: &GuestSpace, addr: u64, bytes: u64) -> Option<u64> {
     (off.checked_add(bytes)? <= map.len()).then_some(off)
 }
 
-/// The plan of a frame, None when the category is off or the frame is not sampled.
+/// The plan of a frame, None when both `meshvis` and `force` are off or there are no mesh draws.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn plan(
     frame_no: u64,
     frame: &Frame,
@@ -131,14 +132,18 @@ pub(crate) fn plan(
     ords: &[Ordinal],
     textures: &FastMap<TexId, Res>,
     guest: &GuestSpace,
+    force: bool,
 ) -> Option<Plan> {
-    if !crate::diag("meshvis") || !detail.draws.iter().any(|d| d.args.is_mesh()) {
+    let diag_on = crate::diag("meshvis");
+    if !(diag_on || force) || !detail.has_mesh_draws() {
         return None;
     }
-    static MESH_FRAMES: AtomicU64 = AtomicU64::new(0);
-    let earlier = MESH_FRAMES.fetch_add(1, Ordering::Relaxed);
-    if !is_sampled(earlier, frame_no, crate::knob("meshvisall")) {
-        return None;
+    if diag_on {
+        static MESH_FRAMES: AtomicU64 = AtomicU64::new(0);
+        let earlier = MESH_FRAMES.fetch_add(1, Ordering::Relaxed);
+        if !force && !is_sampled(earlier, frame_no, crate::knob("meshvisall")) {
+            return None;
+        }
     }
     let att = |tex: TexId| {
         let (format, width, height) = textures.get(&tex).map_or_else(
@@ -152,7 +157,13 @@ pub(crate) fn plan(
             height,
         }
     };
-    let key = |k: Option<&std::sync::Arc<str>>| k.map_or_else(|| "-".to_owned(), |k| k.to_string());
+    let key = |k: Option<&std::sync::Arc<str>>| {
+        if diag_on {
+            k.map_or_else(|| "-".to_owned(), |k| k.to_string())
+        } else {
+            String::new()
+        }
+    };
     let mut infos = Vec::new();
     let mut entries = Vec::new();
     for (pi, p) in passes.passes.iter().enumerate() {
@@ -170,14 +181,18 @@ pub(crate) fn plan(
             let Some(d) = detail.draws.get(ord as usize).filter(|d| d.args.is_mesh()) else {
                 continue;
             };
-            let (kind, work, indirect) = match d.args {
-                DrawArgs::MeshTasksIndirect { indirect } => (
-                    Kind::MeshIndirect,
-                    Source::Record(guest_offset(guest, indirect, 4)),
-                    indirect,
-                ),
-                DrawArgs::MeshTasks { count, .. } => (Kind::Mesh, Source::Direct(count), 0),
-                _ => continue,
+            let (kind, work, indirect) = if diag_on {
+                match d.args {
+                    DrawArgs::MeshTasksIndirect { indirect } => (
+                        Kind::MeshIndirect,
+                        Source::Record(guest_offset(guest, indirect, 4)),
+                        indirect,
+                    ),
+                    DrawArgs::MeshTasks { count, .. } => (Kind::Mesh, Source::Direct(count), 0),
+                    _ => continue,
+                }
+            } else {
+                (Kind::Mesh, Source::Direct(0), 0)
             };
             entries.push(Entry {
                 pass: pi,
@@ -190,7 +205,7 @@ pub(crate) fn plan(
                 indirect,
             });
         }
-        if entries.len() > before {
+        if diag_on && entries.len() > before {
             let mut info = PassInfo {
                 index: pi,
                 colours: Vec::new(),
@@ -205,22 +220,30 @@ pub(crate) fn plan(
             infos.push(info);
         }
     }
-    let with_mesh: BTreeSet<usize> = entries.iter().map(|e| e.pass).collect();
-    let mesh_of = |pi: usize| {
-        if with_mesh.contains(&pi) {
-            entries.iter().filter(|e| e.pass == pi).count() as u32
-        } else {
-            0
-        }
+    let events = if diag_on {
+        let with_mesh: BTreeSet<usize> = entries.iter().map(|e| e.pass).collect();
+        let mesh_of = |pi: usize| {
+            if with_mesh.contains(&pi) {
+                entries.iter().filter(|e| e.pass == pi).count() as u32
+            } else {
+                0
+            }
+        };
+        timeline::collect(frame, passes, detail, ords, &mesh_of)
+    } else {
+        Vec::new()
     };
-    let events = timeline::collect(frame, passes, detail, ords, &mesh_of);
     Some(Plan {
         frame: frame_no,
         passes: infos,
         live: Mutex::new((0..entries.len()).map(|_| Live::default()).collect()),
         entries,
         events,
-        knobs: crate::diag::knobs_on(),
+        knobs: if diag_on {
+            crate::diag::knobs_on()
+        } else {
+            Vec::new()
+        },
         base: 0,
         limit: 0,
         at: FastMap::default(),
@@ -330,6 +353,33 @@ impl Plan {
         out
     }
 
+    /// Lightweight summary of encoded mesh draws for non-blocking flicker diagnostics.
+    pub(crate) fn summary(
+        &self,
+        shared: &dyn Fn(u32) -> bool,
+        samples: &dyn Fn(u64) -> Option<u64>,
+    ) -> crate::probe::MeshSummary {
+        let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut out = crate::probe::MeshSummary {
+            draws: self.entries.len() as u32,
+            ..Default::default()
+        };
+        for (i, e) in self.entries.iter().enumerate().take(self.limit) {
+            if shared(e.ord) || !live.get(i).is_some_and(|l| l.encoded) {
+                continue;
+            }
+            if let Some(s) = samples(u64::from(self.base) + i as u64) {
+                out.total_samples = out.total_samples.saturating_add(s);
+                if s > 0 {
+                    out.nonzero_draws += 1;
+                } else {
+                    out.zero_draws += 1;
+                }
+            }
+        }
+        out
+    }
+
     /// The text of the frame. `shared` tells whether the game's report counts a draw (by ordinal), `samples` gives the
     /// count of an offset index of the plan and `record` the workgroup count at an offset in guest memory. Runs after
     /// the GPU finished the frame.
@@ -399,6 +449,13 @@ impl crate::probe::MeshCounts for Plan {
     }
     fn encoded(&self, ord: u32) {
         Plan::encoded(self, ord);
+    }
+    fn summary(
+        &self,
+        shared: &dyn Fn(u32) -> bool,
+        samples: &dyn Fn(u64) -> Option<u64>,
+    ) -> crate::probe::MeshSummary {
+        Plan::summary(self, shared, samples)
     }
     fn report(
         &self,

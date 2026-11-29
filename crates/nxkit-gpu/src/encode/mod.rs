@@ -25,6 +25,8 @@ pub(crate) struct EncodeCtx<'a> {
     pub(crate) prof: Option<&'a dyn crate::probe::PassClock>,
     /// The hooks of the analyses (`crate::probe`).
     pub(crate) probes: &'a crate::probe::Probes,
+    /// Pre-prepared draws for mega render passes (`encode::preprep`).
+    pub(crate) prepped: &'a PreppedPasses,
 }
 
 impl<'a> std::ops::Deref for EncodeCtx<'a> {
@@ -62,8 +64,10 @@ mod blocks;
 mod diag;
 mod emit;
 mod partial;
+mod preprep;
 mod setup;
 mod split;
+mod tail;
 #[cfg(test)]
 mod tests;
 mod tracker;
@@ -71,6 +75,7 @@ mod tracker;
 use diag::*;
 pub(crate) use emit::ChunkScratch;
 use emit::*;
+pub(crate) use preprep::{PreppedPasses, adjust_weights as preprep_weights, prepare_mega_passes};
 use setup::*;
 use tracker::*;
 
@@ -91,40 +96,51 @@ impl Tables {
             vertex: ArgumentTable::new(ctx, 31, 0)?,
             fragment: ArgumentTable::new(ctx, 31, 0)?,
             object: ArgumentTable::new(ctx, 31, 0)?,
-            copy: ArgumentTable::new(ctx, 31, 2)?,
+            copy: ArgumentTable::new(ctx, 31, 4)?,
         })
     }
 }
 
-pub(super) fn draw_range(sh: &EncodeCtx<'_>, pass: &Pass) -> std::ops::Range<u32> {
-    let first = sh
-        .ordinals
-        .get(pass.cmds.start as usize)
-        .map_or(0, |o| o.draw);
-    let end = sh
-        .ordinals
+pub(super) fn range_draws(
+    ordinals: &[crate::ordinal::Ordinal],
+    pass: &Pass,
+) -> std::ops::Range<u32> {
+    let first = ordinals.get(pass.cmds.start as usize).map_or(0, |o| o.draw);
+    let end = ordinals
         .get(pass.cmds.end as usize)
         .map_or(first, |o| o.draw);
     first..end.max(first)
 }
 
+pub(super) fn draw_range(sh: &EncodeCtx<'_>, pass: &Pass) -> std::ops::Range<u32> {
+    range_draws(sh.ordinals, pass)
+}
+
 /// Which draws of `range` (the draws of `pass`) a false render condition leaves out, by their place in the range.
 /// None when the frame has no such command.
-fn disabled_draws(
-    sh: &EncodeCtx<'_>,
+pub(super) fn disabled_in_pass(
+    frame: &nxkit_nvn::frame::Frame,
     pass: &Pass,
     range: &std::ops::Range<u32>,
 ) -> Option<Vec<bool>> {
-    if sh.frame.disabled.is_empty() {
+    if frame.disabled.is_empty() {
         return None;
     }
     let off: Vec<bool> = pass
         .cmds
         .clone()
-        .filter(|i| matches!(sh.frame.cmds.get(*i as usize), Some(Cmd::Draw { .. })))
-        .map(|i| sh.frame.skips(i))
+        .filter(|i| matches!(frame.cmds.get(*i as usize), Some(Cmd::Draw { .. })))
+        .map(|i| frame.skips(i))
         .collect();
     (off.len() == range.len() && off.contains(&true)).then_some(off)
+}
+
+pub(super) fn disabled_draws(
+    sh: &EncodeCtx<'_>,
+    pass: &Pass,
+    range: &std::ops::Range<u32>,
+) -> Option<Vec<bool>> {
+    disabled_in_pass(sh.frame, pass, range)
 }
 
 /// Whether draw `n` is a transform feedback capture, which `feedback::run` encodes before its pass.
@@ -147,6 +163,9 @@ pub(crate) fn render_pass(
     pass: &Pass,
     stats: &mut EncodeStats,
 ) {
+    if sh.clear_fold.skips(index) {
+        return;
+    }
     cs.memo.reset();
     let range = draw_range(sh, pass);
     DIAG_PASS.with(|c| c.set(index));
@@ -168,35 +187,7 @@ pub(crate) fn render_pass(
             stats.skip_draw(sh.detail.draws.get(n as usize).map(|d| &d.args), why);
         }
     };
-    if crate::diag("barr") && crate::diag::sampled() {
-        let known: std::collections::HashSet<TexId> = sh
-            .plan
-            .reads_of(pass)
-            .iter()
-            .copied()
-            .chain(sh.plan.attachments_of(pass).iter().map(|a| a.tex))
-            .collect();
-        let mut missing: std::collections::BTreeSet<TexId> = std::collections::BTreeSet::new();
-        let mut bound = 0usize;
-        for n in range.clone() {
-            if let Some(d) = sh.detail.draws.get(n as usize) {
-                for t in d.textures.iter().filter(|t| t.handle != 0) {
-                    bound += 1;
-                    if let Some(id) = crate::diag::texture_of(t.handle)
-                        && !known.contains(&id)
-                    {
-                        missing.insert(id);
-                    }
-                }
-            }
-        }
-        eprintln!(
-            "DIAG barr pass {index} cmds {:?} draws {} bound {bound} planner_reads {} missing {missing:?}",
-            pass.cmds,
-            range.len(),
-            sh.plan.reads_of(pass).len()
-        );
-    }
+    pass_barr_diag(sh, index, pass, &range);
     // The transform feedback captures of the pass run before it: they draw nothing into its targets, and a draw of
     // the pass may read what they write (`feedback`).
     let captures: Vec<u32> = if sh.has_captures {
@@ -214,37 +205,8 @@ pub(crate) fn render_pass(
             stats,
         );
     }
-    let s = setup(sh, pass);
-    if sh
-        .plan
-        .attachments_of(pass)
-        .iter()
-        .any(|a| crate::watched(a.tex))
-    {
-        static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        if SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 40 {
-            let atts: Vec<_> = sh
-                .plan
-                .attachments_of(pass)
-                .iter()
-                .map(|a| {
-                    (
-                        a.tex,
-                        a.slot,
-                        sh.textures
-                            .get(&a.tex)
-                            .map(|r| (r.desc.width, r.desc.height, r.desc.format)),
-                    )
-                })
-                .collect();
-            eprintln!(
-                "DIAG watch pass {index} cmds {:?} draws {} setup {:?} atts {atts:?}",
-                pass.cmds,
-                range.len(),
-                s.as_ref().err()
-            );
-        }
-    }
+    let s = setup(sh, index, pass);
+    pass_watch_diag(sh, index, pass, &range, s.as_ref().err());
     let mut s = match s {
         Ok(s) => s,
         Err(why) => return lost(stats, why),
@@ -269,19 +231,20 @@ pub(crate) fn render_pass(
             return lost(stats, Skip::Copy);
         }
     }
-    // The GPU driven draws of the pass get their copied arguments before the pass starts.
-    let pre = crate::indirect::prepass(
+    let tails = sh.pass_merge.tails(index);
+    let pre = tail::prepass_with_tails(
         sh,
         cb,
         &tables.vertex,
         scratch,
-        sh.queries,
+        index,
         range.clone(),
+        tails,
         stats,
     );
     // The draws of a slot of the GPU counters count their samples (`queries`).
     let vis = sh.queries.and_then(|q| Some((q, q.pass(index)?)));
-    let visibility = vis.as_ref().map(|(_, v)| v.buffer);
+    let visibility = tail::visibility_buffer(sh, index, tails);
     // The temporal upscale encodes its own passes in place of the first draw (`tupscale`). The pass then loads colour 0.
     let replaced = !range.is_empty()
         && sh
@@ -292,7 +255,7 @@ pub(crate) fn render_pass(
     // A pass with draws that only store from their vertex stage between other draws is split around them (`split`).
     let resume = if !replaced
         && !crate::diag::knob_on(crate::diag::KnobBits::NO_SPLIT)
-        && split::needed(sh, range.clone())
+        && split::needed(sh.detail, range.clone())
     {
         split::descs(&s.desc).map(|(first, again)| {
             s.desc = first;
@@ -342,61 +305,60 @@ pub(crate) fn render_pass(
             }
         ));
     }
-    if let Some(dep) = sh.barriers.before.get(index).copied().flatten()
-        && rp.encode(&RenderCommand::Depend(dep)).is_err()
-    {
-        stats.skipped[Skip::Encode as usize] += 1;
+    // Coalesce texture, patch, upscale, block-load, and GPU-driven indirect barriers before encoding draws.
+    let mut entry = [None; 5];
+    let mut entry_len = 0usize;
+    let mut push_dep = |d| push_render_barrier(&mut entry, &mut entry_len, d);
+    if let Some(dep) = sh.barriers.before.get(index).copied().flatten() {
+        push_dep(dep);
     }
-    if patch
-        .as_ref()
-        .is_some_and(|a| a.flags & nxkit_patch_abi::PASS_BARRIER != 0)
-        && rp
-            .encode(&RenderCommand::Depend(crate::patch::full_barrier()))
-            .is_err()
-    {
-        stats.skipped[Skip::Encode as usize] += 1;
+    if patch.is_some_and(|a| a.flags & nxkit_patch_abi::PASS_BARRIER != 0) {
+        push_dep(crate::patch::full_barrier());
     }
-    if replaced
-        && rp
-            .encode(&RenderCommand::Depend(crate::tupscale::LOAD_AFTER_COPY))
-            .is_err()
-    {
-        stats.skipped[Skip::Encode as usize] += 1;
+    if replaced {
+        push_dep(crate::tupscale::LOAD_AFTER_COPY);
     }
     if has_block_loads {
-        let dep = Dependency {
+        let after = Stages::BLIT;
+        let before = Stages::FRAGMENT;
+        push_dep(Dependency {
             scope: Scope::FromEarlierPasses,
-            after: Stages::BLIT,
-            before: Stages::FRAGMENT,
+            after,
+            before,
             visibility: Visibility::Device,
-        };
-        if rp.encode(&RenderCommand::Depend(dep)).is_err() {
-            stats.skipped[Skip::Encode as usize] += 1;
-        }
+        });
     }
-    // The barrier planner follows textures only, and it holds the vertex and fragment stages. An indirect draw reads
-    // arguments that a dispatch or a copy wrote (culling), the pre-pass wrote the copies, and a task or mesh shader
-    // reads storage buffers and textures in stages that the planner does not hold. Such a pass waits for them.
+    let mut indirect_barrier = true;
     if pre.gpu_driven {
-        let dep = Dependency {
-            scope: Scope::FromEarlierPasses,
-            after: Stages::DISPATCH | Stages::BLIT | Stages::FRAGMENT,
-            before: Stages::VERTEX | Stages::OBJECT | Stages::MESH,
-            visibility: Visibility::Device,
+        let after = if sh.fragment_wrote_before(index) {
+            Stages::DISPATCH | Stages::BLIT | Stages::FRAGMENT
+        } else {
+            Stages::DISPATCH | Stages::BLIT
         };
-        match rp.encode(&RenderCommand::Depend(dep)) {
-            Ok(()) => stats.barriers_emitted += 1,
-            Err(_) => stats.skipped[Skip::Encode as usize] += 1,
-        }
+        let before = Stages::VERTEX | Stages::OBJECT | Stages::MESH;
+        push_dep(Dependency {
+            scope: Scope::FromEarlierPasses,
+            after,
+            before,
+            visibility: Visibility::Device,
+        });
     } else if let Some(before) = pre.cond_stages {
-        let dep = Dependency {
+        push_dep(Dependency {
             scope: Scope::FromEarlierPasses,
             after: Stages::DISPATCH,
             before,
             visibility: Visibility::Device,
-        };
-        match rp.encode(&RenderCommand::Depend(dep)) {
-            Ok(()) => stats.barriers_emitted += 1,
+        });
+    } else {
+        indirect_barrier = false;
+    }
+    for dep in entry[..entry_len].iter().flatten() {
+        match rp.encode(&RenderCommand::Depend(*dep)) {
+            Ok(()) if indirect_barrier => {
+                stats.barriers_emitted += 1;
+                indirect_barrier = false;
+            }
+            Ok(()) => {}
             Err(_) => stats.skipped[Skip::Encode as usize] += 1,
         }
     }
@@ -412,22 +374,11 @@ pub(crate) fn render_pass(
     // The visibility offset that counts now, None while nothing counts.
     let mut counting: Option<u64> = None;
     // The partial clears of the pass, each before the draw it precedes (`partial`).
-    let clears = partial::partial_clears(sh.frame, pass, range.start);
-    let mut next_clear = 0;
-    let mut clears_before =
-        |rp: &mut RenderPass<'_>, tr: &mut Tracker, stats: &mut EncodeStats, n: u32| {
-            while let Some(&(_, cmd)) = clears.get(next_clear).filter(|(at, _)| *at <= n) {
-                next_clear += 1;
-                if sh.frame.skips(cmd) {
-                    stats.render_cond_other += 1;
-                    continue;
-                }
-                partial::encode(sh, &s.pc, rp, tr, cmd, stats);
-            }
-        };
+    let mut clears = partial::PartialQueue::new(sh.frame, pass, range.start, &s.promoted_clears);
+    let prepped_pass = sh.prepped.get(&index);
     let mut n = range.start;
     while n < range.end {
-        clears_before(&mut rp, &mut tr, stats, n);
+        clears.encode_before(sh, &s.pc, &mut rp, &mut tr, stats, n);
         if replaced && n == range.start {
             n += 1;
             continue;
@@ -497,6 +448,9 @@ pub(crate) fn render_pass(
             stats.render_passes += 1;
             let _ = rp.encode(&RenderCommand::Depend(split::barrier()));
             tr = Tracker::new(s.pc.size);
+            if sh.clear_fold.skips(index) {
+                return;
+            }
             cs.memo.reset();
             counting = None;
             n = m;
@@ -508,7 +462,7 @@ pub(crate) fn render_pass(
             .filter(|r| {
                 n + r.draws <= range.end && !crate::diag::skip_list_on() && !crate::patch::draw_on()
             })
-            .filter(|r| !clears.iter().any(|&(at, _)| at > n && at < n + r.draws))
+            .filter(|r| !clears.has_between(n, n + r.draws))
             .filter(|r| !(n..n + r.draws).any(|d| is_capture(sh, d)))
             && (n..n + run.draws).all(|d| {
                 !is_off(d)
@@ -522,25 +476,55 @@ pub(crate) fn render_pass(
             n += run.draws;
             continue;
         }
-        draw_counted(
-            sh,
-            &s.pc,
-            &mut rp,
-            &mut tr,
-            scratch,
-            &mut cs.memo,
-            &mut cs.stages,
-            &pre,
-            &tables.object,
-            vis.as_ref(),
-            &counts,
-            &mut counting,
-            n,
-            stats,
-        );
+        if let Some(prep) = prepped_pass.and_then(|p| p.get(n)) {
+            preprep::draw_counted(
+                sh,
+                &s.pc,
+                &mut rp,
+                &mut tr,
+                &pre,
+                &tables.object,
+                vis.as_ref(),
+                &counts,
+                &mut counting,
+                prep,
+                n,
+                stats,
+            );
+        } else {
+            draw_counted(
+                sh,
+                &s.pc,
+                &mut rp,
+                &mut tr,
+                scratch,
+                &mut cs.memo,
+                &mut cs.stages,
+                &pre,
+                &tables.object,
+                vis.as_ref(),
+                &counts,
+                &mut counting,
+                n,
+                stats,
+            );
+        }
         n += 1;
     }
-    clears_before(&mut rp, &mut tr, stats, range.end);
+    clears.encode_before(sh, &s.pc, &mut rp, &mut tr, stats, range.end);
+    tail::encode_merged_tails(
+        sh,
+        &s.pc,
+        &mut rp,
+        &mut tr,
+        scratch,
+        cs,
+        &pre,
+        &tables.object,
+        &mut counting,
+        tails,
+        stats,
+    );
     if let Some(p) = sh.prof {
         p.end_pass_render(&mut rp, index);
     }

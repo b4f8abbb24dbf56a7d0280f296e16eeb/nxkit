@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use crate::analyse::Analyser;
 use crate::cache::{CacheStats, RecCache};
 use crate::cmdbuf::{CommandBuffer, CommandHandle};
-use crate::decode::{Ctx, State, summary};
+use crate::decode::{Ctx, State, summary, summary_in_place};
 use crate::descriptors::Descriptors;
 use crate::error::{NvnError, Result};
 use crate::frame::{Cmd, CmdStream, Frame};
@@ -296,6 +296,7 @@ impl<S: GpuSpace, M: GuestMem> FrontEnd<S, M> {
     /// The state that the recording leaves stays with the queue and is the inherited state of its next submit, as on
     /// the GPU. A recording that fails to decode leaves the state of the queue as it was.
     pub fn submit_on(&mut self, queue: usize, handle: CommandHandle) -> Result<()> {
+        self.cache.scratch.invalidate_readers();
         let cx = Ctx {
             mem: &self.mem,
             table: &self.table,
@@ -303,7 +304,7 @@ impl<S: GpuSpace, M: GuestMem> FrontEnd<S, M> {
         };
         let inherited = self.queues.entry(queue).or_default();
         let t0 = std::time::Instant::now();
-        let i = summary(&mut self.cache, &cx, handle.0, inherited, 0)?;
+        let i = summary_in_place(&mut self.cache, &cx, handle.0, inherited, 0)?;
         decode_diag(
             t0.elapsed().as_nanos() as u64,
             self.cache.stats,
@@ -356,7 +357,7 @@ impl<S: GpuSpace, M: GuestMem> FrontEnd<S, M> {
             desc: &self.descriptors,
         };
         let inherited = self.queues.entry(queue).or_default();
-        let i = summary(&mut self.cache, &cx, handle.0, inherited, 0)?;
+        let i = summary_in_place(&mut self.cache, &cx, handle.0, inherited, 0)?;
         let s = self
             .cache
             .entry(handle.0, i)
@@ -413,7 +414,7 @@ impl<S: GpuSpace, M: GuestMem> FrontEnd<S, M> {
         out: &mut Vec<MarkOp>,
     ) -> Result<()> {
         for h in handles {
-            crate::decode::queue_marks(&self.mem, h.0, out)?;
+            crate::decode::queue_marks_cached(&mut self.cache, &self.mem, h.0, out)?;
         }
         Ok(())
     }

@@ -252,6 +252,80 @@ fn a_range_that_is_never_for_its_own_reasons_does_not_unteach_the_key() {
 }
 
 #[test]
+fn adopt_upgrades_existing_watch_candidate_when_key_learns_snapshot() {
+    let k = key(9, 1, 0x40);
+    let mut st = State::default();
+    st.watch_read_only(SUM, 0x40);
+    st.watch_read_only(SUM + 0x1000, 0x40);
+    st.adopt(&[binding(SUM, 0x40, k), binding(SUM + 0x1000, 0x40, k)]);
+    assert_eq!(st.cands[&SUM].learn.class(), Class::Watch);
+    assert_eq!(st.cands[&(SUM + 0x1000)].learn.class(), Class::Watch);
+    let c = st.cands.get_mut(&SUM).unwrap();
+    c.learn.set(Class::Snapshot);
+    c.hits = SNAPSHOT_HITS;
+    st.push_keys(SUM);
+    st.adopt(&[binding(SUM + 0x1000, 0x40, k)]);
+    assert_eq!(st.cands[&(SUM + 0x1000)].learn.class(), Class::Snapshot);
+}
+
+#[test]
+fn no_wb_does_not_propagate_across_sibling_addresses_with_same_key() {
+    let k = key(7, 2, 0x1040);
+    let mut st = State::default();
+    st.candidate(SUM, 0x1040);
+    st.candidate(SUM + 0x2000, 0x1040);
+    st.adopt(&[binding(SUM, 0x1040, k), binding(SUM + 0x2000, 0x1040, k)]);
+    {
+        let c = st.cands.get_mut(&SUM).unwrap();
+        c.learn.set(Class::Merge);
+        c.wb_clobbers = WB_CLOBBER_LIMIT;
+    }
+    st.cands
+        .get_mut(&(SUM + 0x2000))
+        .unwrap()
+        .learn
+        .set(Class::Merge);
+    st.push_keys(SUM);
+    st.adopt(&[
+        binding(SUM + 0x2000, 0x1040, k),
+        binding(SUM + 0x4000, 0x1040, k),
+    ]);
+    assert!(st.cands[&SUM].is_no_wb());
+    assert!(!st.cands[&(SUM + 0x2000)].is_no_wb());
+    assert!(!st.cands[&(SUM + 0x4000)].is_no_wb());
+}
+
+#[test]
+fn watch_fast_probes_catches_8_frame_periodic_write_immediately() {
+    let g = Guest(RefCell::new(vec![0; 0x400]));
+    let mut st = State::default();
+    st.watch_read_only(SUM, 0x40);
+    for fence in 1..=7u64 {
+        let f = st.flush(
+            fence,
+            &[(SUM, 0x40)],
+            &|r| vec![false; r.len()],
+            &|| Vec::new(),
+            &|a, b| g.read(a, b),
+        );
+        assert!(f.watching && !f.sampling);
+        st.before_wait(fence, &|a, b| g.read(a, b));
+        assert_eq!(st.cands[&SUM].learn.class(), Class::Watch);
+    }
+    let f8 = st.flush(
+        8,
+        &[(SUM, 0x40)],
+        &|r| vec![false; r.len()],
+        &|| Vec::new(),
+        &|a, b| g.read(a, b),
+    );
+    assert!(f8.watching && !f8.sampling);
+    g.set(SUM + 4, &[7]);
+    st.before_wait(8, &|a, b| g.read(a, b));
+    assert_eq!(st.cands[&SUM].learn.class(), Class::Snapshot);
+}
+
+#[test]
 fn the_distinct_bindings_of_a_frame_are_found_once_and_keyed_by_block() {
     let mut detail = FrameDetail::default();
     let prog: Arc<str> = Arc::from("prog");
@@ -280,8 +354,8 @@ fn the_distinct_bindings_of_a_frame_are_found_once_and_keyed_by_block() {
 fn a_range_that_passed_the_check_against_other_uses_is_trusted_for_a_while() {
     let g = Guest(RefCell::new(vec![0; 0x400]));
     let mut st = State::default();
-    st.watch_read_only(SUM, 0x40);
-    st.cands.get_mut(&SUM).unwrap().learn.set(Class::Snapshot);
+    st.candidate(SUM, 0x40);
+    st.cands.get_mut(&SUM).unwrap().learn.set(Class::Rename);
     let flush = |st: &mut State, others: &BlockedBy| {
         let fence = st.frame + 1;
         st.flush(fence, &[(SUM, 0x40)], others, &|| Vec::new(), &|a, b| {

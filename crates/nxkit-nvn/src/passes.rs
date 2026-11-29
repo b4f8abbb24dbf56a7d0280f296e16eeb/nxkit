@@ -382,7 +382,8 @@ impl PassPlan {
         Self::default()
     }
 
-    pub(crate) fn clear(&mut self) {
+    /// Clears all passes and per-pass lists while retaining backing vector capacities.
+    pub fn clear(&mut self) {
         self.passes.clear();
         self.attachments.clear();
         self.reads.clear();

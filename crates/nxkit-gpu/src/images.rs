@@ -85,8 +85,10 @@ pub(crate) fn declared<'a>(
 }
 
 /// The image binds of one stage of one draw or dispatch.
+#[cfg(test)]
 pub(crate) struct Site<'a> {
     pub(crate) key: &'a str,
+    #[allow(dead_code)]
     pub(crate) vertex: bool,
     pub(crate) stage: Stage,
     pub(crate) binds: &'a [TextureBind],
@@ -96,6 +98,7 @@ pub(crate) struct Site<'a> {
     pub(crate) draw: Option<u32>,
 }
 
+#[cfg(test)]
 impl Site<'_> {
     /// The handle bound to the slot of `d`: an image bind, or a texture bind for a sampled texture buffer.
     fn handle(&self, d: &Decl) -> Option<u64> {
@@ -119,6 +122,7 @@ impl Decl {
 }
 
 /// Every stage of the frame that has image binds or texture binds.
+#[cfg(test)]
 pub(crate) fn sites(detail: &FrameDetail) -> Vec<Site<'_>> {
     let mut out = Vec::new();
     for (n, d) in detail.draws.iter().enumerate() {
@@ -165,94 +169,292 @@ pub(crate) fn sites(detail: &FrameDetail) -> Vec<Site<'_>> {
     out
 }
 
-/// The textures a render pass reads and writes through images, beyond what its commands list.
+/// What [`uses`] found.
+#[derive(Default)]
+pub(crate) struct ImageUses {
+    /// The textures of images on which a shader runs atomics.
+    pub(crate) atomic: FastSet<TexId>,
+    /// The textures of images that shaders write (excluding read-only sampled texture buffers).
+    pub(crate) written: FastSet<TexId>,
+    /// The textures whose storage-image handles or descriptors require an explicit pixel-format view.
+    pub(crate) format_view: FastSet<TexId>,
+    /// The textures of the images of draws and dispatches.
+    pub(crate) all: FastSet<TexId>,
+    /// For each draw, the textures it reads and writes through images.
+    pub(crate) per_draw: FastMap<u32, PassImages>,
+    /// For each dispatch ordinal, the textures it reads and writes through images.
+    pub(crate) per_dispatch: FastMap<u32, PassImages>,
+    /// Dispatch ordinals whose shader was empty or failed to load (falls back to conservative command writes).
+    pub(crate) failed_dispatches: FastSet<u32>,
+    /// Unique non-zero `(handle, decl)` pairs to resolve into image views.
+    pub(crate) to_resolve: Vec<(u64, Decl)>,
+}
+
+/// The textures a pass reads and writes through images, beyond what its commands list.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PassImages {
     /// Images that are only read.
     pub(crate) reads: Vec<TexId>,
     /// Images that are written (also the read-write ones).
     pub(crate) writes: Vec<TexId>,
+    /// True when compute write tracking must fall back to the frame command's conservative write list.
+    pub(crate) conservative_writes: bool,
 }
 
-/// What [`uses`] found.
-#[derive(Default)]
-pub(crate) struct ImageUses {
-    /// The textures of images on which a shader runs atomics.
-    pub(crate) atomic: FastSet<TexId>,
-    /// The textures of the images of draws and dispatches.
-    pub(crate) all: FastSet<TexId>,
-    /// For each draw, the textures it reads and writes through images.
-    pub(crate) per_draw: FastMap<u32, PassImages>,
+#[derive(Clone, Copy)]
+enum SiteId {
+    Draw(u32),
+    Dispatch(u32),
+}
+
+/// Reusable per-frame scratch allocations for [`uses`].
+pub(crate) struct ImageUseScratch {
+    empty_combos: FastSet<(usize, usize, usize, usize)>,
+    stage_non_empty: FastMap<(usize, bool), bool>,
+    seen_keys: FastSet<(u64, TextureKind, u8)>,
+    seen_empty_draws: Box<[(usize, u32); 1024]>,
+    epoch: u32,
+}
+
+impl Default for ImageUseScratch {
+    fn default() -> Self {
+        Self {
+            empty_combos: Default::default(),
+            stage_non_empty: FastMap::with_capacity_and_hasher(128, Default::default()),
+            seen_keys: Default::default(),
+            seen_empty_draws: Box::new([(0, 0); 1024]),
+            epoch: 0,
+        }
+    }
+}
+
+fn find_bind(binds: &[TextureBind], stage: Stage, slot: u32) -> Option<u64> {
+    binds
+        .iter()
+        .find(|t| t.stage == stage && t.slot == slot)
+        .map(|t| t.handle)
+}
+
+fn for_each_declared(
+    decls: &mut Decls,
+    programs: &Programs,
+    detail: &FrameDetail,
+    scratch: &mut ImageUseScratch,
+    failed_dispatches: &mut FastSet<u32>,
+    mut f: impl FnMut(SiteId, &Decl, u64),
+) {
+    scratch.empty_combos.clear();
+    scratch.stage_non_empty.clear();
+    scratch.epoch = scratch.epoch.wrapping_add(1);
+    if scratch.epoch == 0 {
+        scratch.seen_empty_draws.fill((0, 0));
+        scratch.epoch = 1;
+    }
+    let epoch = scratch.epoch;
+    let empty_combos = &mut scratch.empty_combos;
+    let stage_non_empty = &mut scratch.stage_non_empty;
+    let seen_empty_draws = &mut *scratch.seen_empty_draws;
+    let mut last_empty_combo: (usize, usize, usize, usize) = (usize::MAX, 0, 0, 0);
+    let mut last = [(0usize, false); 4];
+    let mut last_empty_draw = 0usize;
+    for (n, d) in detail.draws.iter().enumerate() {
+        if d.images.is_empty() && d.textures.is_empty() {
+            continue;
+        }
+        let ptr = std::sync::Arc::as_ptr(d) as usize;
+        let dslot = ((ptr as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 54) as usize;
+        if ptr == last_empty_draw || seen_empty_draws[dslot] == (ptr, epoch) {
+            continue;
+        }
+        let vs = Some(&*d.program.vertex).filter(|k| !k.is_empty());
+        let fs = p_fragment(d);
+        let ts = d.program.task.as_deref();
+        let ms = d.program.mesh.as_deref();
+        let kp = |k: Option<&str>| k.map_or(0, |s| s.as_ptr() as usize);
+        let combo = (kp(vs), kp(fs), kp(ts), kp(ms));
+        if combo == last_empty_combo || empty_combos.contains(&combo) {
+            last_empty_combo = combo;
+            last_empty_draw = ptr;
+            seen_empty_draws[dslot] = (ptr, epoch);
+            continue;
+        }
+        let stages = [
+            (vs, true, Stage::Vertex),
+            (fs, false, Stage::Fragment),
+            (ts, false, Stage::Task),
+            (ms, false, Stage::Mesh),
+        ];
+        let mut any_decl = false;
+        for (si, (key, vertex, stage)) in stages.into_iter().enumerate() {
+            let Some(key) = key else { continue };
+            let kptr = key.as_ptr() as usize;
+            let non_empty = if last[si].0 == kptr {
+                last[si].1
+            } else {
+                let v = *stage_non_empty
+                    .entry((kptr, vertex))
+                    .or_insert_with(|| !declared(decls, programs, key, vertex).is_empty());
+                last[si] = (kptr, v);
+                v
+            };
+            if !non_empty {
+                continue;
+            }
+            let list = declared(decls, programs, key, vertex);
+            any_decl = true;
+            for decl in list {
+                let binds = if decl.sampled { &d.textures } else { &d.images };
+                if let Some(h) = find_bind(binds, stage, decl.reg) {
+                    f(SiteId::Draw(n as u32), decl, h);
+                }
+            }
+        }
+        if !any_decl {
+            empty_combos.insert(combo);
+            last_empty_combo = combo;
+            last_empty_draw = ptr;
+            seen_empty_draws[dslot] = (ptr, epoch);
+        }
+    }
+    for (di, d) in detail.dispatches.iter().enumerate() {
+        if d.program.is_empty() || programs.stage(&d.program, false).is_err() {
+            failed_dispatches.insert(di as u32);
+            continue;
+        }
+        if d.images.is_empty() && d.textures.is_empty() {
+            continue;
+        }
+        for decl in declared(decls, programs, &d.program, false) {
+            let binds = if decl.sampled { &d.textures } else { &d.images };
+            if let Some(h) = find_bind(binds, Stage::Compute, decl.reg) {
+                f(SiteId::Dispatch(di as u32), decl, h);
+            }
+        }
+    }
+}
+
+fn p_fragment(d: &crate::detail::DrawDetail) -> Option<&str> {
+    d.program.fragment.as_deref()
 }
 
 /// Pairs the image binds of the frame with the `img` members of their shaders.
 pub(crate) fn uses(
     decls: &mut Decls,
+    scratch: &mut ImageUseScratch,
     programs: &Programs,
     view: &dyn EncodeView,
     detail: &FrameDetail,
 ) -> ImageUses {
     let mut out = ImageUses::default();
-    for site in sites(detail) {
-        for d in declared(decls, programs, site.key, site.vertex) {
-            let Some(h) = site.handle(d) else {
-                continue;
-            };
-            let Some(id) = (h != 0)
+    scratch.seen_keys.clear();
+    let seen_keys = &mut std::mem::take(&mut scratch.seen_keys);
+    let mut failed = FastSet::default();
+    for_each_declared(
+        decls,
+        programs,
+        detail,
+        scratch,
+        &mut failed,
+        |site, d, h| {
+            if h != 0 && seen_keys.insert((h, d.dim, d.code())) {
+                out.to_resolve.push((h, *d));
+            }
+            let Some(slot) = (h != 0)
                 .then(|| view.resolve(h).ok())
                 .flatten()
-                .map(|(s, _)| s.texture)
+                .map(|(s, _)| s)
             else {
-                continue;
+                return;
             };
+            let id = slot.texture;
             out.all.insert(id);
             if d.img.atomic {
                 out.atomic.insert(id);
+                out.format_view.insert(id);
             }
-            if let Some(n) = site.draw {
-                let e = out.per_draw.entry(n).or_default();
-                let list = if d.img.writes() {
-                    &mut e.writes
-                } else {
-                    &mut e.reads
-                };
-                if !list.contains(&id) {
-                    list.push(id);
-                }
+            if !d.sampled && d.img.writes() {
+                out.written.insert(id);
             }
-        }
-    }
+            if slot.header.view.format.is_some()
+                && view.record(id).is_ok_and(|rec| {
+                    crate::textures::image_tic_needs_format_view(rec, &slot.header)
+                })
+            {
+                out.format_view.insert(id);
+            }
+            let entry = match site {
+                SiteId::Draw(n) => out.per_draw.entry(n).or_default(),
+                SiteId::Dispatch(n) => out.per_dispatch.entry(n).or_default(),
+            };
+            let list = if !d.sampled && d.img.writes() {
+                &mut entry.writes
+            } else {
+                &mut entry.reads
+            };
+            if !list.contains(&id) {
+                list.push(id);
+            }
+        },
+    );
+    out.failed_dispatches = failed;
+    scratch.seen_keys = std::mem::take(seen_keys);
     out
 }
 
-/// For each pass, the textures its draws read and write through images. Only render passes have any.
+/// For each pass, the textures its draws or dispatches read and write through images.
 pub(crate) fn pass_images(
     frame: &Frame,
     plan: &PassPlan,
     ords: &[Ordinal],
-    per_draw: &FastMap<u32, PassImages>,
+    uses: &ImageUses,
+    is_native: impl Fn(u32) -> bool,
 ) -> Vec<PassImages> {
+    let merge = |u: &PassImages, out: &mut PassImages| {
+        for (from, to) in [(&u.reads, &mut out.reads), (&u.writes, &mut out.writes)] {
+            for id in from {
+                if !to.contains(id) {
+                    to.push(*id);
+                }
+            }
+        }
+    };
     plan.passes
         .iter()
         .map(|p| {
             let mut out = PassImages::default();
-            if p.kind != PassKind::Render || per_draw.is_empty() {
-                return out;
-            }
-            for i in p.cmds.clone() {
-                if !matches!(frame.cmds.get(i as usize), Some(Cmd::Draw { .. })) {
-                    continue;
-                }
-                let Some(u) = ords.get(i as usize).and_then(|o| per_draw.get(&o.draw)) else {
-                    continue;
-                };
-                for (from, to) in [(&u.reads, &mut out.reads), (&u.writes, &mut out.writes)] {
-                    for id in from {
-                        if !to.contains(id) {
-                            to.push(*id);
+            match p.kind {
+                PassKind::Render if !uses.per_draw.is_empty() => {
+                    for i in p.cmds.clone() {
+                        if !matches!(frame.cmds.get(i as usize), Some(Cmd::Draw { .. })) {
+                            continue;
+                        }
+                        if let Some(u) = ords
+                            .get(i as usize)
+                            .and_then(|o| uses.per_draw.get(&o.draw))
+                        {
+                            merge(u, &mut out);
                         }
                     }
                 }
+                PassKind::Compute => {
+                    for i in p.cmds.clone() {
+                        if !matches!(frame.cmds.get(i as usize), Some(Cmd::Dispatch { .. })) {
+                            continue;
+                        }
+                        let Some(ord) = ords.get(i as usize).map(|o| o.dispatch) else {
+                            out.conservative_writes = true;
+                            continue;
+                        };
+                        if uses.failed_dispatches.contains(&ord) || is_native(ord) {
+                            out.conservative_writes = true;
+                            continue;
+                        }
+                        if let Some(u) = uses.per_dispatch.get(&ord) {
+                            merge(u, &mut out);
+                        }
+                    }
+                }
+                _ => {}
             }
             out
         })
@@ -265,30 +467,27 @@ pub(crate) fn pass_images(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve(
     store: &mut TextureStore,
-    decls: &mut Decls,
-    programs: &Programs,
+    to_resolve: &[(u64, Decl)],
     view: &dyn EncodeView,
-    detail: &FrameDetail,
     scale: f32,
     textures: &mut FastMap<TexId, Res>,
+    any_upload: &mut bool,
     handles: &mut Handles,
     stats: &mut EncodeStats,
 ) {
-    for site in sites(detail) {
-        for d in declared(decls, programs, site.key, site.vertex) {
-            let Some(h) = site.handle(d) else {
-                continue;
-            };
-            let key = (h, d.dim, d.code());
-            if h == 0 || handles.images.contains_key(&key) {
-                continue;
-            }
-            let r = one(store, view, h, d, scale, textures, handles, stats).unwrap_or_else(|why| {
-                stats.skip(why);
-                ImageRes::default()
-            });
-            handles.images.insert(key, r);
+    for &(h, d) in to_resolve {
+        let key = (h, d.dim, d.code());
+        if h == 0 || handles.images.contains_key(&key) {
+            continue;
         }
+        let r = one(
+            store, view, h, &d, scale, textures, any_upload, handles, stats,
+        )
+        .unwrap_or_else(|why| {
+            stats.skip(why);
+            ImageRes::default()
+        });
+        handles.images.insert(key, r);
     }
 }
 
@@ -300,6 +499,7 @@ fn one(
     d: &Decl,
     scale: f32,
     textures: &mut FastMap<TexId, Res>,
+    any_upload: &mut bool,
     handles: &mut Handles,
     stats: &mut EncodeStats,
 ) -> Result<ImageRes, Skip> {
@@ -317,6 +517,7 @@ fn one(
             .record(id)
             .map_err(|e| crate::tex_skip(format_args!("image {id:?}: {e:?}")))?;
         let res = store.ensure(rec, scale, crate::textures::Use::default(), stats)?;
+        *any_upload |= TextureStore::might_upload(&res, rec);
         e.insert(res);
     }
     let res = textures.get(&id).ok_or(Skip::Texture)?;
@@ -353,113 +554,5 @@ fn one(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::detail::{DispatchDetail, FrameDetail};
-    use crate::programs::ImgAccess;
-
-    fn bind(stage: Stage, slot: u32, handle: u64) -> TextureBind {
-        TextureBind {
-            stage,
-            slot,
-            handle,
-        }
-    }
-
-    #[test]
-    fn sites_pair_each_stage_with_its_key() {
-        let mut detail = FrameDetail::default();
-        detail.dispatches.push(DispatchDetail {
-            program: "cs".into(),
-            push: None,
-            groups: [1; 3],
-            indirect: None,
-            ubos: vec![],
-            sbufs: vec![],
-            textures: vec![],
-            samplers: Vec::new(),
-            images: vec![bind(Stage::Compute, 1, 9)],
-        });
-        detail.dispatches.push(DispatchDetail {
-            program: "".into(),
-            push: None,
-            groups: [1; 3],
-            indirect: None,
-            ubos: vec![],
-            sbufs: vec![],
-            textures: vec![],
-            samplers: Vec::new(),
-            images: vec![bind(Stage::Compute, 0, 3)],
-        });
-        let s = sites(&detail);
-        assert_eq!(s.len(), 1);
-        assert_eq!(
-            (s[0].key, s[0].stage, s[0].draw),
-            ("cs", Stage::Compute, None)
-        );
-        assert_eq!(s[0].binds[0].handle, 9);
-    }
-
-    #[test]
-    fn a_sampled_texture_buffer_takes_its_handle_from_the_texture_binds() {
-        let mut detail = FrameDetail::default();
-        detail.dispatches.push(DispatchDetail {
-            program: "cs".into(),
-            push: None,
-            groups: [1; 3],
-            indirect: None,
-            ubos: vec![],
-            sbufs: vec![],
-            textures: vec![bind(Stage::Compute, 2, 7)],
-            samplers: Vec::new(),
-            images: vec![bind(Stage::Compute, 2, 9)],
-        });
-        let s = sites(&detail);
-        assert_eq!(s.len(), 1, "a stage with texture binds only is a site too");
-        let decl = |sampled| Decl {
-            reg: 2,
-            sampled,
-            dim: TextureKind::D2,
-            img: ImgDecl {
-                access: ImgAccess::Read,
-                atomic: false,
-                signed: false,
-                buffer: true,
-                float: true,
-            },
-        };
-        assert_eq!(s[0].handle(&decl(true)), Some(7));
-        assert_eq!(s[0].handle(&decl(false)), Some(9));
-        assert_eq!(decl(true).code(), SAMPLED_BUFFER);
-        assert_eq!(decl(false).code(), 0);
-    }
-
-    #[test]
-    fn an_atomic_or_written_image_counts_as_a_write() {
-        let read = ImgDecl {
-            access: ImgAccess::Read,
-            atomic: false,
-            signed: false,
-            buffer: false,
-            float: true,
-        };
-        let rw = ImgDecl {
-            access: ImgAccess::ReadWrite,
-            atomic: false,
-            signed: false,
-            buffer: false,
-            float: true,
-        };
-        let atomic = ImgDecl {
-            access: ImgAccess::Read,
-            atomic: true,
-            signed: true,
-            buffer: false,
-            float: true,
-        };
-        assert!(!read.writes());
-        assert!(rw.writes());
-        assert!(atomic.writes());
-        assert_eq!((read.atomic_code(), atomic.atomic_code()), (0, 2));
-    }
-}
+#[path = "images_tests.rs"]
+mod tests;

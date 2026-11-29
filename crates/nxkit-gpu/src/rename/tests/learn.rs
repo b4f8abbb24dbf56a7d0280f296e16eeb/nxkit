@@ -239,3 +239,121 @@ fn a_wait_between_two_frames_replaces_the_older_value() {
     assert_eq!(decide_word(6, 0, 9, Some(5), false), None);
     assert_eq!(decide_word(6, 0, 9, Some(5), true), None);
 }
+
+#[test]
+fn merge_wb_clobber_detection_heals_counter_and_preserves_cpu_read_sum() {
+    let mut st = State::default();
+    st.candidate(SUM, 0x40);
+    st.cands.get_mut(&SUM).unwrap().learn.set(Class::Merge);
+    let mut chains = FastMap::default();
+    let mk = |cvals: Vec<u32>| Renamed {
+        addr: SUM,
+        len: 0x40,
+        start: Vec::new(),
+        kind: Kind::Merge,
+        cmask: vec![0b0001],
+        gmask: Vec::new(),
+        rmask: vec![0b0001],
+        cvals,
+        cprefix: vec![0],
+    };
+    // 1 isolated clobber does NOT latch no_wb; subsequent normal CPU reset clears wb_clobbers to 0.
+    chains.insert(
+        SUM,
+        Chain {
+            fence: 1,
+            epoch: 1,
+            wrote: vec![(0, 0, 0x1ad)],
+        },
+    );
+    let restored = RefCell::new(Vec::new());
+    let mut f1 = [mk(vec![0x1ad])];
+    heal_clobbered_merge_wb(&mut st, &mut f1, &chains, &|a, e, n| {
+        restored.borrow_mut().push((a, e, n))
+    });
+    assert_eq!(st.cands[&SUM].wb_clobbers, 1);
+    assert!(!st.cands[&SUM].is_no_wb());
+    assert_eq!(f1[0].rmask, vec![0b0001]);
+    // Second flush observing the same Chain.fence must not double-count.
+    let mut f1_dup = [mk(vec![0x1ad])];
+    heal_clobbered_merge_wb(&mut st, &mut f1_dup, &chains, &|a, e, n| {
+        restored.borrow_mut().push((a, e, n))
+    });
+    assert_eq!(st.cands[&SUM].wb_clobbers, 1);
+    // Normal CPU reset after wait resets wb_clobbers back to 0.
+    chains.insert(
+        SUM,
+        Chain {
+            fence: 2,
+            epoch: 2,
+            wrote: vec![(0, 0, 0x432d_76a5)],
+        },
+    );
+    let mut ok = [mk(vec![0])];
+    heal_clobbered_merge_wb(&mut st, &mut ok, &chains, &|a, e, n| {
+        restored.borrow_mut().push((a, e, n))
+    });
+    assert_eq!(st.cands[&SUM].wb_clobbers, 0);
+    assert!(restored.borrow().is_empty());
+
+    // 3 consecutive distinct clobbered write-backs heal cvals/guest and latch is_no_wb().
+    for (idx, fence) in [3u64, 4, 5].into_iter().enumerate() {
+        chains.insert(
+            SUM,
+            Chain {
+                fence,
+                epoch: fence,
+                wrote: vec![(0, 0, 0x1ad)],
+            },
+        );
+        let mut r = [mk(vec![0x1ad])];
+        heal_clobbered_merge_wb(&mut st, &mut r, &chains, &|a, e, n| {
+            restored.borrow_mut().push((a, e, n))
+        });
+        let final_hit = idx + 1 == usize::from(WB_CLOBBER_LIMIT);
+        assert_eq!(st.cands[&SUM].is_no_wb(), final_hit);
+        assert_eq!(r[0].rmask.is_empty(), final_hit);
+        assert_eq!(r[0].cvals, vec![if final_hit { 0 } else { 0x1ad }]);
+    }
+    assert_eq!(*restored.borrow(), vec![(SUM, 0x1ad, 0)]);
+}
+
+#[test]
+fn merge_wb_clobber_detection_heals_full_start_ranges() {
+    let mut st = State::default();
+    st.candidate(SUM, 0x40);
+    st.cands.get_mut(&SUM).unwrap().learn.set(Class::Merge);
+    let mut chains = FastMap::default();
+    let restored = RefCell::new(Vec::new());
+    let mk = |word0: u32| Renamed {
+        addr: SUM,
+        len: 0x40,
+        start: words(&[word0, 0, 0, 0]),
+        kind: Kind::Merge,
+        cmask: vec![0b0001],
+        gmask: Vec::new(),
+        rmask: vec![0b0001],
+        cvals: Vec::new(),
+        cprefix: Vec::new(),
+    };
+    for (idx, fence) in [1u64, 2, 3].into_iter().enumerate() {
+        chains.insert(
+            SUM,
+            Chain {
+                fence,
+                epoch: fence,
+                wrote: vec![(0, 0, 0x1ad)],
+            },
+        );
+        let mut r = [mk(0x1ad)];
+        heal_clobbered_merge_wb(&mut st, &mut r, &chains, &|a, e, n| {
+            restored.borrow_mut().push((a, e, n))
+        });
+        let hit = idx + 1 == usize::from(WB_CLOBBER_LIMIT);
+        assert_eq!(st.cands[&SUM].is_no_wb(), hit);
+        assert_eq!(r[0].rmask.is_empty(), hit);
+        let healed = u32::from_le_bytes(r[0].start[..4].try_into().unwrap());
+        assert_eq!(healed, if hit { 0 } else { 0x1ad });
+    }
+    assert_eq!(*restored.borrow(), vec![(SUM, 0x1ad, 0)]);
+}

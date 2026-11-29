@@ -9,7 +9,6 @@ use objc2_metal::MTL4CommandBuffer;
 use super::{Ahead, Batch, Callback, Ended, Entry, Split, SplitState, SubmittedBatch};
 use crate::error::Result;
 use crate::metrics::CommandBufferStats;
-use crate::table::Keep;
 
 impl Batch {
     fn split(&mut self) -> Arc<Split> {
@@ -140,10 +139,7 @@ impl Batch {
                 Some(e) => ended.push(e),
                 None => {
                     cb.raw().endCommandBuffer();
-                    ended.push((
-                        Ended(NonNull::from(&**cb.raw())),
-                        vec![Keep::new(cb.take_retained())],
-                    ));
+                    ended.push((Ended(NonNull::from(&**cb.raw())), cb.take_retained()));
                 }
             }
         }

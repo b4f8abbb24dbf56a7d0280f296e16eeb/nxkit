@@ -479,6 +479,8 @@ impl Cx {
             attrs: f.attrs.clone(),
             inline: if f.always_inline {
                 crate::hir::Inline::Always
+            } else if f.noinline {
+                crate::hir::Inline::Never
             } else if f.is_inline {
                 crate::hir::Inline::Hint
             } else {

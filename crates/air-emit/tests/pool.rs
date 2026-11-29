@@ -143,6 +143,30 @@ fn relaxed_device_uint_or_uses_the_pool_intrinsic() {
 }
 
 #[test]
+fn relaxed_device_uint_add_min_max_use_global_intrinsics() {
+    let ir = emit(
+        "kernel void k(device uint* words [[buffer(0)]], device uint* out [[buffer(1)]]) {
+            device atomic_uint* p = reinterpret_cast<device atomic_uint*>(&words[1]);
+            out[0] = atomic_fetch_add_explicit(p, 2u, memory_order_relaxed);
+            out[1] = atomic_fetch_min_explicit(p, 2u, memory_order_relaxed);
+            out[2] = atomic_fetch_max_explicit(p, 2u, memory_order_relaxed);
+        }",
+    );
+    for op in ["add", "min", "max"] {
+        assert!(
+            ir.contains(&format!(
+                "call i32 @air.atomic.global.{op}.u.i32(i32 addrspace(1)* nocapture %"
+            )),
+            "missing {op}:\n{ir}"
+        );
+    }
+    assert!(
+        ir.contains(", i32 2, i32 0, i32 2, i32 0, i1 false)"),
+        "{ir}"
+    );
+}
+
+#[test]
 fn device_atomic_or_does_not_expand_other_forms() {
     let head = "kernel void k(device uint* words [[buffer(0)]]) {";
     for body in [
@@ -150,7 +174,7 @@ fn device_atomic_or_does_not_expand_other_forms() {
         "device atomic_uint* p = reinterpret_cast<device atomic_uint*>(&words[1]);
          atomic_fetch_or_explicit(p, 1u, memory_order_acquire);",
         "device atomic_uint* p = reinterpret_cast<device atomic_uint*>(&words[1]);
-         atomic_fetch_add_explicit(p, 1u, memory_order_relaxed);",
+         atomic_fetch_xor_explicit(p, 1u, memory_order_relaxed);",
         "device atomic_uint* p = reinterpret_cast<device atomic_uint*>(&words[1]);
          atomic_fetch_or_explicit(p, -1, memory_order_relaxed);",
     ] {

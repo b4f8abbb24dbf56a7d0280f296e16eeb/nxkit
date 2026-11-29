@@ -95,4 +95,8 @@ impl CommandBuffer {
     pub fn retain(&mut self, v: impl Any) {
         self.retained.push(Keep::new(v));
     }
+
+    pub(crate) fn retain_keep(&mut self, k: impl Into<Keep>) {
+        self.retained.push(k.into());
+    }
 }

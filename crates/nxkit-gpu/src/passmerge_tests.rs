@@ -1,0 +1,170 @@
+use super::*;
+
+fn facts(reads: &[u32], writes: &[u32], shader_reads: &[u32]) -> PassFacts {
+    PassFacts {
+        eligible: true,
+        hoistable: true,
+        all_reads: reads.iter().copied().map(TexId).collect(),
+        all_writes: writes.iter().copied().map(TexId).collect(),
+        shader_reads: shader_reads.iter().copied().map(TexId).collect(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn independent_detects_raw_war_and_waw_hazards() {
+    let a = facts(&[1], &[2], &[1]);
+    let disjoint = facts(&[3], &[4], &[3]);
+    assert!(independent(&a, &disjoint));
+
+    let raw = facts(&[2], &[4], &[2]);
+    assert!(!independent(&a, &raw));
+
+    let war = facts(&[3], &[1], &[3]);
+    assert!(!independent(&a, &war));
+
+    let waw = facts(&[3], &[2], &[3]);
+    assert!(!independent(&a, &waw));
+}
+
+#[test]
+fn merge_into_unions_hazards_and_records_tail() {
+    let mut fs = vec![facts(&[1], &[2], &[1]), facts(&[3], &[4], &[3])];
+    fs[1].writes_memory = true;
+    let mut tails = FastMap::default();
+    merge_into(&mut fs, &mut tails, 0, 1);
+    assert_eq!(tails.get(&0).map(Vec::as_slice), Some(&[1][..]));
+    assert!(fs[0].writes_memory);
+    assert!(!fs[0].hoistable);
+    assert!(fs[0].all_reads.contains(&TexId(3)));
+    assert!(fs[0].all_writes.contains(&TexId(4)));
+}
+
+#[test]
+fn merge_window_skips_unrelated_and_preserves_chained_hoist() {
+    let Ok(ctx) = nxkit_metal::Context::system_default() else {
+        return;
+    };
+    let mut table = nxkit_nvn::resource::ResourceTable::new();
+    let mdesc = nxkit_metal::TextureDesc::render_target_2d(32, 32, nxkit_metal::Format::Rgba8Unorm);
+    let td = nxkit_nvn::layout::TextureDesc {
+        target: nxkit_nvn::layout::Target::D2,
+        format: 0x25,
+        flags: 0,
+        samples: 0,
+        width: 32,
+        height: 32,
+        depth: 1,
+        levels: 1,
+        stride: 0,
+        packaged_block: None,
+    };
+    let mut textures = FastMap::default();
+    for i in 0..5u64 {
+        let id = table
+            .create(
+                td,
+                nxkit_nvn::space::GpuAddr::new(0x10_000 + i * 0x1_0000).unwrap(),
+            )
+            .unwrap();
+        let tex = nxkit_metal::Texture::new(&ctx, mdesc).unwrap();
+        textures.insert(
+            id,
+            Res {
+                barrier_id: id,
+                tex,
+                desc: mdesc,
+                generation: 1,
+                scaled: false,
+                fresh: false,
+                widened: false,
+                guest_address: 0x10_000 + i * 0x1_0000,
+                guest_size: 0x1_0000,
+                scale: 1.0,
+                in_place: None,
+                reupload: false,
+                ensure_sig: (td, 1.0f32.to_bits(), 0),
+                last_used: (u64::MAX, false),
+            },
+        );
+    }
+    let mut rec = nxkit_nvn::frame::CmdStream::new();
+    let ds = nxkit_nvn::frame::DrawState {
+        color_write: 1,
+        blend: true,
+        ..Default::default()
+    };
+    for tid in [0, 1, 2, 1, 3, 1, 4] {
+        let mut rt = nxkit_nvn::frame::RtSet::default();
+        rt.color[0] = Some(TexId(tid));
+        rec.cmds.push(Cmd::SetRenderTargets(rt));
+        rec.cmds.push(Cmd::Draw {
+            state: ds,
+            reads: Default::default(),
+        });
+    }
+    let mut frame = Frame::default();
+    frame.append(&rec);
+    let mut p = PassPlan::default();
+    nxkit_nvn::analyse::Analyser::new()
+        .analyse(&frame, &table, &mut p)
+        .unwrap();
+    let win = compute_merge_window(&p, &ClearFold::empty(), &[]);
+    assert_eq!(win, vec![false, true, true, true, true, true, false]);
+    let mut detail = FrameDetail::default();
+    detail.draws.resize_with(7, || {
+        std::sync::Arc::new(crate::detail::DrawDetail {
+            program: crate::detail::ProgramRef {
+                vertex: std::sync::Arc::from(""),
+                fragment: None,
+                task: None,
+                mesh: None,
+                geometry: None,
+            },
+            push: None,
+            blend: Default::default(),
+            write_masks: [0xf; 8],
+            depth_stencil: Default::default(),
+            raster: Default::default(),
+            topology: 4,
+            attributes: Vec::new(),
+            streams: Vec::new(),
+            args: crate::detail::DrawArgs::Arrays {
+                first: 0,
+                count: 3,
+                instances: 1,
+                base_instance: 0,
+            },
+            ubos: Vec::new(),
+            sbufs: Vec::new(),
+            has_snapshot: false,
+            textures: Vec::new(),
+            samplers: Vec::new(),
+            images: Vec::new(),
+            dynamic: Default::default(),
+            capture: None,
+            feedback_input: false,
+        })
+    });
+    let mut reads = ReadsScratch::default();
+    reads.passes.resize(p.passes.len(), Default::default());
+    let programs = Programs::new(&ctx, std::path::PathBuf::from("/nonexistent"));
+    let res = plan(
+        &frame,
+        &p,
+        &detail,
+        &crate::ordinal::ordinals(&frame),
+        &textures,
+        &programs,
+        &reads,
+        &vec![Default::default(); p.passes.len()],
+        &ClearFold::empty(),
+        &|_, _| false,
+        false,
+        &[],
+        true,
+    );
+    assert_eq!((res.hoisted, res.merged), (2, 2));
+    assert_eq!(res.tails(1), &[3, 5]);
+    assert_eq!(res.order, vec![0, 2, 4, 1, 6]);
+}

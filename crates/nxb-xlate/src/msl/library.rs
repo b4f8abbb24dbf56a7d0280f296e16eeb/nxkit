@@ -245,11 +245,37 @@ fn build_with(s: &Structured, ctx: &Context<'_>, opt: &Options, ints: &[u32]) ->
             entries.extra.push((k.to_string(), v));
             libraries.push(l);
         }
+        if let Some((kmsl, kmeta)) = variant::kpass::vertex_library(
+            s,
+            &em,
+            &res,
+            &plan,
+            &bodies,
+            &vx.shared,
+            vx.discard.is_some(),
+        )? {
+            entries.extra.push(("kpass".to_string(), kmeta));
+            libraries.push(Library {
+                suffix: "_bk".into(),
+                msl: kmsl,
+                reflection: None,
+            });
+        }
     }
     if let Some(msl) = fetch {
         libraries.push(Library {
             suffix: "_bf".into(),
             msl,
+            reflection: None,
+        });
+    }
+    if shader == Shader::Fragment
+        && let Some((kmsl, kmeta)) = variant::kpass::fragment_library(s, &res, &plan, &usage, opt)?
+    {
+        entries.extra.push(("kpass".to_string(), kmeta));
+        libraries.push(Library {
+            suffix: "_bk".into(),
+            msl: kmsl,
             reflection: None,
         });
     }
@@ -364,7 +390,7 @@ fn assemble(
 /// prototypes, so they are written only when the calls form a cycle, and then for every helper in index order.
 pub(crate) fn helper_functions(em: &Em<'_>, bodies: &[String]) -> R<String> {
     let mut t = String::new();
-    let order = callee_order(bodies);
+    let order = callee_order_with(bodies, |i| super::gmem_raw::slow_callee(em, i));
     if order.is_none() {
         for i in 1..bodies.len() {
             let _ = writeln!(t, "{};", em.signature(i)?);
@@ -373,15 +399,29 @@ pub(crate) fn helper_functions(em: &Em<'_>, bodies: &[String]) -> R<String> {
     let order = order.unwrap_or_else(|| (1..bodies.len()).collect());
     for i in order {
         let b = bodies.get(i).ok_or("unknown function")?;
+        if let Some(slow_def) = super::gmem_raw::slow_fallback_def(em, i) {
+            t.push_str(&slow_def);
+        }
         let _ = write!(t, "{}\n{{\n{b}}}\n", em.signature(i)?);
     }
     Ok(t)
 }
 
-/// The helpers `1..bodies.len()` with every callee before its callers, `None` when the calls form a cycle.
+#[cfg(test)]
 fn callee_order(bodies: &[String]) -> Option<Vec<usize>> {
+    callee_order_with(bodies, |_| None)
+}
+
+/// The helpers `1..bodies.len()` with every callee before its callers, `None` when the calls form a cycle.
+fn callee_order_with(
+    bodies: &[String],
+    extra: impl Fn(usize) -> Option<usize>,
+) -> Option<Vec<usize>> {
     let n = bodies.len();
     let calls = |i: usize, j: usize| {
+        if extra(i) == Some(j) {
+            return true;
+        }
         let name = format!("fn{j}(");
         bodies[i].match_indices(&name).any(|(at, _)| {
             !bodies[i][..at]

@@ -97,9 +97,156 @@ fn word(
 /// The `tex_ubo` and `samp_ubo` members of one stage program as (texture slot, source), several members per source.
 pub(crate) type Members = Vec<(u32, Source)>;
 
-/// Puts the members of the stage program with this key (vertex or not) into the list. `programs` gives it, so that
-/// this module does not depend on `programs`.
-pub(crate) type Lookup<'a> = &'a mut dyn FnMut(&str, bool, &mut Members);
+/// Cached `tex_ubo` / `samp_ubo` declarations per shader key (index 1 for vertex, as in `Programs`).
+pub(crate) type Decls = [crate::fastmap::FastMap<String, Members>; 2];
+
+/// Reusable per-frame scratch state for [`augment_cached`].
+pub(crate) struct UboTexScratch {
+    extra: Vec<TextureBind>,
+    empty_combos: crate::fastmap::FastSet<(usize, usize, usize, usize)>,
+    empty_stages: crate::fastmap::FastMap<(usize, bool), bool>,
+    seen_empty_draws: Box<[(usize, u32); 1024]>,
+    epoch: u32,
+}
+
+impl Default for UboTexScratch {
+    fn default() -> Self {
+        Self {
+            extra: Vec::new(),
+            empty_combos: Default::default(),
+            empty_stages: crate::fastmap::FastMap::with_capacity_and_hasher(
+                128,
+                Default::default(),
+            ),
+            seen_empty_draws: Box::new([(0, 0); 1024]),
+            epoch: 0,
+        }
+    }
+}
+
+fn decls_for<'a>(
+    decls: &'a mut Decls,
+    load: &mut dyn FnMut(&str, bool, &mut Members),
+    key: &str,
+    vertex: bool,
+) -> &'a [(u32, Source)] {
+    let map = &mut decls[usize::from(vertex)];
+    if !map.contains_key(key) {
+        let mut v = Members::new();
+        load(key, vertex, &mut v);
+        map.insert(key.to_owned(), v);
+    }
+    map.get(key).map_or(&[], Vec::as_slice)
+}
+
+/// Cached stage lookup backed by `decls` and `load`, skipping draws whose shader combo has no `tex_ubo`/`samp_ubo`
+/// members. Reuses heap allocations from `scratch` across frames.
+pub(crate) fn augment_cached(
+    detail: &FrameDetail,
+    decls: &mut Decls,
+    scratch: &mut UboTexScratch,
+    load: &mut dyn FnMut(&str, bool, &mut Members),
+    read: &mut dyn FnMut(u64, &mut [u8]) -> bool,
+) -> Option<FrameDetail> {
+    let mut out: Option<FrameDetail> = None;
+    scratch.extra.clear();
+    scratch.empty_combos.clear();
+    scratch.empty_stages.clear();
+    scratch.epoch = scratch.epoch.wrapping_add(1);
+    if scratch.epoch == 0 {
+        scratch.seen_empty_draws.fill((0, 0));
+        scratch.epoch = 1;
+    }
+    let epoch = scratch.epoch;
+    let extra = &mut scratch.extra;
+    let empty_combos = &mut scratch.empty_combos;
+    let empty_stages = &mut scratch.empty_stages;
+    let seen_empty_draws = &mut *scratch.seen_empty_draws;
+    let mut last_empty_combo: (usize, usize, usize, usize) = (usize::MAX, 0, 0, 0);
+    let mut last_empty_draw = 0usize;
+    let mut last = [(0usize, false); 4];
+    for (i, d) in detail.draws.iter().enumerate() {
+        let ptr = Arc::as_ptr(d) as usize;
+        let dslot = ((ptr as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 54) as usize;
+        if ptr == last_empty_draw || seen_empty_draws[dslot] == (ptr, epoch) {
+            continue;
+        }
+        let p = &d.program;
+        let vs = (!p.vertex.is_empty()).then_some(p.vertex.as_ref());
+        let fs = p.fragment.as_deref();
+        let ts = p.task.as_deref();
+        let ms = p.mesh.as_deref();
+        let kp = |k: Option<&str>| k.map_or(0, |s| s.as_ptr() as usize);
+        let combo = (kp(vs), kp(fs), kp(ts), kp(ms));
+        if combo == last_empty_combo || empty_combos.contains(&combo) {
+            last_empty_combo = combo;
+            last_empty_draw = ptr;
+            seen_empty_draws[dslot] = (ptr, epoch);
+            continue;
+        }
+        extra.clear();
+        let stages = [
+            (vs, true, Stage::Vertex),
+            (fs, false, Stage::Fragment),
+            (ts, false, Stage::Task),
+            (ms, false, Stage::Mesh),
+        ];
+        let mut any_members = false;
+        for (si, (key, vertex, stage)) in stages.into_iter().enumerate() {
+            let Some(key) = key else { continue };
+            let kptr = key.as_ptr() as usize;
+            let has_members = if last[si].0 == kptr {
+                last[si].1
+            } else {
+                let non_empty = *empty_stages
+                    .entry((kptr, vertex))
+                    .or_insert_with(|| !decls_for(decls, load, key, vertex).is_empty());
+                last[si] = (kptr, non_empty);
+                non_empty
+            };
+            if has_members {
+                any_members = true;
+                let m = decls_for(decls, load, key, vertex);
+                binds_of(m, stage, &d.ubos, read, extra);
+            }
+        }
+        if !any_members {
+            empty_combos.insert(combo);
+            last_empty_combo = combo;
+            last_empty_draw = ptr;
+            seen_empty_draws[dslot] = (ptr, epoch);
+            continue;
+        }
+        if extra.is_empty() {
+            last_empty_draw = ptr;
+            seen_empty_draws[dslot] = (ptr, epoch);
+            continue;
+        }
+        let f = out.get_or_insert_with(|| detail.clone());
+        if let Some(dd) = f.draws.get_mut(i) {
+            Arc::make_mut(dd).textures.extend_from_slice(extra);
+        }
+    }
+    for (i, d) in detail.dispatches.iter().enumerate() {
+        if d.program.is_empty() {
+            continue;
+        }
+        let m = decls_for(decls, load, &d.program, false);
+        if m.is_empty() {
+            continue;
+        }
+        extra.clear();
+        binds_of(m, Stage::Compute, &d.ubos, read, extra);
+        if extra.is_empty() {
+            continue;
+        }
+        let f = out.get_or_insert_with(|| detail.clone());
+        if let Some(dd) = f.dispatches.get_mut(i) {
+            dd.textures.extend_from_slice(extra);
+        }
+    }
+    out
+}
 
 /// Adds to `out` one bind for each source of the members of a stage that `out` does not have yet.
 fn binds_of(
@@ -135,62 +282,6 @@ fn binds_of(
             handle,
         });
     }
-}
-
-/// The frame with the binds of [`binds_of`] added to every draw and dispatch whose shaders read a handle from a uniform
-/// buffer, or `None` when no shader of the frame does. `read` reads guest memory as the frame sees it.
-pub(crate) fn augment(
-    detail: &FrameDetail,
-    lookup: Lookup<'_>,
-    read: &mut dyn FnMut(u64, &mut [u8]) -> bool,
-) -> Option<FrameDetail> {
-    let mut out: Option<FrameDetail> = None;
-    let mut extra: Vec<TextureBind> = Vec::new();
-    let mut members = Members::new();
-    for (i, d) in detail.draws.iter().enumerate() {
-        extra.clear();
-        let p = &d.program;
-        let stages = [
-            (
-                Some(&*p.vertex).filter(|k| !k.is_empty()),
-                true,
-                Stage::Vertex,
-            ),
-            (p.fragment.as_deref(), false, Stage::Fragment),
-            (p.task.as_deref(), false, Stage::Task),
-            (p.mesh.as_deref(), false, Stage::Mesh),
-        ];
-        for (key, vertex, stage) in stages {
-            let Some(key) = key else { continue };
-            members.clear();
-            lookup(key, vertex, &mut members);
-            binds_of(&members, stage, &d.ubos, read, &mut extra);
-        }
-        if extra.is_empty() {
-            continue;
-        }
-        let f = out.get_or_insert_with(|| detail.clone());
-        if let Some(dd) = f.draws.get_mut(i) {
-            Arc::make_mut(dd).textures.extend_from_slice(&extra);
-        }
-    }
-    for (i, d) in detail.dispatches.iter().enumerate() {
-        if d.program.is_empty() {
-            continue;
-        }
-        members.clear();
-        lookup(&d.program, false, &mut members);
-        extra.clear();
-        binds_of(&members, Stage::Compute, &d.ubos, read, &mut extra);
-        if extra.is_empty() {
-            continue;
-        }
-        let f = out.get_or_insert_with(|| detail.clone());
-        if let Some(dd) = f.dispatches.get_mut(i) {
-            dd.textures.extend_from_slice(&extra);
-        }
-    }
-    out
 }
 
 #[cfg(test)]

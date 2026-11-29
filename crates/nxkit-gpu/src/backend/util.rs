@@ -81,7 +81,7 @@ impl GpuBackend {
     ) -> Option<Deferred<'a>> {
         let device = self.device_lower_left.load(Ordering::Acquire);
         Some(Box::new(move || {
-            let mut walker = locked(&self.walker);
+            let mut walker = locked(&*self.walker);
             walker.device_origin(device);
             walker.queue_origin(queue, origin_lower_left);
             walk(&mut walker, &mut GuestView(self.guest.clone()));

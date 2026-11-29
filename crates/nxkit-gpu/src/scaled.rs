@@ -112,6 +112,8 @@ impl ScaledUploads {
             scale: 1.0,
             in_place: None,
             reupload: false,
+            ensure_sig: (rec.desc, 1.0f32.to_bits(), 0),
+            last_used: (u64::MAX, false),
         })
     }
 

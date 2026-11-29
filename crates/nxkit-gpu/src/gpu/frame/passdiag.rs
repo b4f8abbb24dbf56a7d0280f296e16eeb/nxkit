@@ -183,3 +183,99 @@ pub(super) fn describe_pass(
         _ => format!("other cmds {n}"),
     }
 }
+
+pub(super) fn barr_diag(barrier_plan: &crate::barriers::BarrierPlan) {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if crate::diag("barr")
+        && N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            .is_multiple_of(120)
+    {
+        let d = barrier_plan.distance;
+        eprintln!(
+            "DIAG barr distance to the work waited for: earlier frame {} | 1 {} | 2 {} | 3-5 {} | more {} (of {} barriers)",
+            d[0], d[1], d[2], d[3], d[4], barrier_plan.emitted
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn prepare_mesh_queries(
+    ctx: &nxkit_metal::Context,
+    vis_pool: &Arc<crate::queries::VisPool>,
+    guest: &nxkit_metal::GuestSpace,
+    diag_frame: u64,
+    frame: &Frame,
+    plan: &PassPlan,
+    detail: &FrameDetail,
+    ords: &[crate::ordinal::Ordinal],
+    textures: &FastMap<TexId, Res>,
+    need_flicker: bool,
+) -> Option<Arc<crate::queries::FrameQueries>> {
+    let mesh = crate::meshvis::plan(
+        diag_frame,
+        frame,
+        plan,
+        detail,
+        ords,
+        textures,
+        guest,
+        need_flicker,
+    )
+    .map(|m| Box::new(m) as Box<dyn crate::probe::MeshCounts>);
+    crate::queries::prepare(ctx, vis_pool, frame, plan, detail, ords, mesh)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn finish_frame_diags(
+    gpu: &mut Gpu,
+    frame: &Frame,
+    plan: &PassPlan,
+    view: &dyn EncodeView,
+    textures: &FastMap<TexId, Res>,
+    mirrored: &[TexId],
+    diag_frame: u64,
+    stats: &EncodeStats,
+    (lum, scan, capture, tracing): (bool, bool, bool, bool),
+    dump_bytes: Option<Vec<u8>>,
+) {
+    let waited = if lum || scan || capture {
+        gpu.wait().ok().flatten()
+    } else {
+        None
+    };
+    if lum {
+        crate::lum::dump(&gpu.ctx);
+    }
+    if scan {
+        crate::nanscan::dump();
+    }
+    if crate::diag("tiny") && crate::diag::sampled() {
+        let _ = gpu.wait();
+        gpu.tiny_frame_end(view, textures, mirrored);
+    }
+    crate::patch::frame_end(stats);
+    crate::health::frame(diag_frame, stats);
+    if tracing {
+        crate::inspect::trace_end(|| {
+            let _ = gpu.wait();
+        });
+    }
+    crate::inspect::note_frame(
+        diag_frame,
+        stats,
+        gpu.ring.metrics().snapshot().gpu_total_ns,
+    );
+    if capture {
+        crate::inspect::finish(
+            &gpu.ctx,
+            crate::inspect::Finish {
+                plan,
+                frame,
+                stats,
+                gpu_ns: waited.map(|w| w.gpu_ns),
+                texture: &|id| gpu.texture(id),
+                dump: dump_bytes,
+            },
+        );
+    }
+}

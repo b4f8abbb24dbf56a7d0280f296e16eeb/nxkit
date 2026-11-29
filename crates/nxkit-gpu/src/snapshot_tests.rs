@@ -1,0 +1,221 @@
+use super::*;
+use nxkit_nvn::layout::{Target, TextureDesc};
+use nxkit_nvn::space::GpuAddr;
+
+#[test]
+fn a_snapshot_keeps_the_record_that_the_table_later_changes() {
+    let mut table = ResourceTable::new();
+    let desc = TextureDesc {
+        target: Target::D2,
+        format: 0x25,
+        flags: 0,
+        samples: 0,
+        width: 8,
+        height: 8,
+        depth: 1,
+        levels: 1,
+        stride: 0,
+        packaged_block: None,
+    };
+    let id = table.create(desc, GpuAddr::new(0x1000).unwrap()).unwrap();
+    let mut frame = Frame::new();
+    frame.cmds.push(nxkit_nvn::frame::Cmd::Present(id));
+    let snap = Snapshot::capture(
+        &frame,
+        &PassPlan::default(),
+        &FrameDetail::default(),
+        &table,
+        &Descriptors::new(),
+        &[],
+        u64::MAX,
+    );
+    table.finalize(id).unwrap();
+    assert!(table.get(id).is_err());
+    assert_eq!(snap.record(id).unwrap().id, id);
+    assert!(snap.resolve(5).is_err());
+}
+
+#[test]
+fn for_each_tex_handle_skips_image_only_and_dedups_unresolved() {
+    use std::sync::Arc;
+    let mut table = ResourceTable::new();
+    let desc = TextureDesc {
+        target: Target::D2,
+        format: 0x25,
+        flags: 0,
+        samples: 0,
+        width: 8,
+        height: 8,
+        depth: 1,
+        levels: 1,
+        stride: 0,
+        packaged_block: None,
+    };
+    let t1 = table.create(desc, GpuAddr::new(0x1000).unwrap()).unwrap();
+    let t2 = table.create(desc, GpuAddr::new(0x2000).unwrap()).unwrap();
+    let mut descriptors = Descriptors::new();
+    descriptors
+        .add_texture_pool(0, 16, GpuAddr::new(0x3000).unwrap())
+        .unwrap();
+    descriptors
+        .register_texture(&table, 1, t1, Default::default())
+        .unwrap();
+    descriptors
+        .register_texture(&table, 2, t2, Default::default())
+        .unwrap();
+    let h_tex = Descriptors::handle(1, 0);
+    let h_img_only = Descriptors::handle(2, 0);
+    let h_missing = Descriptors::handle(9, 0);
+
+    let tex_bind = |stage, slot, handle| crate::detail::TextureBind {
+        stage,
+        slot,
+        handle,
+    };
+    let detail = FrameDetail {
+        draws: vec![Arc::new(crate::detail::DrawDetail {
+            textures: vec![
+                tex_bind(crate::detail::Stage::Fragment, 0, h_tex),
+                tex_bind(crate::detail::Stage::Fragment, 1, h_missing),
+                tex_bind(crate::detail::Stage::Fragment, 2, h_missing),
+            ],
+            ..crate::walk::empty_draw()
+        })],
+        dispatches: vec![crate::detail::DispatchDetail {
+            program: String::new(),
+            push: None,
+            groups: [1, 1, 1],
+            indirect: None,
+            ubos: Vec::new(),
+            sbufs: Vec::new(),
+            textures: Vec::new(),
+            samplers: Vec::new(),
+            images: vec![tex_bind(crate::detail::Stage::Compute, 0, h_img_only)],
+        }],
+        ..Default::default()
+    };
+    let snap = Snapshot::capture(
+        &Frame::new(),
+        &PassPlan::default(),
+        &detail,
+        &table,
+        &descriptors,
+        &[],
+        u64::MAX,
+    );
+    let mut visited = Vec::new();
+    let mut missing = Vec::new();
+    assert!(snap.for_each_tex_handle(&mut |h, resolved| match resolved {
+        Some((slot, _)) => visited.push((h, slot.texture)),
+        None => missing.push(h),
+    }));
+    assert_eq!(visited, vec![(h_tex, t1)]);
+    assert_eq!(missing, vec![h_missing]);
+    assert!(snap.resolve(h_img_only).is_ok());
+
+    let from_parts = Snapshot::from_parts(
+        Default::default(),
+        Default::default(),
+        vec![],
+        Default::default(),
+        None,
+        0,
+        vec![],
+    );
+    assert!(!from_parts.for_each_tex_handle(&mut |_, _| {}));
+}
+
+#[test]
+fn capture_into_resets_epoch_scratch_between_frames() {
+    use std::sync::Arc;
+    let mut table = ResourceTable::new();
+    let desc = TextureDesc {
+        target: Target::D2,
+        format: 0x25,
+        flags: 0,
+        samples: 0,
+        width: 8,
+        height: 8,
+        depth: 1,
+        levels: 1,
+        stride: 0,
+        packaged_block: None,
+    };
+    let t1 = table.create(desc, GpuAddr::new(0x1000).unwrap()).unwrap();
+    let t2 = table.create(desc, GpuAddr::new(0x2000).unwrap()).unwrap();
+    let mut descriptors = Descriptors::new();
+    descriptors
+        .add_texture_pool(0, 16, GpuAddr::new(0x3000).unwrap())
+        .unwrap();
+    descriptors
+        .register_texture(&table, 1, t1, Default::default())
+        .unwrap();
+    descriptors
+        .register_texture(&table, 2, t2, Default::default())
+        .unwrap();
+    let h1 = Descriptors::handle(1, 0);
+    let h2 = Descriptors::handle(2, 0);
+    let draw = |h| {
+        Arc::new(crate::detail::DrawDetail {
+            textures: vec![crate::detail::TextureBind {
+                stage: crate::detail::Stage::Fragment,
+                slot: 0,
+                handle: h,
+            }],
+            ..crate::walk::empty_draw()
+        })
+    };
+
+    let mut snap = Snapshot::default();
+    let mut f1 = Frame::new();
+    f1.cmds.push(nxkit_nvn::frame::Cmd::Present(t1));
+    let d1 = FrameDetail {
+        draws: vec![draw(h1)],
+        ..Default::default()
+    };
+    snap.capture_into(
+        &f1,
+        &PassPlan::default(),
+        &d1,
+        &table,
+        &descriptors,
+        &[],
+        u64::MAX,
+    );
+    assert!(snap.record(t1).is_ok());
+    assert!(snap.resolve(h1).is_ok());
+
+    let mut f2 = Frame::new();
+    f2.cmds.push(nxkit_nvn::frame::Cmd::Present(t2));
+    let d2 = FrameDetail {
+        draws: vec![draw(h2)],
+        ..Default::default()
+    };
+    snap.capture_into(
+        &f2,
+        &PassPlan::default(),
+        &d2,
+        &table,
+        &descriptors,
+        &[],
+        u64::MAX,
+    );
+    assert!(snap.record(t1).is_err());
+    assert!(snap.record(t2).is_ok());
+    assert!(snap.resolve(h1).is_err());
+    assert!(snap.resolve(h2).is_ok());
+
+    // Re-capturing frame 1 must still capture t1/h1 cleanly despite prior epochs.
+    snap.capture_into(
+        &f1,
+        &PassPlan::default(),
+        &d1,
+        &table,
+        &descriptors,
+        &[],
+        u64::MAX,
+    );
+    assert!(snap.record(t1).is_ok());
+    assert!(snap.resolve(h1).is_ok());
+    assert!(snap.record(t2).is_err());
+}

@@ -263,8 +263,49 @@ impl TextureStore {
         Ok(v)
     }
 
-    /// Drops the views of replaced textures.
+    /// Cached raw texture view keyed by `(res.generation, v)` for swizzler copy-back passes.
+    pub(crate) fn raw_view(
+        &self,
+        res: &Res,
+        v: &ViewDesc,
+    ) -> Result<Texture, nxkit_metal::MetalError> {
+        let key = (
+            res.generation,
+            [
+                v.first_level,
+                v.level_count,
+                v.first_slice,
+                v.slice_count,
+                format_key(v.format),
+                v.kind as u32,
+                u32::from_le_bytes([2, 3, 4, 5]),
+            ],
+        );
+        let mut views = self.views.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(texture) = views.get(&key) {
+            return Ok(texture.clone());
+        }
+        let texture = res.tex.view(v)?;
+        views.insert(key, texture.clone());
+        Ok(texture)
+    }
+
+    /// Drops the views of replaced textures only periodically unless enough removals or pending pool items accumulated.
+    pub(crate) fn trim_views_periodic(&mut self) {
+        if self.removed_epoch != self.trimmed_epoch
+            && (self.pool.has_pending()
+                || self.removed_epoch.wrapping_sub(self.trimmed_epoch) >= 64
+                || self.frame.is_multiple_of(32))
+        {
+            self.trim_views();
+        }
+    }
+
+    /// Drops the views of replaced textures when any entry was removed or replaced since the last trim.
     pub(crate) fn trim_views(&mut self) {
+        if self.trimmed_epoch == self.removed_epoch {
+            return;
+        }
         let live: FastSet<u64> = self.entries.values().map(|v| v.generation).collect();
         self.aliases.retain(|_, r| live.contains(&r.generation));
         self.views
@@ -275,13 +316,37 @@ impl TextureStore {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|(generation, ..), _| live.contains(generation));
+        self.trimmed_epoch = self.removed_epoch;
     }
 }
 
-/// A short key of a format for the view and block caches.
+/// A short key of a format for the view and block caches (fits within 29 bits; bits 30..31 are reserved for atomics).
 pub(super) fn format_key(f: Format) -> u32 {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut h = DefaultHasher::new();
-    f.hash(&mut h);
-    h.finish() as u32
+    match f {
+        Format::Bc(k) => 0x0100_0000 | (k as u32),
+        Format::Astc { size, srgb } => 0x0200_0000 | (u32::from(size) << 1) | u32::from(srgb),
+        other => other.metal_value().unwrap_or(0),
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn format_keys_are_unique_and_leave_high_bits_clear() {
+        let mut seen = std::collections::HashSet::new();
+        for &f in Format::SIMPLE {
+            let k = format_key(f);
+            assert_eq!(k >> 30, 0, "high bits reserved for atomics: {f:?}");
+            assert!(seen.insert(k), "duplicate format key for {f:?}: {k:#x}");
+        }
+        for s in 0..=13u8 {
+            for srgb in [false, true] {
+                let k = format_key(Format::Astc { size: s, srgb });
+                assert_eq!(k >> 30, 0);
+                assert!(seen.insert(k));
+            }
+        }
+    }
 }

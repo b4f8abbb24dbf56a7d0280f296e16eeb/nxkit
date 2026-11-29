@@ -45,47 +45,189 @@ type RenameSlot = (
     FastMap<(u64, u32), u64>,
 );
 
-impl Gpu {
-    /// The storage ranges that the frame reads from a copy of its own (`overlap`, `rename`): the map where the
-    /// bindings read, the buffer of the slot, the merge ranges and CPU-written indirect-arg snapshots.
-    pub(super) fn rename_begin(
-        &self,
-        detail: &FrameDetail,
-        pools: &Arc<GuestPools>,
-        region: usize,
-    ) -> RenameSlot {
-        if self.overlap {
-            let gpu_writes = self.rename.note_rw_writes(detail, &self.programs);
-            let b = self.rename.begin_slot(
-                region,
-                detail.rename.as_ref(),
-                self.gmem.learned(),
-                &gpu_writes,
-            );
-            let runs: Vec<crate::rename::MergeRun> = b
-                .merges
-                .into_iter()
-                .filter_map(|(cap, idx, addr, size, slot, copy2)| {
-                    let guest = pools.resolve(addr, u64::from(size)).ok()?.real;
-                    Some(crate::rename::MergeRun {
-                        cap,
-                        idx,
-                        guest,
-                        slot,
-                        copy2,
-                    })
-                })
-                .collect();
-            (b.map, b.buf, runs, b.indirect_snaps)
-        } else {
-            (
-                crate::rename::RenameMap::new(),
-                None,
-                Vec::new(),
-                FastMap::default(),
-            )
-        }
+/// Disjoint `Gpu` borrows needed by [`prepare_batch_with`] to overlap with other frame-prep work.
+pub(super) struct BatchCx<'a> {
+    pub(super) threads: usize,
+    pub(super) overlap: bool,
+    pub(super) ctx: &'a Context,
+    pub(super) ring: &'a mut BatchRing,
+    pub(super) gmem: &'a mut crate::gmem::Gmem,
+    pub(super) rename: &'a crate::rename::Renamer,
+    pub(super) programs: &'a crate::programs::Programs,
+    pub(super) merge_tables: &'a mut Vec<Option<nxkit_metal::ArgumentTable>>,
+}
+
+pub(super) struct BatchPrep {
+    pub(super) weights: Vec<u32>,
+    pub(super) ends: Vec<usize>,
+    pub(super) stream: bool,
+    pub(super) batch: nxkit_metal::Batch,
+    pub(super) has_tail_cb: bool,
+    pub(super) region: usize,
+    pub(super) rename: RenameSlot,
+    pub(super) merge_table: Option<nxkit_metal::ArgumentTable>,
+    pub(super) gmem_buf: Option<Arc<DataBuffer>>,
+    pub(super) gmem_logs: Arc<crate::gmem::GmemLogs>,
+    pub(super) scratch: Arc<Scratch>,
+    pub(super) preload: std::io::Result<Option<super::preload::Preload>>,
+}
+
+/// Splits passes into chunks, acquires the next ring batch, drains prior write logs, and refreshes raw gmem state.
+pub(super) fn prepare_batch_with(
+    cx: BatchCx<'_>,
+    plan: &PassPlan,
+    detail: &FrameDetail,
+    pools: &Arc<GuestPools>,
+    t0: Instant,
+) -> Result<BatchPrep> {
+    let hitch = crate::diag("hitch");
+    let weights = if plan.passes.is_empty() {
+        Vec::new()
+    } else {
+        super::chunks::weights_of(plan)
+    };
+    let max_buffers = cx.threads * crate::gpu::CHUNKS_PER_THREAD + 3;
+    let kinds: Vec<PassKind> = plan.passes.iter().map(|p| p.kind).collect();
+    let (ends, stream) = super::chunks::split_chunks_with_kinds(
+        &weights,
+        &kinds,
+        cx.threads * crate::gpu::CHUNKS_PER_THREAD,
+        max_buffers,
+        super::chunks::stream_enabled(),
+    );
+    if hitch {
+        mark(t0, "ring-split");
     }
+    let t_ring = Instant::now();
+    let has_tail_cb = !ends.is_empty()
+        && crate::copyback::enabled()
+        && !plan.passes.iter().any(|p| p.kind == PassKind::CpuRead);
+    let batch = cx.ring.begin(1 + ends.len() + usize::from(has_tail_cb))?;
+    PHASES.with(|p| p.borrow_mut()[0] = nanos(t_ring, Instant::now()));
+    if hitch {
+        mark(t0, "ring-wait");
+    }
+    let region = ((batch.number() - 1) % nxkit_metal::BATCHES_IN_FLIGHT as u64) as usize;
+    cx.gmem.learn(region);
+    if hitch {
+        mark(t0, "ring-learn");
+    }
+    let rename = rename_begin_with(
+        cx.overlap,
+        cx.rename,
+        cx.programs,
+        cx.gmem.learned(),
+        detail,
+        pools,
+        region,
+    );
+    let merge_table = if rename.2.is_empty() {
+        None
+    } else {
+        let slot = &mut cx.merge_tables[region];
+        if slot.is_none() {
+            *slot = nxkit_metal::ArgumentTable::new(cx.ctx, 31, 0).ok();
+        }
+        slot.clone()
+    };
+    let gmem_buf = cx.gmem.refresh(region, pools);
+    cx.gmem.logs().begin(region, cx.gmem.ranges());
+    let gmem_logs = cx.gmem.logs().clone();
+    if hitch {
+        mark(t0, "ring-gmem");
+    }
+    let scratch = batch.scratch();
+    let preload = super::preload::start(detail, &scratch);
+    Ok(BatchPrep {
+        weights,
+        ends,
+        stream,
+        batch,
+        has_tail_cb,
+        region,
+        rename,
+        merge_table,
+        gmem_buf,
+        gmem_logs,
+        scratch,
+        preload,
+    })
+}
+
+/// Starts the rename slot for the frame when overlap is on, returning the map of CPU buffer handles to renamed
+/// bindings read, the buffer of the slot, the merge ranges and CPU-written indirect-arg snapshots.
+fn rename_begin_with(
+    overlap: bool,
+    rename: &crate::rename::Renamer,
+    programs: &crate::programs::Programs,
+    gmem_learned: &[(u64, u64)],
+    detail: &FrameDetail,
+    pools: &Arc<GuestPools>,
+    region: usize,
+) -> RenameSlot {
+    if overlap {
+        let gpu_writes = rename.note_rw_writes(detail, programs);
+        let b = rename.begin_slot(region, detail.rename.as_ref(), gmem_learned, &gpu_writes);
+        let runs: Vec<crate::rename::MergeRun> = b
+            .merges
+            .into_iter()
+            .filter_map(|(cap, idx, addr, size, slot, copy2)| {
+                let guest = pools.resolve(addr, u64::from(size)).ok()?.real;
+                Some(crate::rename::MergeRun {
+                    cap,
+                    idx,
+                    guest,
+                    slot,
+                    copy2,
+                })
+            })
+            .collect();
+        (b.map, b.buf, runs, b.indirect_snaps)
+    } else {
+        (
+            crate::rename::RenameMap::new(),
+            None,
+            Vec::new(),
+            FastMap::default(),
+        )
+    }
+}
+
+impl Gpu {
+    /// Captures and serializes a standalone frame dump when `NXKIT_DIAG` frame inspection asks for one.
+    pub(super) fn capture_dump(
+        &mut self,
+        frame: &Frame,
+        plan: &PassPlan,
+        detail: &FrameDetail,
+        view: &dyn EncodeView,
+        pools: &Arc<GuestPools>,
+        scale: f32,
+    ) -> Vec<u8> {
+        let _ = self.wait();
+        let dump_pool_ids = match view.pool_ids() {
+            Some(ids) => ids.to_vec(),
+            None => view
+                .texture_limit()
+                .map_or_else(Vec::new, |l| self.bindless.wanted(l)),
+        };
+        crate::framedump::collect_and_encode(
+            &self.guest,
+            scale,
+            self.pipelines.depth_zero_to_one(),
+            frame,
+            plan,
+            detail,
+            view,
+            pools,
+            &dump_pool_ids,
+            &self.samplers_cache,
+            &self.gmem,
+            &self.store,
+            &self.ctx,
+        )
+    }
+
     /// A render target that is copied back stays at the native size, and the other attachments of its passes with it.
     pub(in crate::gpu) fn pin_copyback_targets(
         &self,
@@ -94,39 +236,48 @@ impl Gpu {
         uses: &mut FastMap<TexId, Use>,
     ) {
         if crate::copyback::enabled() {
-            let mut pin: FastSet<TexId> = uses
+            let cand: FastSet<TexId> = uses
                 .iter()
                 .filter(|(id, u)| {
                     u.attachment
+                        && !u.memoryless
                         && view
                             .record(**id)
                             .is_ok_and(|rec| self.copyback.candidate(**id, rec).is_some())
                 })
                 .map(|(id, _)| *id)
                 .collect();
-            if !pin.is_empty() {
-                let mut co = Vec::new();
+            if !cand.is_empty() {
+                let mut co: FastSet<TexId> = FastSet::default();
                 for p in plan.passes.iter().filter(|p| p.kind == PassKind::Render) {
                     let atts = plan.attachments_of(p);
-                    if atts.iter().any(|a| pin.contains(&a.tex)) {
-                        co.extend(atts.iter().map(|a| a.tex).filter(|t| !pin.contains(t)));
+                    if atts.iter().any(|a| cand.contains(&a.tex)) {
+                        for a in atts {
+                            if !cand.contains(&a.tex) && co.insert(a.tex) {
+                                static SHOWN: std::sync::atomic::AtomicU32 =
+                                    std::sync::atomic::AtomicU32::new(0);
+                                if crate::diag("copyback")
+                                    && SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 50
+                                {
+                                    eprintln!(
+                                        "DIAG copyback pins {:?} at the native size, it shares a pass with a copied-back texture",
+                                        a.tex
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
-                for t in co {
-                    static SHOWN: std::sync::atomic::AtomicU32 =
-                        std::sync::atomic::AtomicU32::new(0);
-                    if pin.insert(t)
-                        && crate::diag("copyback")
-                        && SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 50
-                    {
-                        eprintln!(
-                            "DIAG copyback pins {t:?} at the native size, it shares a pass with a copied-back texture"
-                        );
-                    }
-                }
-                for id in pin {
+                for id in cand {
                     if let Some(u) = uses.get_mut(&id) {
                         u.cpu_read = true;
+                    }
+                }
+                // Co-attachments only share render-pass dimensions with a copyback target: pin them to native
+                // resolution without forcing `cpu_read`, `format_view`, `shader_write`, or disabling `memoryless`.
+                for id in co {
+                    if let Some(u) = uses.get_mut(&id) {
+                        u.pin_native = true;
                     }
                 }
             }
@@ -135,11 +286,12 @@ impl Gpu {
 
     /// The first pass that writes each texture, the textures that the GPU wrote and the levels and layers that
     /// the frame wrote (for the copy-back).
-    pub(super) fn track_writes(
+    pub(in crate::gpu) fn track_writes(
         frame: &Frame,
         plan: &PassPlan,
         textures: &FastMap<TexId, Res>,
         pass_images: &[crate::images::PassImages],
+        clear_fold: &crate::clearfold::ClearFold,
     ) -> Written {
         let mut first_write: FastMap<TexId, usize> =
             FastMap::with_capacity_and_hasher(textures.len(), Default::default());
@@ -148,10 +300,12 @@ impl Gpu {
         let mut dirty: FastMap<TexId, (Dirty, usize)> = FastMap::default();
         let copyback_on = crate::copyback::enabled();
         for (i, p) in plan.passes.iter().enumerate() {
-            if !matches!(
-                p.kind,
-                PassKind::Render | PassKind::Compute | PassKind::Copy
-            ) {
+            if clear_fold.skips(i)
+                || !matches!(
+                    p.kind,
+                    PassKind::Render | PassKind::Compute | PassKind::Copy
+                )
+            {
                 continue;
             }
             for a in plan.attachments_of(p) {
@@ -245,17 +399,31 @@ impl Gpu {
 
     /// Uploads the textures that the guest changed, scaled or plain, into the first command buffer. Returns the
     /// textures that were deswizzled.
-    pub(super) fn upload_textures(
-        &mut self,
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn upload_textures_with(
+        ctx: &Context,
+        guest: &GuestSpace,
+        transfer: &mut Transfer,
+        barriers: &mut BarrierState,
+        copyback: &CopyBack,
+        carries: Vec<(Texture, Res)>,
         view: &dyn EncodeView,
         first: &mut CommandBuffer,
         scratch: &Scratch,
         pools: &Arc<GuestPools>,
         textures: &FastMap<TexId, Res>,
+        any_upload: bool,
         stats: &mut EncodeStats,
     ) -> Vec<TexId> {
+        transfer.begin_frame();
+        if !any_upload
+            && carries.is_empty()
+            && !crate::diag::knob_on(crate::diag::KnobBits::FRESH_ZERO)
+            && !crate::diag("stale")
+        {
+            return Vec::new();
+        }
         let mut deswizzled = Vec::new();
-        self.transfer.begin_frame();
         let mut zeroer =
             freshzero::Zeroer::new(crate::diag::knob_on(crate::diag::KnobBits::FRESH_ZERO));
         let mut scaled_queued = Vec::new();
@@ -263,11 +431,9 @@ impl Gpu {
             let Ok(rec) = view.record(*id) else { continue };
             if TextureStore::needs_scaled_upload(res, rec) {
                 // The guest layout has the native size: a staging texture takes it and a kernel scales it.
-                let wait = self.copyback.upload_waits(rec);
+                let wait = copyback.upload_waits(rec);
                 let t_up = Instant::now();
-                let r = self
-                    .transfer
-                    .upload_scaled(first, scratch, pools, rec, res, wait);
+                let r = transfer.upload_scaled(first, scratch, pools, rec, res, wait);
                 stats.upload_ns += nanos(t_up, Instant::now());
                 match r {
                     Ok(()) => scaled_queued.push((*id, res.barrier_id)),
@@ -286,7 +452,7 @@ impl Gpu {
                     res.desc.array_layers,
                 )
             {
-                self.stale_diag(*id, rec, res);
+                stale_diag_with(guest, *id, rec, res);
             }
             if res.in_place.is_some() {
                 // The texture is the guest bytes: a CPU write needs no upload, and the record is in sync.
@@ -296,14 +462,14 @@ impl Gpu {
                 continue;
             }
             if !TextureStore::needs_upload(res, rec) {
-                if zeroer.zero(&self.ctx, first, res) {
-                    self.barriers.seed(res.barrier_id, Stages::FRAGMENT);
+                if zeroer.zero(ctx, first, res) {
+                    barriers.seed(res.barrier_id, Stages::FRAGMENT);
                 }
                 continue;
             }
-            let wait = self.copyback.upload_waits(rec);
+            let wait = copyback.upload_waits(rec);
             let t_up = Instant::now();
-            let r = self.transfer.upload(first, scratch, pools, rec, res, wait);
+            let r = transfer.upload(first, scratch, pools, rec, res, wait);
             stats.upload_ns += nanos(t_up, Instant::now());
             static UPLOADS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             if crate::diag("upload")
@@ -333,12 +499,11 @@ impl Gpu {
                 );
             }
             match r {
-                Ok(()) => {
+                Ok(stages) => {
                     stats.uploads += 1;
                     stats.compute_passes += 1;
                     deswizzled.push(*id);
-                    self.barriers
-                        .seed(res.barrier_id, Stages::DISPATCH | Stages::BLIT);
+                    barriers.seed(res.barrier_id, stages);
                 }
                 Err(why) => stats.skip(why),
             }
@@ -348,34 +513,86 @@ impl Gpu {
         // The scaled textures that became native keep their contents: the same pass scales them down. Their records
         // stay as they are, since the GPU copy is still the newer one.
         let mut carried = Vec::new();
-        for (from, to) in self.store.take_carries() {
-            if self.transfer.queue_carry(&from, &to) {
+        for (from, to) in carries {
+            if transfer.queue_carry(&from, &to) {
                 carried.push(to.barrier_id);
             } else {
                 stats.skip(Skip::Transfer);
             }
         }
         if !scaled_queued.is_empty() || !carried.is_empty() {
-            let (scaled, lost) = self.transfer.flush_scaled(first);
+            let (scaled, lost) = transfer.flush_scaled(first);
             let scaled = scaled.min(scaled_queued.len() as u32);
             stats.scaled_uploads += scaled;
             stats.uploads += scaled;
             stats.scaled_upload_lost += lost;
             stats.compute_passes += 1;
             for barrier_id in carried {
-                self.barriers
-                    .seed(barrier_id, Stages::DISPATCH | Stages::BLIT);
+                barriers.seed(barrier_id, Stages::DISPATCH);
             }
-            // The scaling writes the texture with compute stages, like the plain upload. A texture that lost part of
+            // The scaling writes the texture with compute stages. A texture that lost part of
             // its write still changed, so every queued texture gets the seed.
             for (id, barrier_id) in scaled_queued {
                 if lost == 0 {
                     deswizzled.push(id);
                 }
-                self.barriers
-                    .seed(barrier_id, Stages::DISPATCH | Stages::BLIT);
+                barriers.seed(barrier_id, Stages::DISPATCH);
             }
         }
         deswizzled
+    }
+
+    /// Attaches deferred `meshvis` and flicker metadata so mesh visibility finishes asynchronously at batch completion.
+    pub(super) fn attach_mesh_queries(
+        &self,
+        queries: Option<&mut Arc<crate::queries::FrameQueries>>,
+        flicker_slot: Option<usize>,
+    ) {
+        let print = crate::diag("meshvis");
+        if (print || flicker_slot.is_some())
+            && let Some(q) = queries.and_then(Arc::get_mut)
+        {
+            q.set_mesh_meta(crate::queries::MeshMeta {
+                print,
+                flicker_slot,
+                gmem_ranges: if print {
+                    self.gmem.ranges()
+                } else {
+                    Arc::default()
+                },
+                gmem_learned: if print {
+                    self.gmem.learned().to_vec()
+                } else {
+                    Vec::new()
+                },
+            });
+        }
+    }
+
+    /// Encodes a non-blocking 160x90 compute thumbnail copy of the presented texture when a flicker burst is active.
+    pub(super) fn encode_flicker_thumb(
+        &self,
+        frame: &Frame,
+        textures: &FastMap<TexId, Res>,
+        cb: Option<&mut nxkit_metal::CommandBuffer>,
+        scratch: &nxkit_metal::Scratch,
+        flicker_slot: Option<usize>,
+    ) {
+        let (Some(slot), Some(cb)) = (flicker_slot, cb) else {
+            return;
+        };
+        let Some(id) = frame.cmds.iter().rev().find_map(|c| match c {
+            Cmd::Present(id) => Some(*id),
+            _ => None,
+        }) else {
+            return;
+        };
+        let tex = textures
+            .get(&id)
+            .map(|r| r.tex.clone())
+            .or_else(|| self.texture(id));
+        if let Some(tex) = tex {
+            crate::inspect::flicker_encode(&self.ctx, &self.pipelines, cb, scratch, &tex, slot);
+        }
     }
 }

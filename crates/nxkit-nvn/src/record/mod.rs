@@ -14,10 +14,13 @@
 //! `nvnCommandBufferGetCommandMemoryUsed` than on the console.
 
 pub mod ext;
+mod reader;
 use crate::error::{NvnError, Result};
 use crate::ext::{Ext, ExtCode, FIRST_EXT_OP};
 use crate::frame::{ClearKeeps, DrawState, MAX_COLOR};
 use crate::mem::GuestMem;
+
+pub use reader::RecordChunk;
 
 /// The size of the header of a record.
 pub const HEADER_BYTES: u32 = 8;
@@ -127,19 +130,19 @@ pub enum Record {
     Ext(Ext),
 }
 
-const OP_END: u16 = 0;
-const OP_JUMP: u16 = 1;
-const OP_CALL: u16 = 2;
+pub(crate) const OP_END: u16 = 0;
+pub(crate) const OP_JUMP: u16 = 1;
+pub(crate) const OP_CALL: u16 = 2;
 const OP_TARGETS: u16 = 3;
-const OP_SCISSOR: u16 = 4;
+pub(crate) const OP_SCISSOR: u16 = 4;
 const OP_CLEAR_COLOR: u16 = 5;
 const OP_CLEAR_DEPTH: u16 = 6;
 const OP_DISCARD: u16 = 7;
-const OP_STATE: u16 = 8;
-const OP_TEXTURE: u16 = 9;
+pub(crate) const OP_STATE: u16 = 8;
+pub(crate) const OP_TEXTURE: u16 = 9;
 const OP_IMAGE: u16 = 10;
-const OP_DRAW: u16 = 11;
-const OP_DISPATCH: u16 = 12;
+pub(crate) const OP_DRAW: u16 = 11;
+pub(crate) const OP_DISPATCH: u16 = 12;
 const OP_COPY: u16 = 13;
 const OP_DOWNSAMPLE: u16 = 14;
 const OP_BARRIER: u16 = 15;
@@ -180,7 +183,7 @@ fn state_arg(s: &DrawState) -> u16 {
     u16::from(s.color_write) | flags << 8
 }
 
-fn state_of(arg: u16) -> DrawState {
+pub(crate) fn state_of(arg: u16) -> DrawState {
     let flags = arg >> 8;
     DrawState {
         color_write: arg as u8,
@@ -334,13 +337,17 @@ impl Record {
         let op = u16::from_le_bytes([h[0], h[1]]);
         let arg = u16::from_le_bytes([h[2], h[3]]);
         let size = u32::from_le_bytes([h[4], h[5], h[6], h[7]]);
-        if size < HEADER_BYTES || size % 8 != 0 || size as usize > MAX_RECORD_BYTES {
+        if size < HEADER_BYTES || !size.is_multiple_of(8) || size as usize > MAX_RECORD_BYTES {
             return Err(NvnError::BadRecord("size"));
         }
         if !whole {
             mem.read(host + u64::from(HEADER_BYTES), &mut buf[8..size as usize])?;
         }
         let body = &buf[HEADER_BYTES as usize..size as usize];
+        Ok((Self::from_raw(op, arg, body)?, size))
+    }
+
+    pub(crate) fn from_raw(op: u16, arg: u16, body: &[u8]) -> Result<Self> {
         let w = |i: usize| -> Result<u64> {
             body.get(8 * i..8 * i + 8)
                 .map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])))
@@ -413,7 +420,7 @@ impl Record {
             }
             _ => return Err(NvnError::BadRecord("unknown operation")),
         };
-        Ok((rec, size))
+        Ok(rec)
     }
 }
 

@@ -8,12 +8,14 @@
 //! Member `arg_id` sits at byte `8 * arg_id` and holds a resource ID or a GPU address.
 
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use nxkit_metal::{Context, ShaderLibrary, VertexFormat};
 
+mod c1;
 mod decl;
 mod swap;
+pub(crate) use decl::{BIT_IMG, BIT_SAMP, BIT_SBUF, BIT_TEX, BIT_UBO, DRV_DISPATCH};
 use decl::{declared_dim, declared_img};
 
 use crate::json::{Json, parse};
@@ -136,6 +138,8 @@ pub(crate) struct Bind {
 /// Which mesh pipeline stage a task or mesh shader is, and the `mesh_stage` of the reflection of a task or mesh shader.
 pub(crate) use nxkit_pipestate::program::{MeshFacts as MeshInfo, MeshKind};
 
+pub(crate) use decl::KpassProgram;
+
 /// A shader function with its bindings.
 #[derive(Clone)]
 pub(crate) struct StageProgram {
@@ -169,6 +173,8 @@ pub(crate) struct StageProgram {
     pub(crate) threadgroup: [u32; 3],
     /// The shader's own constant segment `c[1]`, padded to 16 bytes. Empty when the shader has none.
     pub(crate) c1: Vec<u8>,
+    /// GPU address of the statically interned `c[1]` segment (`0` when empty or unallocated).
+    pub(crate) c1_gpu: u64,
     /// The mesh stage of a task or mesh shader. `None` for the other stages.
     pub(crate) mesh: Option<MeshInfo>,
     /// The transform feedback and geometry kernel facts of the library (`crate::feedback`).
@@ -176,6 +182,22 @@ pub(crate) struct StageProgram {
     /// 0 for the shipped library. Else the number of the swap that put a library of source in its place (W37,
     /// `crate::hotswap`). Its pipelines have other keys and are never kept.
     pub(crate) swap: u32,
+    /// True when this fragment shader proves `raster.discard == 0 && raster.sample_mask == 0`.
+    pub(crate) no_discard: bool,
+    /// True when this fragment shader has no discard, sample mask, depth output, or memory side effects.
+    pub(crate) depth_only_noop: bool,
+    /// True when any binding in this stage can write storage/image/geometry memory.
+    pub(crate) writes_memory: bool,
+    /// True when this stage has a `tex_pool` or `samp_pool` binding.
+    pub(crate) binds_pool: bool,
+    /// True when this stage declares any texture, storage image, image-words, or texture-pool binding.
+    pub(crate) samples_textures: bool,
+    /// True when this compute shader may read `DRV_DISPATCH` from driver banks 0 or 2 (or cannot prove it does not).
+    pub(crate) reads_drv_dispatch: bool,
+    /// Optional `_bk` compute variant for decoupled `kpass` execution.
+    pub(crate) kpass: Option<KpassProgram>,
+    /// Bitmask of declared binding families (`BIT_*`) to skip unused stage scans.
+    pub(crate) bind_mask: u8,
 }
 
 type ProgramMap = crate::fastmap::FastMap<String, Result<Arc<StageProgram>, Skip>>;
@@ -191,6 +213,8 @@ pub(crate) struct Programs {
     cache: RwLock<[ProgramMap; 4]>,
     /// The libraries that a person swapped in (W37). Read on a cache miss only.
     swaps: swap::Swaps,
+    /// Persistent GPU slabs holding interned per-shader `c[1]` constant blocks.
+    c1_pool: Mutex<c1::C1Pool>,
 }
 
 impl Programs {
@@ -205,6 +229,7 @@ impl Programs {
                 ProgramMap::default(),
             ]),
             swaps: swap::Swaps::default(),
+            c1_pool: Mutex::new(c1::C1Pool::default()),
         }
     }
 
@@ -267,7 +292,10 @@ impl Programs {
             let lib =
                 ShaderLibrary::from_path(&self.ctx, &self.dir.join(format!("{name}.metallib")))
                     .map_err(|_| Skip::Program)?;
-            read_stage(&json, lib, vertex)
+            read_stage(&json, lib, vertex).map(|mut p| {
+                p.c1_gpu = self.intern_c1(&p.c1);
+                p
+            })
         })()
         .map(Arc::new);
         if r.is_err() {
@@ -290,6 +318,17 @@ impl Programs {
         {
             m.clear();
         }
+    }
+
+    fn intern_c1(&self, c1: &[u8]) -> u64 {
+        if c1.is_empty() {
+            return 0;
+        }
+        self.c1_pool
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .intern(&self.ctx, c1)
+            .unwrap_or(0)
     }
 
     fn load(&self, key: &str, vertex: bool) -> Result<StageProgram, Skip> {
@@ -338,6 +377,11 @@ impl Programs {
             eprintln!("DIAG prog {key}: primitive_id");
         }
         let mut p = read_stage(&json, lib, vertex)?;
+        p.c1_gpu = self.intern_c1(&p.c1);
+        p.no_discard = !vertex && decl::no_discard_or_mask(&json);
+        p.depth_only_noop = !vertex && decl::is_depth_only_noop(&self.dir, key, &json, &p.binds);
+        p.writes_memory = decl::writes_memory(&p.binds);
+        p.kpass = decl::load_kpass(&self.ctx, &self.dir, key, &json, vertex);
         if let Some((lib, entry)) = pull {
             p.lib = lib;
             p.entry = entry;
@@ -514,15 +558,16 @@ fn read_stage(json: &Json, lib: ShaderLibrary, vertex: bool) -> Result<StageProg
             .unwrap_or(1)
             .max(1);
     }
-    let mut c1 = Vec::new();
-    if let Some(hex) = json.get("c1").and_then(Json::as_str) {
-        let b = hex.as_bytes();
-        for pair in b.chunks(2) {
-            let s = std::str::from_utf8(pair).map_err(|_| Skip::Program)?;
-            c1.push(u8::from_str_radix(s, 16).map_err(|_| Skip::Program)?);
-        }
-        c1.resize(c1.len().next_multiple_of(16).max(16), 0);
-    }
+    let c1 = c1::parse_hex(json)?;
+    let binds_pool = binds
+        .iter()
+        .any(|b| matches!(b.kind, BindKind::TexPool | BindKind::SampPool));
+    let samples_textures = binds.iter().any(|b| {
+        matches!(
+            b.kind,
+            BindKind::Tex | BindKind::Img | BindKind::ImgWords | BindKind::TexPool
+        )
+    });
     Ok(StageProgram {
         lib,
         entry: facts.entry,
@@ -531,54 +576,24 @@ fn read_stage(json: &Json, lib: ShaderLibrary, vertex: bool) -> Result<StageProg
         entry_layer: facts.entry_layer,
         entry_z: facts.entry_z,
         entry_discard: facts.entry_discard,
-        binds,
         arg_bytes,
         inputs: facts.inputs,
         pull: false,
         colors: facts.colors,
         threadgroup,
         c1,
+        c1_gpu: 0,
         mesh: facts.mesh,
         capture: crate::capture_facts::Facts::read(json),
         swap: 0,
+        no_discard: false,
+        depth_only_noop: false,
+        writes_memory: false,
+        binds_pool,
+        samples_textures,
+        reads_drv_dispatch: decl::reads_drv_dispatch(json, &binds),
+        bind_mask: decl::bind_mask(&binds),
+        binds,
+        kpass: None,
     })
-}
-
-/// Reads the `mesh_stage` object of a task or mesh library.
-#[cfg(test)]
-mod img_tests {
-    use super::*;
-
-    #[test]
-    fn an_img_member_gives_its_access_and_texel_type() {
-        let d = declared_img("texture2d<float, access::write>", false);
-        assert_eq!(
-            (d.access, d.atomic, d.signed),
-            (ImgAccess::Write, false, false)
-        );
-        assert!(d.writes());
-        let d = declared_img("texture2d_array<float, access::read>", false);
-        assert_eq!(d.access, ImgAccess::Read);
-        assert!(!d.writes());
-        let d = declared_img("texture2d<uint, access::read_write>", true);
-        assert_eq!(
-            (d.access, d.atomic, d.signed, d.atomic_code()),
-            (ImgAccess::ReadWrite, true, false, 1)
-        );
-        assert_eq!(
-            declared_img("texture3d<int, access::read_write>", true).atomic_code(),
-            2
-        );
-    }
-
-    #[test]
-    fn the_image_types_of_the_shaders_map_to_texture_kinds() {
-        use nxkit_metal::TextureKind as K;
-        assert_eq!(declared_dim("texture2d<float, access::write>"), Some(K::D2));
-        assert_eq!(
-            declared_dim("texture2d_array<float, access::read>"),
-            Some(K::D2Array)
-        );
-        assert_eq!(declared_dim("texture3d<float, access::write>"), Some(K::D3));
-    }
 }

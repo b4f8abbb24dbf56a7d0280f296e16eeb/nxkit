@@ -21,32 +21,45 @@ pub(super) fn start(
     detail: &FrameDetail,
     scratch: &Arc<Scratch>,
 ) -> std::io::Result<Option<Preload>> {
-    let mut seen: FastSet<usize> = FastSet::default();
-    let mut snaps: Vec<Arc<[u8]>> = Vec::new();
+    if !detail.has_snapshots {
+        return Ok(None);
+    }
+    let mut quick = [0usize; 256];
+    let mut seen: FastSet<usize> = FastSet::with_capacity_and_hasher(256, Default::default());
+    let mut snaps: Vec<Arc<[u8]>> = Vec::with_capacity(256);
     let mut total_bytes = 0usize;
+    let mut note_snap = |b: &Arc<[u8]>| {
+        let p = b.as_ptr() as usize;
+        let slot = ((p >> 4) ^ (p >> 12)) & 255;
+        if quick[slot] == p {
+            return;
+        }
+        quick[slot] = p;
+        if seen.insert(p) {
+            total_bytes += b.len();
+            snaps.push(Arc::clone(b));
+        }
+    };
     let mut prev_draw = 0usize;
     for d in &detail.draws {
+        if !d.has_snapshot {
+            continue;
+        }
         let ptr = Arc::as_ptr(d) as usize;
         if ptr == prev_draw {
             continue;
         }
         prev_draw = ptr;
         for u in d.ubos.iter().chain(d.sbufs.iter()) {
-            if let Some(b) = &u.snapshot
-                && seen.insert(b.as_ptr() as usize)
-            {
-                total_bytes += b.len();
-                snaps.push(Arc::clone(b));
+            if let Some(b) = &u.snapshot {
+                note_snap(b);
             }
         }
     }
     for d in &detail.dispatches {
         for u in &d.ubos {
-            if let Some(b) = &u.snapshot
-                && seen.insert(b.as_ptr() as usize)
-            {
-                total_bytes += b.len();
-                snaps.push(Arc::clone(b));
+            if let Some(b) = &u.snapshot {
+                note_snap(b);
             }
         }
     }

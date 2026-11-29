@@ -11,6 +11,8 @@ impl Em<'_> {
     /// The signature parameters of a helper function: its arguments and the shared parameters.
     pub fn signature(&self, i: usize) -> R<String> {
         let f = self.info.functions.get(i).ok_or("unknown function")?;
+        let by_val = super::gmem_raw::by_value_inputs(self.info, i);
+        let in_len = f.in_arguments.len();
         let mut ps = Vec::new();
         for (n, t) in f
             .in_arguments
@@ -18,16 +20,21 @@ impl Em<'_> {
             .chain(f.out_arguments.iter())
             .enumerate()
         {
-            ps.push(format!("thread {}& a{n}", msl_type(*t)?));
+            if by_val && n < in_len {
+                ps.push(format!("{} a{n}", msl_type(*t)?));
+            } else {
+                ps.push(format!("thread {}& a{n}", msl_type(*t)?));
+            }
         }
         let helper = super::hmma::is_helper(self, i);
+        let always_inline = helper || super::gmem_raw::is_always_inline(self, i);
         if helper {
             ps.push(super::hmma::PARAMS.to_string());
         }
         ps.extend(self.shared.params.iter().map(|(d, _)| d.clone()));
         Ok(format!(
             "{}{} fn{i}({})",
-            if helper {
+            if always_inline {
                 "inline __attribute__((always_inline)) "
             } else {
                 ""
@@ -43,6 +50,9 @@ impl Em<'_> {
             return Ok(b);
         }
         if let Some(b) = super::shared_store::body(self, i)? {
+            return Ok(b);
+        }
+        if let Some(b) = super::gmem_raw::body(self, i)? {
             return Ok(b);
         }
         self.func = i;

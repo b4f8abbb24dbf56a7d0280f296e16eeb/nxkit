@@ -39,8 +39,17 @@ fragment Mixed fs_m() { return {uint4(1), float4(1)}; }
         colors: Some(vec![0]),
         threadgroup: [1; 3],
         c1: vec![],
+        c1_gpu: 0,
         mesh: None,
         swap: 0,
+        no_discard: false,
+        depth_only_noop: false,
+        writes_memory: false,
+        binds_pool: false,
+        samples_textures: false,
+        reads_drv_dispatch: false,
+        bind_mask: 0x3f,
+        kpass: None,
     };
     let vs = stage("vs");
     let mut fs = stage("fs");
@@ -68,6 +77,7 @@ fragment Mixed fs_m() { return {uint4(1), float4(1)}; }
         },
         ubos: vec![],
         sbufs: vec![],
+        has_snapshot: false,
         textures: vec![],
         samplers: Vec::new(),
         images: vec![],
@@ -152,8 +162,17 @@ fn a_draw_with_a_layer_picking_geometry_shader_runs_the_layer_entry() {
         colors: None,
         threadgroup: [1; 3],
         c1: vec![],
+        c1_gpu: 0,
         mesh: None,
         swap: 0,
+        no_discard: false,
+        depth_only_noop: false,
+        writes_memory: false,
+        binds_pool: false,
+        samples_textures: false,
+        reads_drv_dispatch: false,
+        bind_mask: 0x3f,
+        kpass: None,
     };
     let mut d = crate::walk::empty_draw();
     assert!(!layered(&d, &vs));
@@ -195,8 +214,17 @@ fn the_depth_mode_zero_to_one_takes_the_entries_that_keep_the_depth() {
         colors: None,
         threadgroup: [1; 3],
         c1: vec![],
+        c1_gpu: 0,
         mesh: None,
         swap: 0,
+        no_discard: false,
+        depth_only_noop: false,
+        writes_memory: false,
+        binds_pool: false,
+        samples_textures: false,
+        reads_drv_dispatch: false,
+        bind_mask: 0x3f,
+        kpass: None,
     };
     let mut d = crate::walk::empty_draw();
     // A library without the entries keeps converting the depth.
@@ -240,8 +268,17 @@ fn a_swapped_library_gets_pipelines_of_its_own_that_are_never_captured() {
         colors: Some(vec![0]),
         threadgroup: [1; 3],
         c1: vec![],
+        c1_gpu: 0,
         mesh: None,
         swap,
+        no_discard: false,
+        depth_only_noop: false,
+        writes_memory: false,
+        binds_pool: false,
+        samples_textures: false,
+        reads_drv_dispatch: false,
+        bind_mask: 0x3f,
+        kpass: None,
     };
     let draw = DrawDetail {
         program: ProgramRef {
@@ -267,6 +304,7 @@ fn a_swapped_library_gets_pipelines_of_its_own_that_are_never_captured() {
         },
         ubos: vec![],
         sbufs: vec![],
+        has_snapshot: false,
         textures: vec![],
         samplers: Vec::new(),
         images: vec![],

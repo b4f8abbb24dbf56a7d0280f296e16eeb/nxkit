@@ -197,7 +197,7 @@ impl CommandBuffer {
             .computeCommandEncoder()
             .ok_or_else(|| create("compute encoder", "computeCommandEncoder returned nil"))?;
         enc.setArgumentTable(Some(&table.raw));
-        self.retain(table.clone());
+        self.retain_keep(table.clone());
         self.encode_passes += 1;
         Ok(ComputePass {
             enc,
@@ -244,7 +244,7 @@ impl ComputePass<'_> {
         match cmd {
             ComputeCommand::SetPipeline(p) => {
                 self.enc.setComputePipelineState(&p.raw);
-                self.cb.retain(p.clone());
+                self.cb.retain_keep(p.clone());
                 self.has_pipeline = true;
             }
             ComputeCommand::SetBuffer { index, gpu_addr } => {
@@ -252,11 +252,11 @@ impl ComputePass<'_> {
             }
             ComputeCommand::SetTexture { index, texture } => {
                 self.table.set_texture(*index, texture)?;
-                self.cb.retain(texture.clone());
+                self.cb.retain_keep(texture.clone());
             }
             ComputeCommand::SetSampler { index, sampler } => {
                 self.table.set_sampler(*index, sampler)?;
-                self.cb.retain(sampler.clone());
+                self.cb.retain_keep(sampler.clone());
             }
             ComputeCommand::CopyGuestToGuest {
                 src,
@@ -304,7 +304,7 @@ impl ComputePass<'_> {
                         NSRange::new(*first as usize, *count as usize),
                     );
                 }
-                self.cb.retain(icb.clone());
+                self.cb.retain_keep(icb.clone());
             }
             ComputeCommand::ExecuteIcbIndirect {
                 icb,
@@ -320,8 +320,8 @@ impl ComputePass<'_> {
                         range.gpu_address() + *range_offset,
                     );
                 }
-                self.cb.retain(icb.clone());
-                self.cb.retain(range.clone());
+                self.cb.retain_keep(icb.clone());
+                self.cb.retain_keep(range.clone());
             }
             ComputeCommand::WaitForEarlierPasses => self
                 .enc
@@ -351,7 +351,7 @@ impl ComputePass<'_> {
                         *index as usize,
                     );
                 }
-                self.cb.retain(heap.clone());
+                self.cb.retain_keep(heap.clone());
             }
             ComputeCommand::CopyTexture {
                 src,
@@ -400,8 +400,8 @@ impl ComputePass<'_> {
                         o(to.origin),
                     );
                 }
-                self.cb.retain(src.clone());
-                self.cb.retain(dst.clone());
+                self.cb.retain_keep(src.clone());
+                self.cb.retain_keep(dst.clone());
             }
             ComputeCommand::CopyTextureToGuest {
                 texture,
@@ -469,8 +469,8 @@ impl ComputePass<'_> {
                         size3(region.size), texture.raw(), region.slice as usize, region.level as usize,
                         MTLOrigin { x: region.origin[0] as usize, y: region.origin[1] as usize, z: region.origin[2] as usize });
                 }
-                self.cb.retain(buffer.clone());
-                self.cb.retain(texture.clone());
+                self.cb.retain_keep(buffer.clone());
+                self.cb.retain_keep(texture.clone());
             }
         }
         Ok(())

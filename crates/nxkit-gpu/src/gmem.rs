@@ -54,10 +54,11 @@ pub(crate) const HINT_SHIFT: u32 = 21;
 const HINT_INDEX_BITS: u32 = 13;
 /// Bytes of one write log: one bit per entry.
 pub(crate) const LOG_BYTES: u64 = (ENTRIES / 8) as u64;
-/// Logs a batch can hand out. Later requests share the last one.
-pub(crate) const LOGS_PER_BATCH: u32 = 1024;
+/// Logs a batch can hand out. Later requests wrap across slots.
+pub(crate) const LOGS_PER_BATCH: u32 = 32;
 
 /// The table with the ranges of its entries, as the log decoder needs them.
+#[cfg(test)]
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Table {
     /// The bytes to upload, `TABLE_BYTES` long.
@@ -72,26 +73,46 @@ fn put_u64(b: &mut [u8], at: usize, v: u64) {
     b[at..at + 8].copy_from_slice(&v.to_le_bytes());
 }
 
-/// Builds the table of the pools `(start, end, delta)`, which must be sorted by start, the longer pool first for equal
-/// starts. A pool that lies inside the ranges before it adds nothing.
-pub(crate) fn build_table(pools: impl IntoIterator<Item = (u64, u64, u64)>) -> Table {
-    let mut bytes = vec![0u8; TABLE_BYTES as usize];
+fn init_sentinel_bytes(bytes: &mut [u8]) {
+    bytes.fill(0);
+    bytes[28..32].copy_from_slice(&1u32.to_le_bytes());
     for k in 1..ENTRIES {
         bytes[k * ENTRY_BYTES..k * ENTRY_BYTES + 8].fill(0xff);
     }
-    let mut ranges = vec![(0u64, 0u64)];
-    let (mut end, mut over, mut prev_delta) = (0u64, 0u32, 0u64);
+}
+
+fn write_hint(bytes: &mut [u8], dirty: &mut Vec<usize>, c: u64, k: usize) {
+    let hint = ((c << HINT_INDEX_BITS) | k as u64) as u32;
+    let idx = c as usize % ENTRIES;
+    let at = idx * ENTRY_BYTES + 24;
+    bytes[at..at + 4].copy_from_slice(&hint.to_le_bytes());
+    dirty.push(idx);
+}
+
+fn update_table_into(
+    bytes: &mut [u8],
+    pools: impl IntoIterator<Item = (u64, u64, u64)>,
+    ranges: &mut Vec<(u64, u64)>,
+    prev_entries: &mut usize,
+    dirty_hints: &mut Vec<usize>,
+    coalesce: bool,
+) -> u32 {
+    for idx in dirty_hints.drain(..) {
+        bytes[idx * ENTRY_BYTES + 24..idx * ENTRY_BYTES + 28].fill(0);
+    }
+    ranges.clear();
+    ranges.push((0u64, 0u64));
+    let (mut end, mut over) = (0u64, 0u32);
+    let mut prev_delta: Option<u64> = None;
     for (start, hi, delta) in pools {
         let lo = start.max(end);
         if lo >= hi {
             continue;
         }
-        // Adjacent pools with identical guest-to-host offset coalesce into one entry so the shader binary search
-        // and last-entry register cache cover whole contiguous regions with fewer table slots.
-        if lo == end && ranges.len() > 1 && delta == prev_delta {
-            let last_idx = ranges.len() - 1;
-            ranges[last_idx].1 = hi;
-            put_u64(&mut bytes, last_idx * ENTRY_BYTES + 8, hi);
+        if coalesce && ranges.len() > 1 && lo == end && prev_delta == Some(delta) {
+            let prev_idx = ranges.len() - 1;
+            ranges[prev_idx].1 = hi;
+            put_u64(bytes, prev_idx * ENTRY_BYTES + 8, hi);
             end = hi;
             continue;
         }
@@ -100,48 +121,138 @@ pub(crate) fn build_table(pools: impl IntoIterator<Item = (u64, u64, u64)>) -> T
             continue;
         }
         let at = ranges.len() * ENTRY_BYTES;
-        put_u64(&mut bytes, at, lo);
-        put_u64(&mut bytes, at + 8, hi);
-        put_u64(&mut bytes, at + 16, delta);
+        put_u64(bytes, at, lo);
+        put_u64(bytes, at + 8, hi);
+        put_u64(bytes, at + 16, delta);
         ranges.push((lo, hi));
         end = hi;
-        prev_delta = delta;
+        prev_delta = Some(delta);
     }
-    // Each 2 MiB chunk that lies wholly inside an entry gets a hint. A later entry replaces the hint of a colliding
-    // chunk, and the shader's tag check sends the other chunk to the search.
+    for k in ranges.len()..*prev_entries {
+        let at = k * ENTRY_BYTES;
+        bytes[at..at + 8].fill(0xff);
+        bytes[at + 8..at + 24].fill(0);
+    }
+    *prev_entries = ranges.len();
+    // Each 2 MiB chunk wholly inside an entry gets a hint, plus a disjoint trailing partial chunk (shader checks `addr < end`).
+    let (size, max_chunk) = (1u64 << HINT_SHIFT, 1u64 << (32 - HINT_INDEX_BITS));
     for (k, &(lo, hi)) in ranges.iter().enumerate().skip(1) {
-        let size = 1u64 << HINT_SHIFT;
-        let (first, last) = (lo.div_ceil(size), hi >> HINT_SHIFT);
-        for c in first..last.min(1 << (32 - HINT_INDEX_BITS)) {
-            let hint = ((c << HINT_INDEX_BITS) | k as u64) as u32;
-            let at = (c as usize % ENTRIES) * ENTRY_BYTES + 24;
-            bytes[at..at + 4].copy_from_slice(&hint.to_le_bytes());
+        for c in lo.div_ceil(size)..(hi >> HINT_SHIFT).min(max_chunk) {
+            write_hint(bytes, dirty_hints, c, k);
+        }
+        let tail = hi >> HINT_SHIFT;
+        let tail_base = tail << HINT_SHIFT;
+        if lo <= tail_base
+            && hi > tail_base
+            && tail < max_chunk
+            && !ranges
+                .get(k + 1)
+                .is_some_and(|&(nlo, _)| (nlo >> HINT_SHIFT) == tail)
+        {
+            write_hint(bytes, dirty_hints, tail, k);
         }
     }
-    Table {
-        bytes,
-        ranges,
-        over,
-    }
+    let count = ranges.len().saturating_sub(1);
+    let step = if count == 0 {
+        1u32
+    } else {
+        (1u32 << (usize::BITS - 1 - count.leading_zeros())).min((ENTRIES / 2) as u32)
+    };
+    bytes[28..32].copy_from_slice(&step.to_le_bytes());
+    over
 }
 
-/// Gives each registration its delta from the snapshot. Returns the pieces `(start, end, delta)` that resolve and the
-/// number of pools that do not.
-fn resolve_all<B: Backing>(
+/// Resolves each pool range against `snapshot` using a linear two-pointer scan when snapshots align.
+/// When `expand_slabs` is enabled (`!overlap`), pools backed by aligned 2 MiB slabs expand to the full
+/// backing `[va_start, va_start + len)` so fragmented sub-pools coalesce into 100%-hinted 2 MiB entries.
+fn resolve_all_into<B: Backing>(
     sorted: &[(u64, u64)],
     snapshot: &PoolSnapshot<B>,
-) -> (Vec<(u64, u64, u64)>, u32) {
+    expand_slabs: bool,
+    out: &mut Vec<(u64, u64, u64)>,
+) -> u32 {
+    const SLAB: u64 = 1u64 << HINT_SHIFT;
+    out.clear();
+    let entries = snapshot.entries();
+    let single_whole = expand_slabs && entries.len() == 1;
+    let mut j = 0usize;
+    let mut run = (0usize, 0usize);
     let mut unresolved = 0u32;
-    let mut out = Vec::with_capacity(sorted.len());
+    let mut unsorted = false;
+    let mut push_item = |item: (u64, u64, u64)| {
+        if let Some(&prev) = out.last() {
+            if prev == item {
+                return;
+            }
+            if prev.0 > item.0 || (prev.0 == item.0 && prev.1 < item.1) {
+                unsorted = true;
+            }
+        }
+        out.push(item);
+    };
     for &(s, e) in sorted {
-        let Ok(at) = snapshot.resolve(s, e - s) else {
-            unresolved += 1;
+        while j < entries.len() && entries[j].end <= s {
+            j += 1;
+        }
+        if j < entries.len()
+            && entries[j].start <= s
+            && e <= entries[j].end
+            && let Some(mem) = entries[j].buf.mem()
+        {
+            let buf = &entries[j].buf;
+            let bstart = buf.va_start();
+            let blen = buf.len();
+            let is_slab = expand_slabs
+                && (single_whole
+                    || (bstart.is_multiple_of(SLAB) && blen >= SLAB && blen.is_multiple_of(SLAB)));
+            if is_slab {
+                if j >= run.1 {
+                    let mut rs = j;
+                    while rs > 0 && Arc::ptr_eq(&entries[rs - 1].buf, buf) {
+                        rs -= 1;
+                    }
+                    let mut re = j + 1;
+                    while re < entries.len() && Arc::ptr_eq(&entries[re].buf, buf) {
+                        re += 1;
+                    }
+                    run = (rs, re);
+                }
+                let bend = bstart.saturating_add(blen);
+                let safe_lo = if run.0 > 0 {
+                    bstart.max(entries[run.0 - 1].end)
+                } else {
+                    bstart
+                };
+                let safe_hi = if run.1 < entries.len() {
+                    bend.min(entries[run.1].start)
+                } else {
+                    bend
+                };
+                if safe_lo < safe_hi {
+                    push_item((safe_lo, safe_hi, mem.real_base().wrapping_sub(bstart)));
+                } else {
+                    let offset = s - bstart;
+                    let real = mem.real_base().wrapping_add(offset);
+                    push_item((s, e, real.wrapping_sub(s)));
+                }
+            } else {
+                let offset = s - bstart;
+                let real = mem.real_base().wrapping_add(offset);
+                push_item((s, e, real.wrapping_sub(s)));
+            }
             continue;
-        };
-        let guest = at.real.wrapping_sub(s);
-        out.push((s, e, guest));
+        }
+        if let Ok(at) = snapshot.resolve(s, e - s) {
+            push_item((s, e, at.real.wrapping_sub(s)));
+        } else {
+            unresolved += 1;
+        }
     }
-    (out, unresolved)
+    if unsorted {
+        out.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
+        out.dedup();
+    }
+    unresolved
 }
 
 /// The memory pools of the game, and the table built from them.
@@ -150,26 +261,54 @@ pub(crate) struct Gmem {
     pools: Registry,
     /// Counts the changes of `pools`.
     generation: u64,
-    /// The generation of `pools`, of the pool snapshot and of its mirror (members and runs) that the table was built from.
-    /// The table is built again when one differs.
-    built: Option<(u64, u64, u64)>,
-    buffer: Option<Arc<DataBuffer>>,
+    /// The generation of `pools` and of the pool snapshot that `table_bytes` was built from.
+    built: Option<(u64, u64)>,
+    /// The `pools` generation last sorted into `sorted_pools`.
+    pools_gen: u64,
+    /// Pre-allocated GPU table buffers, one per in-flight batch slot, updated only on content change.
+    buffers: [Arc<DataBuffer>; BATCHES_IN_FLIGHT],
+    /// The `table_version` currently uploaded into each batch slot's buffer.
+    slot_built: [u64; BATCHES_IN_FLIGHT],
+    table_bytes: Vec<u8>,
+    sorted_pools: Vec<(u64, u64)>,
+    prev_entries: usize,
+    dirty_hints: Vec<usize>,
+    resolved: Vec<(u64, u64, u64)>,
+    prev_resolved: Vec<(u64, u64, u64)>,
+    table_version: u64,
     ranges: Arc<Vec<(u64, u64)>>,
     logs: Arc<GmemLogs>,
     /// The pools that logs showed written, sorted by start.
     learned: Vec<(u64, u64)>,
+    /// Coalesce contiguous equal-delta pools into one entry when write-tracking per sub-pool is disabled (`!overlap`).
+    coalesce: bool,
 }
 
 impl Gmem {
-    pub(crate) fn new(ctx: &Context) -> Result<Self, nxkit_metal::MetalError> {
+    pub(crate) fn new(ctx: &Context, coalesce: bool) -> Result<Self, nxkit_metal::MetalError> {
+        let b0 = Arc::new(DataBuffer::new(ctx, TABLE_BYTES)?);
+        let b1 = Arc::new(DataBuffer::new(ctx, TABLE_BYTES)?);
+        let b2 = Arc::new(DataBuffer::new(ctx, TABLE_BYTES)?);
+        let mut table_bytes = vec![0u8; TABLE_BYTES as usize];
+        init_sentinel_bytes(&mut table_bytes);
         Ok(Self {
             pools: Registry::default(),
             generation: 1,
             built: None,
-            buffer: None,
+            pools_gen: 0,
+            buffers: [b0, b1, b2],
+            slot_built: [0; BATCHES_IN_FLIGHT],
+            table_bytes,
+            sorted_pools: Vec::new(),
+            prev_entries: 1,
+            dirty_hints: Vec::new(),
+            resolved: Vec::new(),
+            prev_resolved: Vec::new(),
+            table_version: 0,
             ranges: Arc::new(Vec::new()),
             logs: Arc::new(GmemLogs::new(ctx)?),
             learned: Vec::new(),
+            coalesce,
         })
     }
 
@@ -187,50 +326,81 @@ impl Gmem {
         }
     }
 
-    /// Builds the table again when the pools or the snapshot changed. The delta of a pool is the snapshot's real
-    /// address of its start minus the start. A pool that the snapshot does not resolve is left out and counted
-    /// (`gmem.pool-unresolved`). Returns the
-    /// table's buffer, which the batch must keep alive.
+    /// Rebuilds the CPU table when the pools or snapshot changed, and uploads it into `region`'s preallocated buffer
+    /// when stale. Returns the slot buffer kept alive for the batch.
     pub(crate) fn refresh<B: Backing>(
         &mut self,
-        ctx: &Context,
+        region: usize,
         snapshot: &PoolSnapshot<B>,
     ) -> Option<Arc<DataBuffer>> {
-        let stamp = (self.generation, snapshot.generation(), 0);
+        let stamp = (self.generation, snapshot.generation());
         if self.built != Some(stamp) {
-            let sorted = self.pools.sorted();
-            let overlapping = count_overlapping(&sorted);
-            let (resolved, unresolved) = resolve_all(&sorted, snapshot);
-            let t = build_table(resolved);
-            if unresolved != 0 {
+            if self.pools_gen != self.generation {
+                self.pools.sorted_into(&mut self.sorted_pools);
+                self.pools_gen = self.generation;
+            }
+            let unresolved = resolve_all_into(
+                &self.sorted_pools,
+                snapshot,
+                self.coalesce,
+                &mut self.resolved,
+            );
+            if self.table_version == 0 || self.resolved != self.prev_resolved {
+                let over = if let Some(ranges) = Arc::get_mut(&mut self.ranges) {
+                    update_table_into(
+                        &mut self.table_bytes,
+                        self.resolved.iter().copied(),
+                        ranges,
+                        &mut self.prev_entries,
+                        &mut self.dirty_hints,
+                        self.coalesce,
+                    )
+                } else {
+                    let mut ranges = Vec::with_capacity(self.resolved.len().saturating_add(1));
+                    let over = update_table_into(
+                        &mut self.table_bytes,
+                        self.resolved.iter().copied(),
+                        &mut ranges,
+                        &mut self.prev_entries,
+                        &mut self.dirty_hints,
+                        self.coalesce,
+                    );
+                    self.ranges = Arc::new(ranges);
+                    over
+                };
+                self.prev_resolved.clone_from(&self.resolved);
+                self.table_version += 1;
+                if unresolved != 0 {
+                    note_n(Reason::GmemPoolUnresolved, u64::from(unresolved));
+                }
+                if over != 0 {
+                    note_n(Reason::GmemPoolsOver, u64::from(over));
+                }
+                if crate::diag("gmem") {
+                    let overlapping = count_overlapping(&self.sorted_pools);
+                    eprintln!(
+                        "DIAG gmem table of {} ranges (pools {}, overlapping {}, unresolved {}, over {})",
+                        self.ranges.len() - 1,
+                        self.sorted_pools.len(),
+                        overlapping,
+                        unresolved,
+                        over
+                    );
+                }
+            } else if unresolved != 0 {
                 note_n(Reason::GmemPoolUnresolved, u64::from(unresolved));
-            }
-            if t.over != 0 {
-                note_n(Reason::GmemPoolsOver, u64::from(t.over));
-            }
-            match DataBuffer::new(ctx, TABLE_BYTES).and_then(|b| b.write(0, &t.bytes).map(|()| b)) {
-                Ok(b) => {
-                    self.buffer = Some(Arc::new(b));
-                    self.ranges = Arc::new(t.ranges);
-                    if crate::diag("gmem") {
-                        eprintln!(
-                            "DIAG gmem table of {} ranges (pools {}, overlapping {}, unresolved {}, over {})",
-                            self.ranges.len() - 1,
-                            sorted.len(),
-                            overlapping,
-                            unresolved,
-                            t.over
-                        );
-                    }
-                }
-                Err(e) => {
-                    note(Reason::GmemPoolsOver, format_args!("table buffer: {e:?}"));
-                    self.buffer = None;
-                }
             }
             self.built = Some(stamp);
         }
-        self.buffer.clone()
+        let buf = &self.buffers[region];
+        if self.slot_built[region] != self.table_version {
+            if let Err(e) = buf.write(0, &self.table_bytes) {
+                note(Reason::GmemPoolsOver, format_args!("table buffer: {e:?}"));
+                return None;
+            }
+            self.slot_built[region] = self.table_version;
+        }
+        Some(Arc::clone(buf))
     }
 
     /// The logs of the batches.
@@ -241,16 +411,6 @@ impl Gmem {
     /// The ranges of the table the current batch binds.
     pub(crate) fn ranges(&self) -> Arc<Vec<(u64, u64)>> {
         self.ranges.clone()
-    }
-
-    /// The range of the current table that holds `addr`.
-    pub(crate) fn range_of(&self, addr: u64) -> Option<(u64, u64)> {
-        in_ranges(self.ranges.get(1..)?, addr)
-    }
-
-    /// The learned pool that holds `addr`.
-    pub(crate) fn learned_range_of(&self, addr: u64) -> Option<(u64, u64)> {
-        in_ranges(&self.learned, addr)
     }
 
     /// The pools that shaders wrote through raw pointers, as far as the logs of finished batches showed.
@@ -282,7 +442,7 @@ impl Gmem {
 }
 
 /// The first of `ranges` with `lo <= addr < hi`.
-fn in_ranges(ranges: &[(u64, u64)], addr: u64) -> Option<(u64, u64)> {
+pub(crate) fn in_ranges(ranges: &[(u64, u64)], addr: u64) -> Option<(u64, u64)> {
     ranges
         .iter()
         .copied()
@@ -318,15 +478,10 @@ impl GmemLogs {
         self.tables.lock().unwrap_or_else(PoisonError::into_inner)[region] = Some(table);
     }
 
-    /// The GPU address of a zeroed log for one draw or dispatch of `region`. Past the last log, the last one is shared.
+    /// The GPU address of a zeroed log for one draw or dispatch of `region`. Past `LOGS_PER_BATCH`, requests wrap across slots.
     pub(crate) fn take(&self, region: usize) -> u64 {
         let n = self.used[region].fetch_add(1, Ordering::AcqRel);
-        let slot = if n >= LOGS_PER_BATCH {
-            note(Reason::GmemLogsShared, format_args!("region {region}"));
-            LOGS_PER_BATCH - 1
-        } else {
-            n
-        };
+        let slot = n % LOGS_PER_BATCH;
         self.buffer.gpu_address()
             + (region as u64 * u64::from(LOGS_PER_BATCH) + u64::from(slot)) * LOG_BYTES
     }
@@ -340,17 +495,29 @@ impl GmemLogs {
         if used == 0 {
             return Vec::new();
         }
+        let active_words = table
+            .as_ref()
+            .map_or(ENTRIES / 32, |t| t.len().div_ceil(32).min(ENTRIES / 32))
+            .max(1);
         let mut seen = [0u32; ENTRIES / 32];
         let base = region as u64 * u64::from(LOGS_PER_BATCH) * LOG_BYTES;
         if self
             .buffer
-            .drain_or_u32_blocks(base, used as usize, &mut seen)
+            .drain_or_u32_blocks_strided(
+                base,
+                used as usize,
+                LOG_BYTES as usize,
+                &mut seen[..active_words],
+            )
             .is_err()
-            || seen.iter().all(|&w| w == 0)
+            || seen[..active_words].iter().all(|&w| w == 0)
         {
             return Vec::new();
         }
-        decode(&seen, table.as_deref().map_or(&[][..], Vec::as_slice))
+        decode(
+            &seen[..active_words],
+            table.as_deref().map_or(&[][..], Vec::as_slice),
+        )
     }
 }
 
@@ -391,6 +558,9 @@ impl GmemEnv<'_> {
         self.logs.map_or(0, |(l, r)| l.take(r))
     }
 }
+
+#[cfg(test)]
+pub(crate) use tests::build_table;
 
 #[cfg(test)]
 mod tests;

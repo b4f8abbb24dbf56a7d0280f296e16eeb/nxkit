@@ -134,6 +134,7 @@ fn variant_field(suffix: &str) -> Option<&'static str> {
         "_bf" => Some("fetch"),
         "_bp" => Some("pull"),
         "_bv" => Some("vin"),
+        "_bk" => Some("kpass"),
         _ => None,
     }
 }

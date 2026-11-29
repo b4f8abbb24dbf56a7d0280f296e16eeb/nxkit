@@ -75,6 +75,8 @@ pub enum Visibility {
     Device,
     /// Writes are visible through other virtual addresses of the same memory.
     ResourceAlias,
+    /// Writes reach device memory and are visible through aliased views (e.g. texture view write -> parent read).
+    DeviceAlias,
 }
 
 impl Visibility {
@@ -83,6 +85,9 @@ impl Visibility {
             Self::None => MTL4VisibilityOptions::None,
             Self::Device => MTL4VisibilityOptions::Device,
             Self::ResourceAlias => MTL4VisibilityOptions::ResourceAlias,
+            Self::DeviceAlias => {
+                MTL4VisibilityOptions::Device | MTL4VisibilityOptions::ResourceAlias
+            }
         }
     }
 }

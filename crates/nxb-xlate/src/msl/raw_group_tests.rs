@@ -46,22 +46,38 @@ fn msl(offsets: &[u64]) -> String {
     t.libraries[0].msl.clone()
 }
 
-/// The helpers of a library: name, number of word arguments and body.
+/// The helpers of a library: name, number of word arguments and body (including its `dm_gmem_miss` slow body if split).
 fn helpers(m: &str) -> Vec<(String, usize, String)> {
     let mut v = Vec::new();
     let mut rest = m;
-    while let Some(at) = rest.find("\nint fn") {
-        let def = &rest[at + 1..];
-        let name: String = def[4..]
-            .chars()
-            .take_while(|c| c.is_alphanumeric())
-            .collect();
-        let head = &def[..def.find(')').expect("parameters")];
-        let args = head.matches("thread int& a").count();
-        let body = &def[..def.find("\n}\n").expect("end")];
-        v.push((name, args, body.to_string()));
-        rest = &def[body.len()..];
+    for prefix in ["\ninline __attribute__((always_inline)) int fn", "\nint fn"] {
+        rest = m;
+        while let Some(at) = rest.find(prefix) {
+            let def = &rest[at + 1..];
+            let fn_at = def.find("fn").expect("fn");
+            let name: String = def[fn_at..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric())
+                .collect();
+            let head_end = def.find(")\n").expect("parameters");
+            let head = &def[fn_at..head_end];
+            let args = head.matches("int a").count();
+            let body_start = head_end + 2;
+            let body = &def[body_start..def.find("\n}\n").expect("end")];
+            let id = &name[2..];
+            let miss_head = format!("dm_gmem_miss{id}(");
+            let full_body = if let Some(mat) = m.find(&miss_head) {
+                let mdef = &m[mat..];
+                let mend = mdef.find("\n}\n").expect("miss end");
+                format!("{}\n{}", &mdef[..mend], body)
+            } else {
+                body.to_string()
+            };
+            v.push((name, args, full_body));
+            rest = &def[body.len()..];
+        }
     }
+    let _ = rest;
     v
 }
 
@@ -85,9 +101,10 @@ fn loads_near_one_base_share_one_resolve() {
     let (load, load_body) = with_args(&m, 5).expect("the load helper");
     assert_eq!(calls(&m, &range), 1, "{m}");
     assert_eq!(calls(&m, &load), 3, "{m}");
-    // No access searches the table by itself: the helper of one word accesses (two arguments) is not called
+    // No access in main0 searches the table by itself: the helper of one word accesses (two arguments) is not called directly
+    let main = &m[m.find("kernel void main0").expect("entry")..];
     assert!(
-        with_args(&m, 2).is_none_or(|(n, _)| calls(&m, &n) == 0),
+        with_args(&m, 2).is_none_or(|(n, _)| calls(main, &n) == 0),
         "{m}"
     );
     // The resolve takes the first byte and the span of the range: 0 and 12 bytes
@@ -99,15 +116,15 @@ fn loads_near_one_base_share_one_resolve() {
     assert!(m.contains(" = 12;"), "the span of three words\n{m}");
     // The resolve checks the end of the range against the entry's end
     assert!(range_body.contains("+ (-1)"), "{range_body}");
-    // The resolve and the load helper each keep the entry they chose last in a word of their own
+    // The resolve and the load helper share one last-entry memory array per invocation
     let words = m
         .lines()
         .filter(|l| l.starts_with("    uint lm") && l.ends_with(" = {};"))
         .count();
-    assert_eq!(words, 2, "{m}");
+    assert_eq!(words, 1, "{m}");
     // The loads read a device pointer made of the address and the entry's delta
     assert!(
-        load_body.contains("reinterpret_cast<device uint*>"),
+        load_body.contains("reinterpret_cast<const device uint*>"),
         "{load_body}"
     );
 }
@@ -123,16 +140,22 @@ fn a_range_no_entry_holds_falls_back_to_the_search_per_word() {
         "{range_body}"
     );
     assert!(calls(&m, &range) == 1);
-    // The load helper takes the resolved branch only for a chosen entry, and searches the table for the others
+    // The load helper takes the resolved branch only for a chosen entry, and delegates to the 2-arg search helper otherwise
     let early = load_body.find("(a2 != 0)").expect("the entry test");
-    let hint = load_body.find(">> 21u").expect("the hint of the fallback");
-    let search = load_body
-        .find("+ 4096")
-        .expect("the search of the fallback");
-    assert!(early < hint && hint < search, "{load_body}");
+    let (slow_name, slow_body) = with_args(&m, 2).expect("the slow search helper");
+    let fallback = load_body
+        .find(&format!("{slow_name}("))
+        .expect("the fallback call");
+    assert!(early < fallback, "{load_body}");
     // The fast branch returns before the fallback starts
     let ret = load_body[early..].find("return ").expect("early return") + early;
-    assert!(ret < hint, "{load_body}");
+    assert!(ret < fallback, "{load_body}");
+    let hint = slow_body.find(">> 21u").expect("the hint of the fallback");
+    let search = slow_body
+        .find(": 4096)")
+        .expect("the search of the fallback");
+    assert!(hint < search, "{slow_body}");
+    assert!(slow_body[search..].contains("while ("), "{slow_body}");
 }
 
 #[test]
@@ -166,4 +189,64 @@ fn the_group_takes_the_delta_from_the_resolve_without_a_table_read() {
         "{between}"
     );
     assert!(!between.contains("._m0["), "{between}");
+}
+
+#[test]
+fn contiguous_loads_without_intervening_store_vectorize_into_packed_uint4() {
+    // `LDG.E.128 R10, [R5.64 + UR4]` (size=6 in bits 73..76): emits 4 contiguous word loads in one basic block,
+    // which vectorize into a single `packed_uint4` raw load helper.
+    let job = parse_jobs(
+        r#"[{"key": "rv", "stage": "cs", "arch": "sm86", "local": [1, 1, 1], "shared": 4096}]"#,
+    )
+    .expect("job")
+    .remove(0);
+    let ldg128 = (
+        (LDG.0 & !(0xff << 16)) | (10 << 16),
+        (LDG.1 & !(0x7 << 9)) | (6 << 9),
+    );
+    let sts_rs = |rs: u64, off: u64| {
+        (
+            (STORE.0 & !(0xff << 32) & !(0xff << 40)) | (rs << 32) | (off << 40),
+            STORE.1,
+        )
+    };
+    let ops = [
+        s2r_tid(9),
+        s2r_tid(5),
+        ldg128,
+        sts_rs(10, 0),
+        sts_rs(11, 4),
+        sts_rs(12, 8),
+        sts_rs(13, 12),
+    ];
+    let mut code = Vec::new();
+    for (lo, hi) in ops.into_iter().map(waiting).chain([AEXIT]) {
+        code.extend(lo.to_le_bytes());
+        code.extend(hi.to_le_bytes());
+    }
+    let m = translate(&job, &code, &Context::default())
+        .expect("translate")
+        .libraries[0]
+        .msl
+        .clone();
+    assert!(
+        m.contains("*reinterpret_cast<const device packed_uint4*>(dm_a + dm_d);"),
+        "expected packed_uint4 vectorized raw load\n{m}"
+    );
+    assert!(
+        m.contains("inline __attribute__((always_inline)) void fn"),
+        "expected always_inline on LoadMultiRawVec4\n{m}"
+    );
+    assert!(
+        m.contains("static uint4 dm_lraw_slow"),
+        "expected cold dm_lraw_slow helper\n{m}"
+    );
+    assert!(
+        m.contains("(int a0, int a1, int a2, int a3, int a4, thread int& a5,"),
+        "expected by-value in_arguments on LoadMultiRawVec4\n{m}"
+    );
+    assert!(
+        with_args(&m, 5).is_none(),
+        "expected no scalar 5-arg helper when all 4 loads vectorized\n{m}"
+    );
 }

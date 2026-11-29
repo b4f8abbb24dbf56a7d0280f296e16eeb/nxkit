@@ -312,12 +312,12 @@ impl Split {
         scratch: Arc<Scratch>,
         encode_ns: u64,
     ) {
-        let mut held: Vec<Keep> = vec![Keep::new(scratch)];
+        let mut held: Vec<Keep> = vec![Keep::from(scratch)];
         let mut list: Vec<NonNull<ProtocolObject<dyn MTL4CommandBuffer>>> =
             Vec::with_capacity(entries.len());
         for (cb, keep) in entries {
             list.push(cb.0);
-            held.push(Keep::new(keep));
+            held.extend(keep);
         }
         let held = Mutex::new(Some(held));
         let me = self.clone();
@@ -416,10 +416,7 @@ impl Ahead {
     /// the last one of the group, the group is committed on this thread. Returns true then.
     pub fn finish(&self, index: usize, cb: &mut CommandBuffer) -> bool {
         cb.raw().endCommandBuffer();
-        let entry = (
-            Ended(NonNull::from(&**cb.raw())),
-            vec![Keep::new(cb.take_retained())],
-        );
+        let entry = (Ended(NonNull::from(&**cb.raw())), cb.take_retained());
         let full = {
             let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
             if slots.get(index).is_none_or(Option::is_some) {
@@ -455,6 +452,16 @@ impl SubmittedBatch {
     /// The number of the batch.
     pub fn number(&self) -> u64 {
         self.number
+    }
+
+    /// Whether the GPU and completion callbacks for this batch have finished.
+    pub fn is_done(&self) -> bool {
+        !self
+            .done
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pending
     }
 
     /// Runs `f` when the GPU finished every command buffer of the batch. It runs on the thread of the Metal completion

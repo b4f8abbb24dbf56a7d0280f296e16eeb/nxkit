@@ -66,6 +66,147 @@ fn source() -> &'static str {
     })
 }
 
+/// Resolves load action, clear values, and depth/stencil keep mask for an attachment after clear folding and promotion.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_load_clear(
+    sh: &EncodeCtx<'_>,
+    index: usize,
+    pass: &Pass,
+    a: &nxkit_nvn::passes::AttachmentPlan,
+    mem: bool,
+    has_stencil: bool,
+    promoted_clears: &mut Vec<u32>,
+) -> (MLoad, ClearDetail, ClearKeeps) {
+    let folded = sh.clear_fold.folded_clear(index, a.slot);
+    let mut l = if folded.is_some() {
+        MLoad::Clear
+    } else {
+        setup::load(a.load, mem)
+    };
+    let promoted = if folded.is_none() && !mem && l == MLoad::Load {
+        promoted_clear(sh, pass, a.slot, a.tex, a.view.level(), has_stencil)
+    } else {
+        None
+    };
+    if let Some((cmd_idx, _)) = promoted {
+        l = MLoad::Clear;
+        promoted_clears.push(cmd_idx);
+    }
+    let clear = if let Some(cmd_idx) = folded.or(promoted.map(|(c, _)| c)) {
+        setup::clear_at(sh, cmd_idx)
+    } else {
+        setup::clear_of(sh, pass, a.slot)
+    };
+    let keeps = if let Some(cmd_idx) = folded {
+        match sh.frame.cmds.get(cmd_idx as usize) {
+            Some(Cmd::ClearDepthStencil { keeps, .. }) => *keeps,
+            _ => ClearKeeps::Nothing,
+        }
+    } else if let Some((_, k)) = promoted {
+        k
+    } else {
+        a.clear_keeps
+    };
+    (l, clear, keeps)
+}
+
+/// Cursor over a pass's partial clears, skipping skipped and promoted clears.
+pub(super) struct PartialQueue<'a> {
+    clears: Vec<(u32, u32)>,
+    promoted: &'a [u32],
+    next: usize,
+}
+
+impl<'a> PartialQueue<'a> {
+    pub(super) fn new(frame: &Frame, pass: &Pass, first_draw: u32, promoted: &'a [u32]) -> Self {
+        Self {
+            clears: partial_clears(frame, pass, first_draw),
+            promoted,
+            next: 0,
+        }
+    }
+
+    pub(super) fn has_between(&self, start: u32, end: u32) -> bool {
+        self.clears.iter().any(|&(at, _)| at > start && at < end)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn encode_before(
+        &mut self,
+        sh: &EncodeCtx<'_>,
+        pc: &PassCtx,
+        rp: &mut RenderPass<'_>,
+        tr: &mut Tracker,
+        stats: &mut EncodeStats,
+        n: u32,
+    ) {
+        while let Some(&(_, cmd)) = self.clears.get(self.next).filter(|(at, _)| *at <= n) {
+            self.next += 1;
+            if sh.frame.skips(cmd) {
+                stats.render_cond_other += 1;
+                continue;
+            }
+            if !self.promoted.contains(&cmd) {
+                encode(sh, pc, rp, tr, cmd, stats);
+            }
+        }
+    }
+}
+
+/// If `pass` starts (before its first draw) with a single non-skipped `full: false` clear for `slot` whose scissor
+/// covers the full guest level and writes all channels of the cleared aspect(s), returns `(cmd_idx, keeps)` so
+/// `setup` can promote it to hardware `LoadAction::Clear` and skip the partial-clear triangle draw.
+pub(super) fn promoted_clear(
+    sh: &EncodeCtx<'_>,
+    pass: &Pass,
+    slot: Slot,
+    tex: TexId,
+    level: u32,
+    has_stencil: bool,
+) -> Option<(u32, ClearKeeps)> {
+    let mut hit: Option<(u32, Cmd, ClearKeeps)> = None;
+    for cmd_idx in pass.cmds.clone() {
+        let Some(&cmd) = sh.frame.cmds.get(cmd_idx as usize) else {
+            continue;
+        };
+        if matches!(cmd, Cmd::Draw { .. }) {
+            break;
+        }
+        if sh.frame.skips(cmd_idx) {
+            continue;
+        }
+        match (cmd, slot) {
+            (Cmd::ClearColor { slot: s, full }, Slot::Color(n)) if s == n => {
+                if full || hit.is_some() {
+                    return None;
+                }
+                hit = Some((cmd_idx, cmd, ClearKeeps::Nothing));
+            }
+            (Cmd::ClearDepthStencil { full, keeps }, Slot::Depth) if keeps != ClearKeeps::Both => {
+                if full || hit.is_some() {
+                    return None;
+                }
+                hit = Some((cmd_idx, cmd, keeps));
+            }
+            (Cmd::Discard { .. }, _) => return None,
+            _ => {}
+        }
+    }
+    let (cmd_idx, cmd, keeps) = hit?;
+    let rec = sh.table.record(tex).ok()?;
+    let guest_size = [
+        (rec.desc.width >> level).max(1),
+        (rec.desc.height >> level).max(1),
+    ];
+    let ord = sh
+        .ordinals
+        .get(cmd_idx as usize)
+        .map_or(0, |o| o.clear as usize);
+    let cd = sh.detail.clears.get(ord)?;
+    crate::clearfold::clear_covers_full(cmd, cd, guest_size, has_stencil)
+        .then_some((cmd_idx, keeps))
+}
+
 /// The commands of `pass` that are partial clears, with the draw of the pass that each one comes before: `(draw
 /// ordinal, command index)`. A clear after the last draw has the ordinal `range.end`.
 pub(super) fn partial_clears(frame: &Frame, pass: &Pass, first_draw: u32) -> Vec<(u32, u32)> {

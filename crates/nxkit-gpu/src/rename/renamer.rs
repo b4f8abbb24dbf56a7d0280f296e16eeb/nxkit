@@ -73,8 +73,15 @@ impl Renamer {
     }
 
     fn before_wait_inner(&self, fence: u64) {
-        if self.honest(fence) || (fence != 0 && self.watching.load(Ordering::Acquire) == fence) {
-            lock(&self.state).before_wait(fence, &self.reader());
+        if fence == 0 {
+            return;
+        }
+        let w = self.watching.load(Ordering::Acquire);
+        if self.honest(fence) || (w != 0 && fence >= w) {
+            let mut st = lock(&self.state);
+            st.before_wait(fence, &self.reader());
+            self.watching
+                .store(st.min_watching_fence(), Ordering::Release);
         }
     }
 
@@ -176,8 +183,8 @@ impl Renamer {
         });
     }
 
-    /// Calls [`Self::note_rw`] and, when the capture carries indirect-arg snapshots, also returns all GPU-written
-    /// `(addr, end)` intervals of `detail` (`copy_writes` plus any `sbuf` binding whose shader declares `rw`).
+    /// Calls [`Self::note_rw`] and returns all GPU-written `(addr, end)` intervals of `detail`
+    /// (`copy_writes` plus any `sbuf` binding whose shader declares `rw`).
     pub(crate) fn note_rw_writes(
         &self,
         detail: &FrameDetail,
@@ -185,16 +192,9 @@ impl Renamer {
     ) -> Vec<(u64, u64)> {
         use std::hash::BuildHasher;
         self.note_rw(detail, programs);
-        if detail
-            .rename
-            .as_ref()
-            .is_none_or(|c| c.indirects.is_empty())
-        {
-            return Vec::new();
-        }
         let mut writes = copy_writes(detail);
         let st = lock(&self.state);
-        let is_rw = |key: &str, vertex: bool, slot: u32, stage: Stage| -> bool {
+        let is_rw_str = |key: &str, vertex: bool, slot: u32, stage: Stage| -> bool {
             let slot_stage = slot | (stage as u32) << 24;
             let hash = foldhash::fast::FixedState::default().hash_one(key);
             if let Some(&rw) = st.rw_str.get(&(hash, slot_stage)) {
@@ -206,31 +206,42 @@ impl Renamer {
                     .any(|b| b.kind == BindKind::Sbuf && b.reg == slot && b.rw)
             })
         };
+        let is_rw_ptr = |key: &Arc<str>, vertex: bool, slot: u32, stage: Stage| -> bool {
+            let slot_stage = slot | (stage as u32) << 24;
+            let id = (Arc::as_ptr(key).cast::<u8>() as usize, slot_stage);
+            if let Some(&(_, rw)) = st.rw_ptr.get(&id) {
+                return rw;
+            }
+            programs.stage(key, vertex).is_ok_and(|p| {
+                p.binds
+                    .iter()
+                    .any(|b| b.kind == BindKind::Sbuf && b.reg == slot && b.rw)
+            })
+        };
+        let mut seen = vec![(0u64, 0u32, 0u32, 0usize); 4096];
         for d in &detail.draws {
             for s in &d.sbufs {
                 if s.size == 0 || s.address == 0 {
                     continue;
                 }
-                let rw = match s.stage {
-                    Stage::Vertex => is_rw(&d.program.vertex, true, s.slot, s.stage),
-                    Stage::Fragment => d
-                        .program
-                        .fragment
-                        .as_deref()
-                        .is_some_and(|k| is_rw(k, false, s.slot, s.stage)),
-                    Stage::Task => d
-                        .program
-                        .task
-                        .as_deref()
-                        .is_some_and(|k| is_rw(k, false, s.slot, s.stage)),
-                    Stage::Mesh => d
-                        .program
-                        .mesh
-                        .as_deref()
-                        .is_some_and(|k| is_rw(k, false, s.slot, s.stage)),
-                    Stage::Compute | Stage::Geometry => false,
+                let k_opt = match s.stage {
+                    Stage::Vertex => Some((&d.program.vertex, true)),
+                    Stage::Fragment => d.program.fragment.as_ref().map(|k| (k, false)),
+                    Stage::Task => d.program.task.as_ref().map(|k| (k, false)),
+                    Stage::Mesh => d.program.mesh.as_ref().map(|k| (k, false)),
+                    Stage::Compute | Stage::Geometry => None,
                 };
-                if rw {
+                let Some((k, vertex)) = k_opt else { continue };
+                let slot_stage = s.slot | (s.stage as u32) << 24;
+                let id = Arc::as_ptr(k).cast::<u8>() as usize;
+                let at = ((s.address >> 4) ^ (s.address >> 16) ^ id as u64 ^ u64::from(slot_stage))
+                    as usize
+                    & 4095;
+                if seen[at] == (s.address, s.size, slot_stage, id) {
+                    continue;
+                }
+                seen[at] = (s.address, s.size, slot_stage, id);
+                if is_rw_ptr(k, vertex, s.slot, s.stage) {
                     writes.push((s.address, s.address.saturating_add(u64::from(s.size))));
                 }
             }
@@ -240,7 +251,7 @@ impl Renamer {
                 if s.stage == Stage::Compute
                     && s.size != 0
                     && s.address != 0
-                    && is_rw(&d.program, false, s.slot, s.stage)
+                    && is_rw_str(&d.program, false, s.slot, s.stage)
                 {
                     writes.push((s.address, s.address.saturating_add(u64::from(s.size))));
                 }
@@ -281,7 +292,7 @@ impl Renamer {
                     Ok(k) => Arc::as_ptr(k).cast::<u8>() as usize,
                     Err(k) => k.as_ptr() as usize,
                 };
-                if s.size == 0 || s.size > SNAPSHOT_MAX_BYTES || s.address == 0 {
+                if s.size == 0 || s.size > MAX_BIG_BYTES || s.address == 0 {
                     return;
                 }
                 let at = ((s.address >> 4) ^ (s.address >> 16) ^ id as u64 ^ u64::from(slot_stage))
@@ -336,10 +347,12 @@ impl Renamer {
                 );
                 if rw && s.size <= MAX_BYTES {
                     st.candidate(s.address, s.size);
+                } else if rw && s.size <= MAX_BIG_BYTES {
+                    st.big_candidate(s.address, s.size);
                 } else if rw {
                     // Too large to rename. A snapshot that is written is state.
                     st.demote(s.address);
-                } else {
+                } else if s.size <= SNAPSHOT_MAX_BYTES {
                     st.watch_read_only(s.address, s.size);
                 }
             };

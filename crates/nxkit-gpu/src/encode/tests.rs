@@ -125,3 +125,103 @@ fn a_flipped_full_screen_viewport_still_holds_the_target() {
     assert!(!setup::holds_target([0.0, 720.0, 1280.0, -360.0], size));
     assert!(!setup::holds_target([0.0, 360.0, 1280.0, 360.0], size));
 }
+
+#[test]
+fn coalesces_render_barriers_without_widening_orthogonal_stages() {
+    let dep = |after, before, visibility| Dependency {
+        scope: Scope::FromEarlierPasses,
+        after,
+        before,
+        visibility,
+    };
+    let mut list = [None; 5];
+    let mut len = 0usize;
+    super::tracker::push_render_barrier(
+        &mut list,
+        &mut len,
+        dep(Stages::DISPATCH, Stages::FRAGMENT, Visibility::Device),
+    );
+    super::tracker::push_render_barrier(
+        &mut list,
+        &mut len,
+        dep(Stages::DISPATCH, Stages::VERTEX, Visibility::Device),
+    );
+    assert_eq!(len, 1);
+    assert_eq!(
+        list[0],
+        Some(dep(
+            Stages::DISPATCH,
+            Stages::FRAGMENT | Stages::VERTEX,
+            Visibility::Device
+        ))
+    );
+
+    let mut list2 = [None; 5];
+    let mut len2 = 0usize;
+    let a = dep(Stages::FRAGMENT, Stages::FRAGMENT, Visibility::Device);
+    let b = dep(Stages::DISPATCH, Stages::VERTEX, Visibility::Device);
+    super::tracker::push_render_barrier(&mut list2, &mut len2, a);
+    super::tracker::push_render_barrier(&mut list2, &mut len2, b);
+    assert_eq!(len2, 2);
+    assert_eq!(list2[0], Some(a));
+    assert_eq!(list2[1], Some(b));
+
+    // Subsumed narrower barrier is ignored.
+    super::tracker::push_render_barrier(
+        &mut list2,
+        &mut len2,
+        dep(Stages::FRAGMENT, Stages::FRAGMENT, Visibility::None),
+    );
+    assert_eq!(len2, 2);
+    assert!(super::tracker::vis_covers(
+        Visibility::Device,
+        Visibility::None
+    ));
+}
+
+#[test]
+fn draw_covers_target_checks_discard_and_cull_all() {
+    let mut d = crate::walk::empty_draw();
+    d.topology = 4;
+    d.args = DrawArgs::Arrays {
+        first: 0,
+        count: 3,
+        instances: 1,
+        base_instance: 0,
+    };
+    d.dynamic.viewport = [0.0, 0.0, 1280.0, 720.0];
+    d.write_masks[0] = 0xf;
+    d.raster.polygon_mode = 2;
+    assert!(setup::draw_covers_target(&d, 0, [1280, 720], 1.0));
+
+    let mut culled = d.clone();
+    culled.raster.cull = 3;
+    assert!(!setup::draw_covers_target(&culled, 0, [1280, 720], 1.0));
+
+    let mut discarded = d.clone();
+    discarded.raster.discard = true;
+    assert!(!setup::draw_covers_target(&discarded, 0, [1280, 720], 1.0));
+
+    let mut mesh = d.clone();
+    mesh.program.mesh = Some("m".into());
+    assert!(!setup::draw_covers_target(&mesh, 0, [1280, 720], 1.0));
+
+    // ALWAYS depth test still covers the target, while a selective depth test does not.
+    let mut always_depth = d.clone();
+    always_depth.depth_stencil.depth_test = true;
+    always_depth.depth_stencil.depth_func = 7;
+    assert!(setup::draw_covers_target(
+        &always_depth,
+        0,
+        [1280, 720],
+        1.0
+    ));
+
+    always_depth.depth_stencil.depth_func = 2;
+    assert!(!setup::draw_covers_target(
+        &always_depth,
+        0,
+        [1280, 720],
+        1.0
+    ));
+}

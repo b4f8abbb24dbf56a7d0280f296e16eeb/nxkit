@@ -188,7 +188,7 @@ impl Pipelines {
         };
         let key = render_key(&RenderKey {
             vertex: vertex_key,
-            fragment: d.program.fragment.as_deref(),
+            fragment: fs.and(d.program.fragment.as_deref()),
             targets,
             icb,
             colors: &desc.colors,
@@ -209,8 +209,13 @@ impl Pipelines {
         // characters so): it waits synchronously. Regular draws (including `equal_depth` post-prepass geometry) compile
         // asynchronously on the background threads when `async_on()` holds, avoiding multi-second stalls on `nxkit-enc`.
         if !self.sync_only.load(Ordering::Relaxed) && async_on() && !icb && !discard {
-            let fallback =
-                class != TopologyClass::Point && falls_back(&self.topology_fallbacks, key, vertex);
+            let fallback = class != TopologyClass::Point
+                && falls_back(
+                    &self.has_topology_fallbacks,
+                    &self.topology_fallbacks,
+                    key,
+                    vertex,
+                );
             if let Some(p) =
                 self.cache
                     .cached_render(if fallback { key ^ FALLBACK_KEY } else { key })
@@ -245,13 +250,18 @@ impl Pipelines {
                     rasterize: desc.rasterize,
                 }),
             };
-            self.builds
-                .start(&self.cache, &self.topology_fallbacks, job);
+            self.builds.start(
+                &self.cache,
+                &self.has_topology_fallbacks,
+                &self.topology_fallbacks,
+                job,
+            );
             return Err(Skip::Pending);
         }
         let what = || render_what(d, vs, fs);
         let (p, source) = build_render(
             &self.cache,
+            &self.has_topology_fallbacks,
             &self.topology_fallbacks,
             key,
             vertex,
@@ -298,9 +308,42 @@ impl Pipelines {
         fs: Option<&StageProgram>,
         targets: &Targets,
     ) -> Result<(RenderPipeline, u64), Skip> {
+        let zero_to_one = self.depth_zero_to_one();
+        let swaps = (ts.map_or(0, |t| t.swap), ms.swap, fs.map_or(0, |f| f.swap));
+        let hit = LAST_MESH_PIPELINE.with(|l| {
+            l.borrow_mut()
+                .lookup(self.id, d, targets, zero_to_one, swaps)
+        });
+        if let Some(hit) = hit {
+            return Ok(hit);
+        }
+        let (pipeline, key) = self.mesh_uncached(d, ts, ms, fs, targets, zero_to_one)?;
+        LAST_MESH_PIPELINE.with(|l| {
+            l.borrow_mut().record(
+                self.id,
+                d,
+                targets,
+                zero_to_one,
+                swaps,
+                pipeline.clone(),
+                key,
+            );
+        });
+        Ok((pipeline, key))
+    }
+
+    fn mesh_uncached(
+        &self,
+        d: &DrawDetail,
+        ts: Option<&StageProgram>,
+        ms: &StageProgram,
+        fs: Option<&StageProgram>,
+        targets: &Targets,
+        zero_to_one: bool,
+    ) -> Result<(RenderPipeline, u64), Skip> {
         let colors = color_targets(d, fs, targets);
         let fragment = fs.map(|f| (&f.lib, fragment_entry(f, targets)));
-        let mesh_fn = mesh_entry(ms, self.depth_zero_to_one());
+        let mesh_fn = mesh_entry(ms, zero_to_one);
         let info = |p: &StageProgram| p.mesh.ok_or(Skip::Program);
         let mi = info(ms)?;
         let ti = ts.map(info).transpose()?;
@@ -357,8 +400,12 @@ impl Pipelines {
                 what: what(),
                 kind: JobKind::Mesh(job),
             };
-            self.builds
-                .start(&self.cache, &self.topology_fallbacks, job);
+            self.builds.start(
+                &self.cache,
+                &self.has_topology_fallbacks,
+                &self.topology_fallbacks,
+                job,
+            );
             return Err(Skip::Pending);
         }
         let (p, source) = self

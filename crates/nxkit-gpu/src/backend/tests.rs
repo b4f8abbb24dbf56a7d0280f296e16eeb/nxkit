@@ -223,9 +223,25 @@ fn a_deferred_submit_walks_with_the_device_origin_captured_before_a_device_mode_
     // Neither walk runs until after the mode changed, as with a held submit or the helper thread.
     second();
     first();
-    let walker = locked(&backend.walker);
+    let walker = locked(&*backend.walker);
     assert_eq!(walker.origins(1), Some([true, false]));
     assert_eq!(walker.origins(2), Some([false, true]));
+}
+
+#[test]
+fn stale_owned_prewalk_is_skipped_after_submit_bumps_sequence() {
+    let Some((_guest, backend)) = backend(1 << 20) else {
+        return;
+    };
+    backend.device_modes(false, false);
+    let stale = backend.prewalk_owned(1, Vec::new(), true).unwrap();
+    backend.device_modes(true, false);
+    if let Some(d) = backend.submit(1, &[], false) {
+        d();
+    }
+    stale();
+    let walker = locked(&*backend.walker);
+    assert_eq!(walker.origins(1), Some([true, false]));
 }
 
 #[test]

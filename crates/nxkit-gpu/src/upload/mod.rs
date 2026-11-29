@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use nxkit_metal::{
     CommandBuffer, ComputeCommand, ComputePass, Context, DataBuffer, Deswizzler, Format, GobOrder,
-    GuestMemory, PipelineCache, Scratch, SurfaceLayout, Swizzler, TextureDesc, TextureKind,
+    GuestMemory, PipelineCache, Scratch, Stages, SurfaceLayout, Swizzler, TextureDesc, TextureKind,
     TextureRegion,
 };
 use nxkit_nvn::layout::Target;
@@ -189,7 +189,7 @@ impl Transfer {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .staging(rec, res)?;
-        self.upload(cb, scratch, pools, rec, &staging, wait)?;
+        let _ = self.upload(cb, scratch, pools, rec, &staging, wait)?;
         cb.retain(staging.tex.clone());
         self.scaled
             .lock()
@@ -214,8 +214,8 @@ impl Transfer {
             .flush(cb)
     }
 
-    /// Encodes the deswizzle of all levels and layers of `rec` into `res`. The commands go into a compute pass of
-    /// `cb`. The caller holds back other users of the kernel until it returns.
+    /// Encodes the deswizzle of all levels and layers of `rec` into `res`. Returns the final Metal stage that
+    /// writes `res` (`Stages::DISPATCH` for plain deswizzle compute, `Stages::BLIT` for linear/buffered copies).
     pub(crate) fn upload(
         &self,
         cb: &mut CommandBuffer,
@@ -224,7 +224,7 @@ impl Transfer {
         rec: &TextureRecord,
         res: &Res,
         wait: bool,
-    ) -> Result<(), Skip> {
+    ) -> Result<Stages, Skip> {
         let _gate = self.gate.lock().unwrap_or_else(PoisonError::into_inner);
         if rec.layout.linear {
             return self.upload_linear(cb, pools, rec, res, wait);
@@ -248,13 +248,13 @@ impl Transfer {
         rec: &TextureRecord,
         res: &Res,
         wait: bool,
-    ) -> Result<(), Skip> {
+    ) -> Result<Stages, Skip> {
         let surf = surface(rec, res, self.order)?;
         let (guest, base) = self.source(rec, pools)?;
         let guest = &guest;
         let d = res.desc;
         tiny_upload(rec, res, guest, base);
-        let buffered = buffered::via_buffer(d.format);
+        let buffered = buffered::via_buffer(d.format) || !d.shader_write;
         let mut pass = cb
             .begin_compute_pass(self.deswizzler.table())
             .map_err(|_| Skip::Transfer)?;
@@ -264,8 +264,10 @@ impl Transfer {
         }
         let r = if buffered {
             self.upload_buffered(&mut pass, scratch, guest, base, &surf, (rec, res))
+                .map(|()| Stages::BLIT)
         } else {
             self.upload_plain(&mut pass, scratch, guest, base, &surf, res)
+                .map(|()| Stages::DISPATCH)
         };
         pass.end();
         r
@@ -316,7 +318,7 @@ impl Transfer {
         rec: &TextureRecord,
         res: &Res,
         wait: bool,
-    ) -> Result<(), Skip> {
+    ) -> Result<Stages, Skip> {
         let d = res.desc;
         static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         if d.kind == TextureKind::D3
@@ -360,7 +362,7 @@ impl Transfer {
                 row_pitch(rec)
             ));
         }
-        r
+        r.map(|()| Stages::BLIT)
     }
 
     fn copy_linear(
@@ -459,7 +461,7 @@ impl Transfer {
         pools: &GuestPools,
         items: &[(&TextureRecord, &Res, &Dirty)],
     ) -> Vec<Result<u64, Skip>> {
-        self.copy_back_many_with(cb, scratch, pools, items, None)
+        self.copy_back_many_with(cb, scratch, pools, items, None, None)
     }
 
     /// [`Transfer::copy_back_many`], where `end` encodes the last command of the compute pass.
@@ -469,6 +471,7 @@ impl Transfer {
         scratch: &Scratch,
         pools: &GuestPools,
         items: &[(&TextureRecord, &Res, &Dirty)],
+        store: Option<&crate::textures::TextureStore>,
         end: Option<&dyn Fn(&mut ComputePass<'_>)>,
     ) -> Vec<Result<u64, Skip>> {
         if items.is_empty() {
@@ -484,7 +487,9 @@ impl Transfer {
         }
         let out = items
             .iter()
-            .map(|(rec, res, dirty)| self.copy_back_one(&mut pass, scratch, pools, rec, res, dirty))
+            .map(|(rec, res, dirty)| {
+                self.copy_back_one(&mut pass, scratch, pools, rec, res, dirty, store)
+            })
             .collect();
         if let Some(end) = end {
             end(&mut pass);
@@ -493,6 +498,7 @@ impl Transfer {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn copy_back_one(
         &self,
         pass: &mut ComputePass<'_>,
@@ -501,6 +507,7 @@ impl Transfer {
         rec: &TextureRecord,
         res: &Res,
         dirty: &Dirty,
+        store: Option<&crate::textures::TextureStore>,
     ) -> Result<u64, Skip> {
         let d = res.desc;
         if res.widened
@@ -549,7 +556,12 @@ impl Transfer {
         for (level, slice) in dirty.parts(d.mip_levels, slices) {
             let region = TextureRegion::whole(level, slice, extent(&d, level));
             self.swizzler
-                .encode_region(pass, scratch, guest, base, &surf, &res.tex, &region)
+                .encode_region_with(pass, scratch, guest, base, &surf, &res.tex, &region, |v| {
+                    match store {
+                        Some(s) => s.raw_view(res, v),
+                        None => res.tex.view(v),
+                    }
+                })
                 .map_err(|_| Skip::Transfer)?;
             total += bytes(level);
         }

@@ -45,7 +45,7 @@ pub(crate) struct Shared<'a> {
     /// The recording runs by the ordinal of their first draw.
     pub(crate) run_at: &'a FastMap<u32, RecordingRun>,
     pub(crate) barriers: &'a BarrierPlan,
-    pub(crate) transfer: &'a Transfer,
+    pub(crate) transfer: Option<&'a Transfer>,
     /// The index of the first pass of the frame that writes a texture.
     pub(crate) first_write: &'a FastMap<TexId, usize>,
     pub(crate) scale: f32,
@@ -57,9 +57,27 @@ pub(crate) struct Shared<'a> {
     pub(crate) indirect_snaps: &'a FastMap<(u64, u32), u64>,
     /// True when at least one draw in `detail.draws` has transform-feedback capture.
     pub(crate) has_captures: bool,
+    /// First pass index whose fragment shader may write buffer/image memory (`Some(0)` when `overlap` is on).
+    pub(crate) first_frag_mem_write_pass: Option<usize>,
+    /// Deferred standalone full-clear passes absorbed into later render passes.
+    pub(crate) clear_fold: &'a crate::clearfold::ClearFold,
+    /// Shader-accurate render-pass execution order and merged tail passes.
+    pub(crate) pass_merge: &'a crate::passmerge::PassMerge,
+    /// Per-pass flags marking render passes executed via `kpass` compute kernels.
+    pub(crate) is_kpass: &'a [bool],
+    /// True when any per-draw diagnostic (`draw`, `ubo`, `ubodump`, `tex`, `pixel`, skip/patch draw) is active this frame.
+    pub(crate) draw_diag_any: bool,
+    /// True when `NXKIT_TRACE_FS` is active this frame.
+    pub(crate) has_trace_fs: bool,
 }
 
 impl Shared<'_> {
+    /// True when an earlier pass of this frame (or prior frame when overlapped) had a fragment memory writer.
+    pub(crate) fn fragment_wrote_before(&self, pass_index: usize) -> bool {
+        self.first_frag_mem_write_pass
+            .is_some_and(|first| pass_index > first)
+    }
+
     /// Resolves `bytes` of indirect arguments at guest address `addr`: prefers a renamed copy or an indirect snapshot
     /// taken at flush time so large CPU-written indirect buffers cannot race, falling back to [`indirect_args`].
     pub(crate) fn indirect_real(&self, addr: u64, bytes: u64) -> Result<u64, Skip> {
@@ -207,6 +225,8 @@ pub(crate) enum Geom {
 #[derive(Default)]
 pub(crate) struct StageCache {
     map: FastMap<(usize, u8), std::result::Result<std::sync::Arc<StageProgram>, Skip>>,
+    depth_stencils: FastMap<DepthStencilDesc, DepthStencilState>,
+    last_ds: Option<(DepthStencilDesc, DepthStencilState)>,
 }
 
 impl StageCache {
@@ -240,6 +260,34 @@ impl StageCache {
         let res = programs.pulled(key);
         self.map.insert((ptr, 2), res.clone());
         res
+    }
+
+    /// Returns a cached [`DepthStencilState`] for `desc`, avoiding shared-mutex lookups on repeats.
+    pub(crate) fn depth_stencil(
+        &mut self,
+        pipelines: &Pipelines,
+        desc: &DepthStencilDesc,
+    ) -> std::result::Result<DepthStencilState, Skip> {
+        if let Some((last_desc, state)) = &self.last_ds
+            && last_desc == desc
+        {
+            return Ok(state.clone());
+        }
+        let state = match self.depth_stencils.get(desc) {
+            Some(s) => s.clone(),
+            None => {
+                let s = pipelines.depth_stencil(desc)?;
+                self.depth_stencils.insert(*desc, s.clone());
+                s
+            }
+        };
+        self.last_ds = Some((*desc, state.clone()));
+        Ok(state)
+    }
+
+    /// Clears cached stage pointers between frames.
+    pub(crate) fn clear(&mut self) {
+        self.map.clear();
     }
 }
 
@@ -340,6 +388,7 @@ pub(crate) fn cull_of(d: &DrawDetail) -> Result<CullMode, Skip> {
 pub(crate) fn fixed(
     sh: &Shared<'_>,
     pc: &PassCtx,
+    stages: &mut StageCache,
     d: &DrawDetail,
     cull: CullMode,
 ) -> Result<Fixed, Skip> {
@@ -370,7 +419,7 @@ pub(crate) fn fixed(
         ds.stencil_test = false;
     }
     let depth_stencil_desc = translate::depth_stencil(&ds);
-    let depth_stencil = sh.pipelines.depth_stencil(&depth_stencil_desc)?;
+    let depth_stencil = stages.depth_stencil(sh.pipelines, &depth_stencil_desc)?;
     let [factor, units, clamp] = if k & crate::diag::KnobBits::NO_OFFSET != 0 {
         [0.0; 3]
     } else {

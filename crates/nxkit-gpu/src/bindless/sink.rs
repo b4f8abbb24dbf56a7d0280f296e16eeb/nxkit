@@ -22,9 +22,11 @@ pub(crate) trait Sink {
 /// the batch, so a memo must not outlive the pass.
 #[derive(Default)]
 pub(crate) struct ArgsMemo {
-    stages: [StageMemo; 2],
+    stages: [StageMemo; 4],
     /// The layout block of the last pulled draw and its address (`crate::pull`).
     layout: Option<(crate::pull::Block, u64)>,
+    /// True when input slice pointers belong to an immutable batch (`FrameDetail`).
+    immutable: bool,
 }
 
 /// The last argument buffer of one stage, with the words that describe what it was built from.
@@ -32,11 +34,17 @@ pub(crate) struct ArgsMemo {
 struct StageMemo {
     last: Vec<u64>,
     next: Vec<u64>,
+    fast_key: [u64; 16],
     addr: u64,
     valid: bool,
 }
 
 impl ArgsMemo {
+    /// Marks whether input slice backing pointers remain immutable for the lifetime of this batch (`FrameDetail`).
+    pub(crate) fn set_immutable(&mut self, immutable: bool) {
+        self.immutable = immutable;
+    }
+
     /// The address of the argument buffer for `inp`, when the previous draw of the stage built it from the same
     /// inputs. A miss prepares [`ArgsMemo::store`].
     pub(super) fn lookup(
@@ -48,36 +56,76 @@ impl ArgsMemo {
         let m = match inp.stage {
             Stage::Vertex => &mut self.stages[0],
             Stage::Fragment => &mut self.stages[1],
-            Stage::Compute | Stage::Task | Stage::Mesh | Stage::Geometry => return None,
+            Stage::Task => &mut self.stages[2],
+            Stage::Mesh => &mut self.stages[3],
+            Stage::Compute | Stage::Geometry => return None,
         };
+        let push_hdr = inp
+            .push
+            .map_or((0, 0), |b| (b.as_ptr() as u64, b.len() as u64));
+        let cur_fast = [
+            p as *const StageProgram as u64,
+            u64::from(inp.base_instance),
+            u64::from(pass_scale.to_bits()),
+            u64::from(inp.blendz),
+            push_hdr.0,
+            push_hdr.1,
+            inp.ubos.as_ptr() as u64,
+            inp.ubos.len() as u64,
+            inp.sbufs.as_ptr() as u64,
+            inp.sbufs.len() as u64,
+            inp.textures.as_ptr() as u64,
+            inp.textures.len() as u64,
+            inp.images.as_ptr() as u64,
+            inp.images.len() as u64,
+            inp.samplers.as_ptr() as u64,
+            inp.samplers.len() as u64,
+        ];
+        if self.immutable && m.valid && m.fast_key == cur_fast {
+            return Some(m.addr);
+        }
+        let mask = p.bind_mask;
         m.next.clear();
-        m.next.push(p as *const StageProgram as u64);
-        m.next.push(u64::from(inp.base_instance));
-        m.next.push(u64::from(pass_scale.to_bits()));
-        m.next.push(u64::from(inp.blendz));
+        m.next.push(cur_fast[0]);
+        m.next.push(cur_fast[1]);
+        m.next.push(cur_fast[2]);
+        m.next.push(cur_fast[3]);
         // The push constants are shared until the game pushes again, so their address names their content.
-        m.next.push(inp.push.map_or(0, |b| b.as_ptr() as u64));
-        let mark = m.next.len();
-        m.next.push(0);
-        for u in inp.ubos.iter().filter(|u| u.stage == inp.stage) {
-            let snapshot = u.snapshot.as_ref().map_or(0, |b| b.as_ptr() as u64);
-            m.next
-                .extend([u64::from(u.slot), snapshot, u.address, u64::from(u.size)]);
-        }
-        let ubos = m.next.len() - mark - 1;
-        m.next[mark] = ubos as u64;
-        for s in inp.sbufs.iter().filter(|s| s.stage == inp.stage) {
-            let snapshot = s.snapshot.as_ref().map_or(0, |b| b.as_ptr() as u64);
-            m.next.extend([u64::from(s.slot), s.address, snapshot]);
+        m.next.push(push_hdr.0);
+        if mask & crate::programs::BIT_UBO != 0 {
+            for u in inp.ubos.iter().filter(|u| u.stage == inp.stage) {
+                let snapshot = u.snapshot.as_ref().map_or(0, |b| b.as_ptr() as u64);
+                m.next
+                    .extend([u64::from(u.slot), snapshot, u.address, u64::from(u.size)]);
+            }
         }
         m.next.push(u64::MAX);
-        for t in inp.textures.iter().filter(|t| t.stage == inp.stage) {
-            m.next.extend([u64::from(t.slot), t.handle]);
+        if mask & crate::programs::BIT_SBUF != 0 {
+            for s in inp.sbufs.iter().filter(|s| s.stage == inp.stage) {
+                let snapshot = s.snapshot.as_ref().map_or(0, |b| b.as_ptr() as u64);
+                m.next
+                    .extend([u64::from(s.slot), s.address, u64::from(s.size), snapshot]);
+            }
         }
         m.next.push(u64::MAX);
-        for t in inp.images.iter().filter(|t| t.stage == inp.stage) {
-            m.next.extend([u64::from(t.slot), t.handle]);
+        if mask & crate::programs::BIT_TEX != 0 {
+            for t in inp.textures.iter().filter(|t| t.stage == inp.stage) {
+                m.next.extend([u64::from(t.slot), t.handle]);
+            }
         }
+        m.next.push(u64::MAX);
+        if mask & crate::programs::BIT_IMG != 0 {
+            for t in inp.images.iter().filter(|t| t.stage == inp.stage) {
+                m.next.extend([u64::from(t.slot), t.handle]);
+            }
+        }
+        m.next.push(u64::MAX);
+        if mask & crate::programs::BIT_SAMP != 0 {
+            for s in inp.samplers.iter().filter(|s| s.stage == inp.stage) {
+                m.next.extend([u64::from(s.slot), u64::from(s.id)]);
+            }
+        }
+        m.fast_key = cur_fast;
         if m.valid && m.next == m.last {
             return Some(m.addr);
         }
@@ -104,7 +152,9 @@ impl ArgsMemo {
         let m = match stage {
             Stage::Vertex => &mut self.stages[0],
             Stage::Fragment => &mut self.stages[1],
-            Stage::Compute | Stage::Task | Stage::Mesh | Stage::Geometry => return,
+            Stage::Task => &mut self.stages[2],
+            Stage::Mesh => &mut self.stages[3],
+            Stage::Compute | Stage::Geometry => return,
         };
         m.addr = addr;
         m.valid = true;
@@ -112,8 +162,9 @@ impl ArgsMemo {
 
     /// Resets per-pass memo validity while preserving buffer capacity for reuse across passes in a chunk.
     pub(crate) fn reset(&mut self) {
-        self.stages[0].valid = false;
-        self.stages[1].valid = false;
+        for s in &mut self.stages {
+            s.valid = false;
+        }
         self.layout = None;
     }
 }
@@ -205,5 +256,125 @@ impl Sink for Arena {
         self.buffer.write(at, data).map_err(|_| Skip::Buffer)?;
         self.cursor = at + data.len() as u64;
         Ok(self.buffer.gpu_address() + at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::detail::{SamplerBind, Stage, UboDetail};
+    use crate::programs::StageProgram;
+    use nxkit_metal::{Context, ShaderLibrary};
+
+    fn stub_program(ctx: &Context) -> StageProgram {
+        let lib = ShaderLibrary::from_source(
+            ctx,
+            "args-memo-test",
+            "#include <metal_stdlib>\nusing namespace metal;\nkernel void k() {}\n",
+        )
+        .unwrap();
+        StageProgram {
+            lib,
+            entry: "k".into(),
+            entry_uint: None,
+            entry_mixed: None,
+            entry_layer: None,
+            entry_z: [None, None],
+            entry_discard: None,
+            binds: vec![],
+            arg_bytes: 0,
+            inputs: vec![],
+            pull: false,
+            colors: None,
+            threadgroup: [1; 3],
+            c1: vec![],
+            c1_gpu: 0,
+            mesh: None,
+            capture: Default::default(),
+            swap: 0,
+            no_discard: false,
+            depth_only_noop: false,
+            writes_memory: false,
+            binds_pool: false,
+            samples_textures: false,
+            reads_drv_dispatch: false,
+            bind_mask: crate::programs::BIT_UBO
+                | crate::programs::BIT_TEX
+                | crate::programs::BIT_IMG
+                | crate::programs::BIT_SAMP
+                | crate::programs::BIT_SBUF,
+            kpass: None,
+        }
+    }
+
+    #[test]
+    fn args_memo_caches_task_and_mesh_and_checks_sbuf_size_and_samplers() {
+        let Ok(ctx) = Context::system_default() else {
+            return;
+        };
+        let p = stub_program(&ctx);
+        let mut memo = ArgsMemo::default();
+        let mut sbuf = vec![UboDetail {
+            stage: Stage::Mesh,
+            slot: 0,
+            address: 0x1000,
+            size: 64,
+            snapshot: None,
+        }];
+        let mut samplers = vec![SamplerBind {
+            stage: Stage::Task,
+            slot: 0,
+            id: 7,
+        }];
+        fn make_inp<'a>(
+            stage: Stage,
+            sbufs: &'a [UboDetail],
+            samplers: &'a [SamplerBind],
+        ) -> StageInputs<'a> {
+            StageInputs {
+                stage,
+                push: None,
+                ubos: &[],
+                sbufs,
+                textures: &[],
+                samplers,
+                images: &[],
+                base_instance: 0,
+                groups: None,
+                blendz: 0,
+                geometry: None,
+            }
+        }
+        assert_eq!(
+            memo.lookup(&p, &make_inp(Stage::Mesh, &sbuf, &samplers), 1.0),
+            None
+        );
+        memo.store(Stage::Mesh, 0xaaaa);
+        assert_eq!(
+            memo.lookup(&p, &make_inp(Stage::Mesh, &sbuf, &samplers), 1.0),
+            Some(0xaaaa)
+        );
+        // Changing sbuf size invalidates the memo even if address and slot stay unchanged.
+        sbuf[0].size = 128;
+        assert_eq!(
+            memo.lookup(&p, &make_inp(Stage::Mesh, &sbuf, &samplers), 1.0),
+            None
+        );
+        memo.store(Stage::Mesh, 0xbbbb);
+        assert_eq!(
+            memo.lookup(&p, &make_inp(Stage::Task, &sbuf, &samplers), 1.0),
+            None
+        );
+        memo.store(Stage::Task, 0xcccc);
+        assert_eq!(
+            memo.lookup(&p, &make_inp(Stage::Task, &sbuf, &samplers), 1.0),
+            Some(0xcccc)
+        );
+        // Changing sampler id invalidates the Task memo.
+        samplers[0].id = 8;
+        assert_eq!(
+            memo.lookup(&p, &make_inp(Stage::Task, &sbuf, &samplers), 1.0),
+            None
+        );
     }
 }

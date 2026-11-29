@@ -14,12 +14,13 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// Whether `NXKIT_DIAG` names `cat` or `all`.
+#[inline]
 pub fn on(cat: &str) -> bool {
     // `None` for `all`, else the categories, parsed once by the settings (the call comes once per draw on some paths).
-    crate::settings::live()
-        .diag
-        .as_ref()
-        .is_none_or(|list| list.iter().any(|c| c == cat))
+    match &crate::settings::live().diag {
+        None => true,
+        Some(list) => !list.is_empty() && list.iter().any(|c| c == cat),
+    }
 }
 
 /// True for the first `max` calls with `counter` (at most 65535): the rate limit of a print that can come once per

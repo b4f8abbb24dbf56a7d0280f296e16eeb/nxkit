@@ -126,7 +126,16 @@ impl Pool {
                 task,
             )
         });
-        lock(&self.state).task = Some((ptr, helpers));
+        {
+            let mut st = lock(&self.state);
+            while st.task.is_some() || st.running > 0 {
+                st = self
+                    .done
+                    .wait(st)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+            st.task = Some((ptr, helpers));
+        }
         self.work.notify_all();
         let mine = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task));
         let mut st = lock(&self.state);
@@ -139,12 +148,158 @@ impl Pool {
         }
         let helper_panicked = std::mem::take(&mut st.panicked);
         drop(st);
+        self.done.notify_all();
         if let Err(p) = mine {
             std::panic::resume_unwind(p);
         }
         if helper_panicked {
             std::panic::resume_unwind(Box::new("a task of the pool panicked on a helper thread"));
         }
+    }
+
+    /// Runs `a` on the calling thread and `b` in parallel on one pool helper thread, returning both results.
+    pub fn join<A, B: Send>(
+        &'static self,
+        a: impl FnOnce() -> A,
+        b: impl FnOnce() -> B + Send,
+    ) -> (A, B) {
+        self.grow(1);
+        let job_b = std::sync::Mutex::new(Some(b));
+        let out_b: std::sync::Mutex<Option<B>> = std::sync::Mutex::new(None);
+        let helper_task = || {
+            if let Some(f) = lock(&job_b).take() {
+                let res = f();
+                *lock(&out_b) = Some(res);
+            }
+        };
+        let task_ref: &(dyn Fn() + Sync) = &helper_task;
+        // SAFETY: only the lifetime is erased. `join` clears `st.task` and waits until `st.running == 0` before
+        // returning, so the helper never accesses `helper_task` after its stack frame ends.
+        let ptr = TaskPtr(unsafe {
+            std::mem::transmute::<*const (dyn Fn() + Sync + '_), *const (dyn Fn() + Sync + 'static)>(
+                task_ref,
+            )
+        });
+        {
+            let mut st = lock(&self.state);
+            while st.task.is_some() || st.running > 0 {
+                st = self
+                    .done
+                    .wait(st)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+            st.task = Some((ptr, 1));
+        }
+        self.work.notify_one();
+        let mine = std::panic::catch_unwind(std::panic::AssertUnwindSafe(a));
+        let mut st = lock(&self.state);
+        st.task = None;
+        while st.running > 0 {
+            st = self
+                .done
+                .wait(st)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        let helper_panicked = std::mem::take(&mut st.panicked);
+        drop(st);
+        self.done.notify_all();
+        let res_a = match mine {
+            Ok(v) => v,
+            Err(p) => std::panic::resume_unwind(p),
+        };
+        if helper_panicked {
+            std::panic::resume_unwind(Box::new("a task of the pool panicked on a helper thread"));
+        }
+        let res_b = match lock(&out_b).take() {
+            Some(v) => v,
+            None => match lock(&job_b).take() {
+                Some(f) => f(),
+                None => std::panic::resume_unwind(Box::new("join helper did not produce a result")),
+            },
+        };
+        (res_a, res_b)
+    }
+
+    /// Runs `a` on the calling thread while two pool helpers execute `b` and `c` in parallel, returning `(a, b, c)`.
+    pub fn join3<A, B: Send, C: Send>(
+        &'static self,
+        a: impl FnOnce() -> A,
+        b: impl FnOnce() -> B + Send,
+        c: impl FnOnce() -> C + Send,
+    ) -> (A, B, C) {
+        self.grow(2);
+        let job_b = std::sync::Mutex::new(Some(b));
+        let job_c = std::sync::Mutex::new(Some(c));
+        let out_b: std::sync::Mutex<Option<B>> = std::sync::Mutex::new(None);
+        let out_c: std::sync::Mutex<Option<C>> = std::sync::Mutex::new(None);
+        let helper_task = || {
+            if let Some(f) = lock(&job_b).take() {
+                let res = f();
+                *lock(&out_b) = Some(res);
+                return;
+            }
+            if let Some(f) = lock(&job_c).take() {
+                let res = f();
+                *lock(&out_c) = Some(res);
+            }
+        };
+        let task_ref: &(dyn Fn() + Sync) = &helper_task;
+        // SAFETY: only the lifetime is erased. `join3` clears `st.task` and waits until `st.running == 0` before
+        // returning, so helpers never access `helper_task` after its stack frame ends.
+        let ptr = TaskPtr(unsafe {
+            std::mem::transmute::<*const (dyn Fn() + Sync + '_), *const (dyn Fn() + Sync + 'static)>(
+                task_ref,
+            )
+        });
+        {
+            let mut st = lock(&self.state);
+            while st.task.is_some() || st.running > 0 {
+                st = self
+                    .done
+                    .wait(st)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+            st.task = Some((ptr, 2));
+        }
+        self.work.notify_all();
+        let mine = std::panic::catch_unwind(std::panic::AssertUnwindSafe(a));
+        let mut st = lock(&self.state);
+        st.task = None;
+        while st.running > 0 {
+            st = self
+                .done
+                .wait(st)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        let helper_panicked = std::mem::take(&mut st.panicked);
+        drop(st);
+        self.done.notify_all();
+        let res_a = match mine {
+            Ok(v) => v,
+            Err(p) => std::panic::resume_unwind(p),
+        };
+        if helper_panicked {
+            std::panic::resume_unwind(Box::new("a task of the pool panicked on a helper thread"));
+        }
+        let res_b = match lock(&out_b).take() {
+            Some(v) => v,
+            None => match lock(&job_b).take() {
+                Some(f) => f(),
+                None => {
+                    std::panic::resume_unwind(Box::new("join3 helper b did not produce a result"))
+                }
+            },
+        };
+        let res_c = match lock(&out_c).take() {
+            Some(v) => v,
+            None => match lock(&job_c).take() {
+                Some(f) => f(),
+                None => {
+                    std::panic::resume_unwind(Box::new("join3 helper c did not produce a result"))
+                }
+            },
+        };
+        (res_a, res_b, res_c)
     }
 
     fn grow(&'static self, n: usize) {
@@ -191,6 +346,36 @@ impl Pool {
             st.panicked |= !ok;
             drop(st);
             self.done.notify_all();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Pool;
+
+    #[test]
+    fn join_runs_both_closures_with_borrows() {
+        for round in 0..100u32 {
+            let local_a = round * 3;
+            let shared_b = [round, round + 1];
+            let (a, b) = Pool::global().join(|| local_a + 7, || shared_b[0] + shared_b[1]);
+            assert_eq!(a, round * 3 + 7);
+            assert_eq!(b, round * 2 + 1);
+        }
+    }
+
+    #[test]
+    fn join3_runs_all_three_closures_with_borrows() {
+        for round in 0..100u32 {
+            let local_a = round * 3;
+            let shared_b = [round, round + 1];
+            let local_c = round + 11;
+            let (a, b, c) =
+                Pool::global().join3(|| local_a + 7, || shared_b[0] + shared_b[1], || local_c * 2);
+            assert_eq!(a, round * 3 + 7);
+            assert_eq!(b, round * 2 + 1);
+            assert_eq!(c, (round + 11) * 2);
         }
     }
 }

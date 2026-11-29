@@ -399,8 +399,6 @@ fn read_draw(r: &mut Reader<'_>) -> Result<DrawDetail, String> {
         blend_color: [r.f32()?, r.f32()?, r.f32()?, r.f32()?],
         stencil_ref: [r.u32()?, r.u32()?],
     };
-    let feedback_input = r.bool()?;
-    let capture = r.opt(|r| Ok(Box::new(read_capture(r)?)))?;
     Ok(DrawDetail {
         program,
         push,
@@ -412,14 +410,15 @@ fn read_draw(r: &mut Reader<'_>) -> Result<DrawDetail, String> {
         attributes,
         streams,
         args,
+        has_snapshot: ubos.iter().chain(&sbufs).any(|u| u.snapshot.is_some()),
         ubos,
         sbufs,
         textures,
         samplers,
         images,
         dynamic,
-        feedback_input,
-        capture,
+        feedback_input: r.bool()?,
+        capture: r.opt(|r| Ok(Box::new(read_capture(r)?)))?,
     })
 }
 
@@ -580,6 +579,11 @@ pub(super) fn read_detail(r: &mut Reader<'_>) -> Result<FrameDetail, String> {
             draws: r.u32()?,
         })
     })?;
+    let has_snapshots = draws.iter().any(|d| d.has_snapshot)
+        || dispatches
+            .iter()
+            .any(|d| d.ubos.iter().chain(&d.sbufs).any(|u| u.snapshot.is_some()));
+    let draw_flags = crate::detail::draw_flags_of(&draws);
     Ok(FrameDetail {
         draws,
         clears,
@@ -589,5 +593,7 @@ pub(super) fn read_detail(r: &mut Reader<'_>) -> Result<FrameDetail, String> {
         runs,
         rename: None,
         rename_check: None,
+        has_snapshots,
+        draw_flags,
     })
 }

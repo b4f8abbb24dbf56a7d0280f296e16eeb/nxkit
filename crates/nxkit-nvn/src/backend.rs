@@ -214,6 +214,16 @@ pub trait Backend: Send + Sync {
         None
     }
 
+    /// Owned version of [`Backend::prewalk`] that can execute asynchronously without borrowing `&self` or `handles`.
+    fn prewalk_owned(
+        &self,
+        _queue: u64,
+        _handles: Vec<CommandHandle>,
+        _origin_lower_left: bool,
+    ) -> Option<Box<dyn FnOnce() + Send + 'static>> {
+        None
+    }
+
     /// A frame ends. `fence` is the number of this flush. The backend encodes `frame` as `plan` says and marks
     /// `fence` done when the GPU has finished. `cx` has the textures and the descriptors the frame refers to.
     fn flush_frame(
@@ -224,6 +234,23 @@ pub trait Backend: Send + Sync {
         fence: Fence,
         cx: FlushCx<'_>,
     ) -> BackendResult<()>;
+
+    /// Owned variant of [`Backend::flush_frame`] allowing asynchronous backends to move `frame` and `plan` without cloning.
+    fn flush_frame_owned(
+        &self,
+        frame: Frame,
+        plan: PassPlan,
+        reason: FlushReason,
+        fence: Fence,
+        cx: FlushCx<'_>,
+    ) -> BackendResult<()> {
+        self.flush_frame(&frame, &plan, reason, fence, cx)
+    }
+
+    /// Returns a cleared `(Frame, PassPlan)` pair with retained heap capacity from a completed frame, if available.
+    fn take_recycled_frame(&self) -> Option<(Frame, PassPlan)> {
+        None
+    }
 
     /// The flush of `fence` (the call comes just before [`Backend::flush_frame`]) ran held submits whose waits for CPU
     /// event signals were not satisfied: the game gives those signals later, after the flush. The default does nothing.
@@ -283,6 +310,17 @@ pub trait Backend: Send + Sync {
         _handles: &'a [CommandHandle],
         _origin_lower_left: bool,
     ) -> Option<Deferred<'a>> {
+        None
+    }
+
+    /// Owned variant of [`Backend::submit`] whose closure is `'static` so the front end can run it on a persistent
+    /// worker thread without scoped-thread spawning overhead.
+    fn submit_owned(
+        &self,
+        _queue: u64,
+        _handles: Vec<CommandHandle>,
+        _origin_lower_left: bool,
+    ) -> Option<Box<dyn FnOnce() + Send + 'static>> {
         None
     }
 

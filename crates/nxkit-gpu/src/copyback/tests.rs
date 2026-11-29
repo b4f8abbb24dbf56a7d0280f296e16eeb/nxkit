@@ -249,3 +249,29 @@ fn dirty_parts_stay_inside_the_texture() {
     assert_eq!(d.parts(2, 8), vec![(0, 3), (1, 3)]);
     assert_eq!(Dirty::All.parts(2, 2), vec![(0, 0), (1, 0), (0, 1), (1, 1)]);
 }
+
+#[test]
+fn why_cache_hits_and_invalidates_on_pool_window_and_present_changes() {
+    let (id, rec) = texture(0x10_0000);
+    let mut c = CopyBack::default();
+    assert_eq!(c.why(id, &rec), (Why::NoPool, None));
+    // Re-query populates and hits the cache under the same pool_gen.
+    assert_eq!(c.why(id, &rec), (Why::NoPool, None));
+
+    c.add_pool(0x10_0000, 0x10_0000, PHYS_FLAGS);
+    assert_eq!(c.why(id, &rec), (Why::Copied, Some(PHYS_FLAGS)));
+
+    c.add_window(0x10_0000, 0x10_0000, CPU_NO_ACCESS);
+    assert_eq!(
+        c.why(id, &rec),
+        (Why::WindowNoCpu, Some(CPU_NO_ACCESS | VIRTUAL))
+    );
+
+    c.remove_windows(0x10_0000, 0x10_0000);
+    assert_eq!(c.why(id, &rec), (Why::Copied, Some(PHYS_FLAGS)));
+
+    let mut frame = Frame::new();
+    frame.cmds.push(Cmd::Present(id));
+    c.note_presented(&frame);
+    assert_eq!(c.why(id, &rec), (Why::Presented, None));
+}

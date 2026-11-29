@@ -47,7 +47,7 @@ pub(crate) const POOL_ELEMENT: u64 = 8;
 pub(crate) const DRV_SIZE: usize = 0xA00;
 const DRV_C2_TEX: usize = 0x20;
 const DRV_C2_TEX_SLOTS: usize = 41;
-pub(crate) const DRV_DISPATCH: usize = 0x200;
+pub(crate) use crate::programs::DRV_DISPATCH;
 const DRV_CS_UBO: usize = 0x210;
 const DRV_CS_UBO_SLOTS: usize = 16;
 const DRV_BASE_INSTANCE: usize = 0x644;
@@ -70,7 +70,7 @@ const DEFAULT_TSC: Tsc = Tsc {
 };
 
 /// The resource IDs of one texture handle.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Resolved {
     /// The resource ID of the texture view, or 0.
     pub(crate) texture: u64,
@@ -78,17 +78,66 @@ pub(crate) struct Resolved {
     pub(crate) sampler: u64,
     /// The texture is stored at the render scale, not at the size the game made it.
     pub(crate) scaled: bool,
+    /// The texture kind of the resolved view, used to skip redundant `fit_handles` checks.
+    pub(crate) kind: nxkit_metal::TextureKind,
+    /// The underlying NVN texture id that this handle resolved to, if known.
+    pub(crate) tex_id: Option<TexId>,
+}
+
+impl Default for Resolved {
+    fn default() -> Self {
+        Self {
+            texture: 0,
+            sampler: 0,
+            scaled: false,
+            kind: nxkit_metal::TextureKind::D2,
+            tex_id: None,
+        }
+    }
 }
 
 /// The handles that a frame resolved, and the Metal objects behind them. The command buffers keep the textures alive.
 #[derive(Default)]
 pub(crate) struct Handles {
     pub(crate) map: crate::fastmap::FastMap<u64, Resolved>,
+    /// Handles whose resolved base view is not `TextureKind::D2`.
+    pub(crate) non_d2: crate::fastmap::FastSet<u64>,
+    /// 1024-bit bloom filter mirroring `non_d2` for fast O(1) negative checks in `fit_handles`.
+    pub(crate) non_d2_bits: [u64; 16],
     pub(crate) keep: Vec<Texture>,
     /// Views of a handle in the texture type that a shader declares, where it differs from the descriptor's.
     pub(crate) fits: crate::fastmap::FastMap<(u64, nxkit_metal::TextureKind), u64>,
+    /// 1024-bit bloom filter mirroring `fits` for fast O(1) negative checks in `build_args_in`.
+    pub(crate) fits_bits: [u64; 16],
     /// The storage image views the shaders of the frame need.
     pub(crate) images: crate::fastmap::FastMap<ImageKey, ImageRes>,
+}
+
+#[inline]
+pub(crate) fn fit_bit(handle: u64, kind: nxkit_metal::TextureKind) -> usize {
+    (((handle ^ (kind as u64)).wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 54) as usize
+}
+
+impl Handles {
+    #[inline]
+    pub(crate) fn note_non_d2(&mut self, handle: u64) {
+        let b = ((handle.wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 54) as usize;
+        self.non_d2_bits[b >> 6] |= 1u64 << (b & 63);
+        self.non_d2.insert(handle);
+    }
+
+    #[inline]
+    pub(crate) fn maybe_non_d2(&self, handle: u64) -> bool {
+        let b = ((handle.wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 54) as usize;
+        (self.non_d2_bits[b >> 6] & (1u64 << (b & 63))) != 0 && self.non_d2.contains(&handle)
+    }
+
+    #[inline]
+    pub(crate) fn insert_fit(&mut self, handle: u64, kind: nxkit_metal::TextureKind, id: u64) {
+        let b = fit_bit(handle, kind);
+        self.fits_bits[b >> 6] |= 1u64 << (b & 63);
+        self.fits.insert((handle, kind), id);
+    }
 }
 
 /// The resource ID of a storage image view, and whether its texture is stored at the render scale. An `id` of 0 means
@@ -145,13 +194,6 @@ struct TableSlot {
 
 /// The log of changed elements is cut at this many entries. A slot behind the cut copies its whole table.
 const CHANGE_LOG_CAP: usize = 1 << 20;
-
-/// True when a stage program has a `tex_pool` or `samp_pool` binding.
-pub(crate) fn binds_pool(p: &StageProgram) -> bool {
-    p.binds
-        .iter()
-        .any(|b| matches!(b.kind, BindKind::TexPool | BindKind::SampPool))
-}
 
 /// Bytes of the support buffer and of the zero buffer. 64 KiB is the largest uniform block a shader declares.
 const STATIC_BYTES: u64 = 0x10000;
@@ -285,8 +327,10 @@ impl Bindless {
         if changed {
             self.tex_mirror.insert(id, resource);
             self.tex_changes.note(id);
+            self.tex_owner.insert(id, owner);
+        } else if self.tex_owner.get(&id) != Some(&owner) {
+            self.tex_owner.insert(id, owner);
         }
-        self.tex_owner.insert(id, owner);
         Self::raise(&mut self.tex_n, id);
         changed
     }
@@ -342,6 +386,23 @@ impl Bindless {
         );
     }
 
+    /// Barrier IDs of textures currently published in the live pool table.
+    pub(crate) fn published_barrier_ids(
+        &self,
+        textures: &crate::fastmap::FastMap<TexId, crate::textures::Res>,
+    ) -> crate::fastmap::FastSet<TexId> {
+        let mut out = crate::fastmap::FastSet::with_capacity_and_hasher(
+            self.tex_owner.len(),
+            Default::default(),
+        );
+        for (slot, &(tex_id, _)) in &self.tex_owner {
+            if self.tex_mirror.get(slot).copied().unwrap_or(0) != 0 {
+                out.insert(textures.get(&tex_id).map_or(tex_id, |r| r.barrier_id));
+            }
+        }
+        out
+    }
+
     /// Sets to 0 every element of the texture table whose texture `gone` names (by the texture and the generation of
     /// its Metal texture), so that no element holds the resource ID of a texture or view that was dropped. Returns how
     /// many elements it cleared.
@@ -371,9 +432,13 @@ impl Bindless {
         let words = ((limit >> 5) as usize + 1).min(self.tex_seen.len() as usize / 4);
         let bits = self.tex_seen.clone();
         // A word that cannot be read counts as 0.
-        self.marks.step(
+        self.marks.step_bulk(
             words,
-            |w| bits.load_u32(4 * w as u64).unwrap_or(0),
+            |dst| {
+                if bits.load_u32_slice(0, dst).is_err() {
+                    dst.fill(0);
+                }
+            },
             |w, b| {
                 let _ = bits.fetch_and_u32(4 * w as u64, !b);
             },

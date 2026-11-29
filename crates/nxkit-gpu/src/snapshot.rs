@@ -32,6 +32,11 @@ pub trait EncodeView: Sync {
     /// The sampler counter of the descriptors ([`Descriptors::sampler_epoch`]).
     fn sampler_epoch(&self) -> u64;
 
+    /// The descriptor counter ([`Descriptors::epoch`]) when live or captured from live tables, or `0` when unknown.
+    fn desc_epoch(&self) -> u64 {
+        0
+    }
+
     /// The registered samplers by id. A [`Snapshot`] lists them only when the sampler table did not hold them yet at
     /// the flush. The encoder asks when [`EncodeView::sampler_epoch`] is newer than the table.
     fn samplers(&self) -> Vec<(u32, Tsc)>;
@@ -40,6 +45,15 @@ pub trait EncodeView: Sync {
     /// `None` (the live tables) lets the encoder use the ids it read from the bitmap in this frame.
     fn pool_ids(&self) -> Option<&[u32]> {
         None
+    }
+
+    /// Visits every captured texture-bind handle (`Some((slot, tsc))`) and unresolved texture-bind handle (`None`).
+    /// Returns `false` when the view does not carry a pre-collected handle index (e.g. `Live` or dump snapshots).
+    fn for_each_tex_handle<'a>(
+        &'a self,
+        _f: &mut dyn FnMut(u64, Option<(&'a TextureSlot, Option<&'a Tsc>)>),
+    ) -> bool {
+        false
     }
 }
 
@@ -72,8 +86,41 @@ impl EncodeView for Live<'_> {
         self.descriptors.sampler_epoch()
     }
 
+    fn desc_epoch(&self) -> u64 {
+        self.descriptors.epoch()
+    }
+
     fn samplers(&self) -> Vec<(u32, Tsc)> {
         self.descriptors.samplers().map(|(i, t)| (i, *t)).collect()
+    }
+}
+
+/// Reusable per-frame direct-mapped scratch filters for [`Snapshot::capture_into`].
+struct SnapshotScratch {
+    seen_tex: Box<[(u32, u32); 2048]>,
+    quick: Box<[(u64, u32); 4096]>,
+    seen_draws: Box<[(usize, u32); 1024]>,
+    seen_unresolved: crate::fastmap::FastSet<u64>,
+    epoch: u32,
+}
+
+impl Default for SnapshotScratch {
+    fn default() -> Self {
+        Self {
+            seen_tex: Box::new([(0, 0); 2048]),
+            quick: Box::new([(0, 0); 4096]),
+            seen_draws: Box::new([(0, 0); 1024]),
+            seen_unresolved: Default::default(),
+            epoch: 0,
+        }
+    }
+}
+
+impl std::fmt::Debug for SnapshotScratch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SnapshotScratch")
+            .field("epoch", &self.epoch)
+            .finish()
     }
 }
 
@@ -82,22 +129,40 @@ impl EncodeView for Live<'_> {
 pub struct Snapshot {
     records: crate::fastmap::FastMap<TexId, TextureRecord>,
     handles: crate::fastmap::FastMap<u64, (TextureSlot, Option<Tsc>)>,
+    /// True when captured live via [`Snapshot::capture`] so `handles` holds a complete texture-bind index.
+    has_tex_index: bool,
+    /// Handles in `handles` bound exclusively as dispatch images (`d.images`), never as texture binds (`d.textures`).
+    image_only: crate::fastmap::FastSet<u64>,
+    /// Unique non-zero texture-bind handles that failed `descriptors.resolve` during [`Snapshot::capture`].
+    unresolved_tex_handles: Vec<u64>,
     /// The ids that the pool table needs, and the slots of those that name a texture.
     pool_ids: Vec<u32>,
     pool_slots: crate::fastmap::FastMap<u32, TextureSlot>,
     texture_limit: Option<u32>,
+    desc_epoch: u64,
     sampler_epoch: u64,
     /// The registered samplers, when the sampler table did not hold them at the flush.
     samplers: Vec<(u32, Tsc)>,
+    scratch: SnapshotScratch,
 }
 
 impl Snapshot {
-    /// Copies what the encode of `frame` reads: the records of the textures that its commands and attachments name, the
-    /// slots of the handles that `detail` binds and the records behind those slots.
-    ///
-    /// `pool_ids` are the texture ids that shaders read through the pool table (the encoder publishes them each
-    /// frame): their slots and records are copied too. `samplers_done` is the sampler epoch that the sampler table
-    /// holds (`u64::MAX` for none): the registered samplers are copied when it is older than the descriptors'.
+    /// Clears every map and list while retaining allocated heap capacity across frames.
+    pub fn clear(&mut self) {
+        self.records.clear();
+        self.handles.clear();
+        self.has_tex_index = false;
+        self.image_only.clear();
+        self.unresolved_tex_handles.clear();
+        self.pool_ids.clear();
+        self.pool_slots.clear();
+        self.texture_limit = None;
+        self.desc_epoch = 0;
+        self.sampler_epoch = 0;
+        self.samplers.clear();
+    }
+
+    /// Copies what the encode of `frame` reads into a new [`Snapshot`].
     pub fn capture(
         frame: &Frame,
         plan: &PassPlan,
@@ -107,58 +172,172 @@ impl Snapshot {
         pool_ids: &[u32],
         samplers_done: u64,
     ) -> Self {
-        let mut records = crate::fastmap::FastMap::default();
-        let mut keep = |id: TexId| {
-            if let Ok(r) = table.get(id) {
-                records.insert(id, *r);
+        let mut s = Self::default();
+        s.capture_into(
+            frame,
+            plan,
+            detail,
+            table,
+            descriptors,
+            pool_ids,
+            samplers_done,
+        );
+        s
+    }
+
+    /// Clears `self` and populates it with what the encode of `frame` reads, reusing existing map/vec capacities.
+    #[allow(clippy::too_many_arguments)]
+    pub fn capture_into(
+        &mut self,
+        frame: &Frame,
+        plan: &PassPlan,
+        detail: &FrameDetail,
+        table: &ResourceTable,
+        descriptors: &Descriptors,
+        pool_ids: &[u32],
+        samplers_done: u64,
+    ) {
+        self.clear();
+        let scratch = &mut self.scratch;
+        scratch.seen_unresolved.clear();
+        scratch.epoch = scratch.epoch.wrapping_add(1);
+        if scratch.epoch == 0 {
+            scratch.seen_tex.fill((0, 0));
+            scratch.quick.fill((0, 0));
+            scratch.seen_draws.fill((0, 0));
+            scratch.epoch = 1;
+        }
+        let epoch = scratch.epoch;
+        let seen_tex = &mut *scratch.seen_tex;
+        let quick = &mut *scratch.quick;
+        let seen_draws = &mut *scratch.seen_draws;
+        let seen_unresolved = &mut scratch.seen_unresolved;
+
+        let records = &mut self.records;
+        records.reserve(512usize.saturating_sub(records.len()));
+        let mut keep = |records: &mut crate::fastmap::FastMap<TexId, TextureRecord>, id: TexId| {
+            let slot = ((id.0.wrapping_mul(0x9e37_79b9)) >> 21) as usize;
+            if seen_tex[slot] == (id.0, epoch) {
+                return;
+            }
+            seen_tex[slot] = (id.0, epoch);
+            if let std::collections::hash_map::Entry::Vacant(e) = records.entry(id)
+                && let Ok(r) = table.get(id)
+            {
+                e.insert(*r);
             }
         };
-        for id in collect_uses(frame, plan).into_keys() {
-            keep(id);
+        for a in &plan.attachments {
+            keep(records, a.tex);
         }
-        let mut handles = crate::fastmap::FastMap::default();
-        let wanted = detail
-            .draws
-            .iter()
-            .flat_map(|d| d.textures.iter())
-            .chain(
-                detail
-                    .dispatches
-                    .iter()
-                    .flat_map(|d| d.textures.iter().chain(d.images.iter())),
-            )
-            .map(|t| t.handle)
-            .filter(|&h| h != 0);
-        for handle in wanted {
-            if handles.contains_key(&handle) {
+        let mut last_reads: Option<nxkit_nvn::frame::Span> = None;
+        for c in &frame.cmds {
+            match *c {
+                nxkit_nvn::frame::Cmd::Draw { reads, .. } if reads.len > 0 => {
+                    if Some(reads) != last_reads {
+                        last_reads = Some(reads);
+                        for &id in frame.list(reads) {
+                            keep(records, id);
+                        }
+                    }
+                }
+                nxkit_nvn::frame::Cmd::Dispatch { reads, writes } => {
+                    for &id in frame.list(reads).iter().chain(frame.list(writes)) {
+                        keep(records, id);
+                    }
+                }
+                nxkit_nvn::frame::Cmd::Copy { src, dst } => {
+                    for id in src.into_iter().chain(dst) {
+                        keep(records, id);
+                    }
+                }
+                nxkit_nvn::frame::Cmd::Downsample { src, dst } => {
+                    keep(records, src);
+                    keep(records, dst);
+                }
+                nxkit_nvn::frame::Cmd::Present(id) | nxkit_nvn::frame::Cmd::CpuRead(id) => {
+                    keep(records, id);
+                }
+                _ => {}
+            }
+        }
+        let handles = &mut self.handles;
+        handles.reserve(512usize.saturating_sub(handles.len()));
+        let image_only = &mut self.image_only;
+        let unresolved_tex_handles = &mut self.unresolved_tex_handles;
+        let mut note_tex_handle = |handle: u64| {
+            if handle == 0 {
+                return;
+            }
+            let slot = ((handle.wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 52) as usize;
+            if quick[slot] == (handle, epoch) {
+                return;
+            }
+            quick[slot] = (handle, epoch);
+            match handles.entry(handle) {
+                std::collections::hash_map::Entry::Occupied(_) => {}
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    if let Ok((slot, sampler)) = descriptors.resolve(handle) {
+                        keep(records, slot.texture);
+                        e.insert((*slot, sampler.copied()));
+                    } else if seen_unresolved.insert(handle) {
+                        unresolved_tex_handles.push(handle);
+                    }
+                }
+            }
+        };
+        let mut prev_ptr = 0usize;
+        for d in &detail.draws {
+            let ptr = std::sync::Arc::as_ptr(d) as usize;
+            if ptr == prev_ptr || d.textures.is_empty() {
                 continue;
             }
-            if let Ok((slot, sampler)) = descriptors.resolve(handle) {
-                keep(slot.texture);
-                handles.insert(handle, (*slot, sampler.copied()));
+            prev_ptr = ptr;
+            let dslot = ((ptr as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 54) as usize;
+            if seen_draws[dslot] == (ptr, epoch) {
+                continue;
+            }
+            seen_draws[dslot] = (ptr, epoch);
+            for t in &d.textures {
+                note_tex_handle(t.handle);
             }
         }
-        let mut pool_slots = crate::fastmap::FastMap::default();
+        for d in &detail.dispatches {
+            for t in &d.textures {
+                note_tex_handle(t.handle);
+            }
+        }
+        for d in &detail.dispatches {
+            for t in &d.images {
+                let handle = t.handle;
+                if handle == 0 {
+                    continue;
+                }
+                if let std::collections::hash_map::Entry::Vacant(e) = handles.entry(handle)
+                    && let Ok((slot, sampler)) = descriptors.resolve(handle)
+                {
+                    keep(records, slot.texture);
+                    e.insert((*slot, sampler.copied()));
+                    image_only.insert(handle);
+                }
+            }
+        }
+        self.pool_slots
+            .reserve(pool_ids.len().saturating_sub(self.pool_slots.len()));
         for &id in pool_ids {
             if let Ok(slot) = descriptors.texture(id) {
-                keep(slot.texture);
-                pool_slots.insert(id, *slot);
+                keep(records, slot.texture);
+                self.pool_slots.insert(id, *slot);
             }
         }
-        let sampler_epoch = descriptors.sampler_epoch();
-        let samplers = if samplers_done == u64::MAX || sampler_epoch > samplers_done {
-            descriptors.samplers().map(|(i, t)| (i, *t)).collect()
-        } else {
-            Vec::new()
-        };
-        Self {
-            records,
-            handles,
-            pool_ids: pool_ids.to_vec(),
-            pool_slots,
-            texture_limit: descriptors.texture_limit(),
-            sampler_epoch,
-            samplers,
+        self.has_tex_index = true;
+        self.pool_ids.extend_from_slice(pool_ids);
+        self.texture_limit = descriptors.texture_limit();
+        self.desc_epoch = descriptors.epoch();
+        self.sampler_epoch = descriptors.sampler_epoch();
+        if samplers_done == u64::MAX || self.sampler_epoch > samplers_done {
+            self.samplers
+                .extend(descriptors.samplers().map(|(i, t)| (i, *t)));
         }
     }
 
@@ -175,11 +354,16 @@ impl Snapshot {
         Self {
             records,
             handles,
+            has_tex_index: false,
+            image_only: Default::default(),
+            unresolved_tex_handles: Vec::new(),
             pool_ids,
             pool_slots,
             texture_limit,
+            desc_epoch: 0,
             sampler_epoch,
             samplers,
+            scratch: SnapshotScratch::default(),
         }
     }
 
@@ -198,7 +382,7 @@ impl Snapshot {
                 records.insert(id, *r);
             }
         };
-        for id in collect_uses(frame, plan).into_keys() {
+        for id in collect_uses(frame, plan, &detail.copies).into_keys() {
             keep(id);
         }
         let mut handles = crate::fastmap::FastMap::default();
@@ -238,11 +422,16 @@ impl Snapshot {
         Self {
             records,
             handles,
+            has_tex_index: false,
+            image_only: Default::default(),
+            unresolved_tex_handles: Vec::new(),
             pool_ids: pool_ids.to_vec(),
             pool_slots,
             texture_limit: view.texture_limit(),
+            desc_epoch: view.desc_epoch(),
             sampler_epoch: view.sampler_epoch(),
             samplers: samplers_out,
+            scratch: SnapshotScratch::default(),
         }
     }
 
@@ -291,6 +480,10 @@ impl EncodeView for Snapshot {
         self.sampler_epoch
     }
 
+    fn desc_epoch(&self) -> u64 {
+        self.desc_epoch
+    }
+
     fn samplers(&self) -> Vec<(u32, Tsc)> {
         self.samplers.clone()
     }
@@ -298,44 +491,26 @@ impl EncodeView for Snapshot {
     fn pool_ids(&self) -> Option<&[u32]> {
         Some(&self.pool_ids)
     }
+
+    fn for_each_tex_handle<'a>(
+        &'a self,
+        f: &mut dyn FnMut(u64, Option<(&'a TextureSlot, Option<&'a Tsc>)>),
+    ) -> bool {
+        if !self.has_tex_index {
+            return false;
+        }
+        for (&h, (slot, tsc)) in &self.handles {
+            if self.image_only.is_empty() || !self.image_only.contains(&h) {
+                f(h, Some((slot, tsc.as_ref())));
+            }
+        }
+        for &h in &self.unresolved_tex_handles {
+            f(h, None);
+        }
+        true
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use nxkit_nvn::layout::{Target, TextureDesc};
-    use nxkit_nvn::space::GpuAddr;
-
-    #[test]
-    fn a_snapshot_keeps_the_record_that_the_table_later_changes() {
-        let mut table = ResourceTable::new();
-        let desc = TextureDesc {
-            target: Target::D2,
-            format: 0x25,
-            flags: 0,
-            samples: 0,
-            width: 8,
-            height: 8,
-            depth: 1,
-            levels: 1,
-            stride: 0,
-            packaged_block: None,
-        };
-        let id = table.create(desc, GpuAddr::new(0x1000).unwrap()).unwrap();
-        let mut frame = Frame::new();
-        frame.cmds.push(nxkit_nvn::frame::Cmd::Present(id));
-        let snap = Snapshot::capture(
-            &frame,
-            &PassPlan::default(),
-            &FrameDetail::default(),
-            &table,
-            &Descriptors::new(),
-            &[],
-            u64::MAX,
-        );
-        table.finalize(id).unwrap();
-        assert!(table.get(id).is_err());
-        assert_eq!(snap.record(id).unwrap().id, id);
-        assert!(snap.resolve(5).is_err());
-    }
-}
+#[path = "snapshot_tests.rs"]
+mod tests;

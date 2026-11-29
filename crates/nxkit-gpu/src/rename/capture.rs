@@ -58,13 +58,25 @@ impl Renamer {
         st.conflict_wait = crate::knob("conflictwait");
         st.grow_conflict = crate::knob("growconflict");
         st.force = force & 0b11111;
-        let f = st.flush(
+        let mut f = st.flush(
             fence,
             &bound,
             &|ranges| blocked_flags(ranges, others(detail)),
             &|| copy_writes(detail),
             &read,
         );
+        if f.renamed
+            .iter()
+            .any(|x| x.kind == Kind::Merge && !is_empty_mask(&x.rmask))
+        {
+            let chains = lock(&self.chains);
+            let base = self.guest.address_map().gpu_base();
+            heal_clobbered_merge_wb(&mut st, &mut f.renamed, &chains, &|addr, expected, new| {
+                if addr >= base {
+                    let _ = self.guest.compare_exchange_u32(addr - base, expected, new);
+                }
+            });
+        }
         if st.watch {
             self.cost.add(1, f.judge_ns);
             if f.capture_ns != 0 {
@@ -78,8 +90,10 @@ impl Renamer {
         if force >> 6 & 1 != 0 {
             forced |= 1 << 6;
         }
-        self.watching
-            .store(if f.watching { fence } else { 0 }, Ordering::Release);
+        if f.watching || self.watching.load(Ordering::Relaxed) != 0 {
+            self.watching
+                .store(st.min_watching_fence(), Ordering::Release);
+        }
         self.honest.store(
             if f.sampling || f.conflict || forced != 0 {
                 fence
@@ -105,34 +119,7 @@ impl Renamer {
             self.young_until.store(fence + 20, Ordering::Relaxed);
         }
         if st.watch && st.frame.is_multiple_of(120) {
-            let mut v: Vec<(&u64, &Inflight)> =
-                st.inflight.iter().filter(|(_, e)| e.hit > 0).collect();
-            v.sort_by_key(|(a, e)| (std::cmp::Reverse(e.hit), **a));
-            for (addr, e) in v.iter().take(40) {
-                eprintln!(
-                    "DIAG rename cpu-in-flight addr {addr:#x} size {} class {}{} words {} in {} of {} judged frames",
-                    e.size,
-                    e.class,
-                    if e.ro { " (read-only)" } else { "" },
-                    e.words,
-                    e.hit,
-                    e.frames
-                );
-            }
-        }
-        if st.watch && st.frame.is_multiple_of(120) {
-            let mut conflicts: Vec<(&u64, &Inflight)> = st
-                .inflight
-                .iter()
-                .filter(|(_, e)| !e.ro && e.hit >= 2)
-                .collect();
-            conflicts.sort_by_key(|(a, e)| (std::cmp::Reverse(e.words), **a));
-            for (addr, e) in conflicts.iter().take(40) {
-                eprintln!(
-                    "DIAG rename conflict addr {addr:#x} size {} words {} frames {} of {} judged",
-                    e.size, e.words, e.hit, e.frames
-                );
-            }
+            st.log_inflight();
             eprintln!(
                 "DIAG rename cost ms per call (mean/max (calls)): {}; period {}",
                 self.cost.take(),
@@ -257,7 +244,7 @@ impl Renamer {
         gpu_writes: &[(u64, u64)],
     ) -> Slotted {
         let none = || Slotted {
-            map: RenameMap::new(),
+            map: RenameMap::with_gpu_writes(Vec::new(), gpu_writes, learned),
             buf: None,
             merges: Vec::new(),
             indirect_snaps: FastMap::default(),
@@ -277,32 +264,33 @@ impl Renamer {
         let mut left = 0;
         let mut offsets = Vec::new();
         let mut total = 0u64;
-        for (i, r) in cap.ranges.iter().enumerate() {
-            let end = r.addr + u64::from(r.len);
-            if learned.iter().any(|&l| overlaps((r.addr, end), l)) {
-                // A snapshot or merge range that raw global stores can reach is state.
-                if r.kind != Kind::Rename {
-                    lock(&self.state).demote(r.addr);
+        if !cap.ranges.is_empty() {
+            let mut st = lock(&self.state);
+            for (i, r) in cap.ranges.iter().enumerate() {
+                let end = r.addr + u64::from(r.len);
+                if learned.iter().any(|&l| overlaps((r.addr, end), l)) {
+                    // A snapshot or merge range that raw global stores can reach is state.
+                    if r.kind != Kind::Rename {
+                        st.demote(r.addr);
+                    }
+                    left += 1;
+                    continue;
                 }
-                left += 1;
-                continue;
+                // A snapshot or merge range that was found written since the flush (a shader of this frame writes it, or the
+                // masks overlap now) is bound as before.
+                if matches!(r.kind, Kind::Snapshot | Kind::Merge) && !st.has_kind(r.addr, r.kind) {
+                    left += 1;
+                    continue;
+                }
+                offsets.push((i, total));
+                let size = u64::from(r.len).next_multiple_of(ALIGN);
+                // A probe and a merge range have a second copy, which keeps the state at the start of the frame.
+                total += if matches!(r.kind, Kind::Probe | Kind::Merge) {
+                    2 * size
+                } else {
+                    size
+                };
             }
-            // A snapshot or merge range that was found written since the flush (a shader of this frame writes it, or the
-            // masks overlap now) is bound as before.
-            if matches!(r.kind, Kind::Snapshot | Kind::Merge)
-                && !lock(&self.state).has_kind(r.addr, r.kind)
-            {
-                left += 1;
-                continue;
-            }
-            offsets.push((i, total));
-            let size = u64::from(r.len).next_multiple_of(ALIGN);
-            // A probe and a merge range have a second copy, which keeps the state at the start of the frame.
-            total += if matches!(r.kind, Kind::Probe | Kind::Merge) {
-                2 * size
-            } else {
-                size
-            };
         }
         if left != 0 {
             note_n(Reason::OverlapRenameExcluded, left);
@@ -328,7 +316,8 @@ impl Renamer {
             return none();
         }
         if slot.buf.as_ref().is_none_or(|b| b.len() < total) {
-            match DataBuffer::new(&self.ctx, total.next_power_of_two().max(4096)) {
+            let cap_len = slot_cap(total);
+            match DataBuffer::new_unfilled(&self.ctx, cap_len) {
                 Ok(b) => slot.buf = Some(Arc::new(b)),
                 Err(_) => return none(),
             }
@@ -370,8 +359,8 @@ impl Renamer {
             }
             indirect_snaps.insert((addr, len), buf.gpu_address() + off);
         }
-        // The ranges whose words the host writes back in the wait: a renamed range, and the words that the CPU and the GPU
-        // both write of a merge range.
+        // The ranges whose words the host writes back in the wait: renamed ranges and merge ranges whose `rmask`
+        // words are read by the CPU (merge ranges whose pre-wait resets get clobbered clear `rmask` via `no_wb`).
         let offsets: Vec<(usize, u64)> = offsets
             .into_iter()
             .filter(|&(i, _)| {
@@ -415,7 +404,7 @@ impl Renamer {
             self.active.store(true, Ordering::Release);
         }
         Slotted {
-            map: RenameMap::from_entries(entries),
+            map: RenameMap::with_gpu_writes(entries, gpu_writes, learned),
             buf: Some(buf),
             merges: merges
                 .into_iter()
@@ -471,7 +460,7 @@ impl Renamer {
         let mut seen = Vec::new();
         for &(i, off, second) in &p.probes {
             let r = &p.cap.ranges[i];
-            let n = r.len as usize;
+            let n = sample_len(r.len, false) as usize;
             let (mut end, mut start) = (vec![0u8; n], vec![0u8; n]);
             if p.buf.read(off, &mut end).is_ok() && p.buf.read(second, &mut start).is_ok() {
                 seen.push((r.addr, end, start));
@@ -495,15 +484,20 @@ impl Renamer {
         let (mut written, mut skipped) = (0, 0);
         for &(i, off) in &p.offsets {
             let r = &p.cap.ranges[i];
-            let mut end = vec![0u8; r.len as usize];
-            if p.buf.read(off, &mut end).is_err() || r.addr < base {
+            let read_len = if r.kind == Kind::Merge {
+                (r.rmask.len() * 32 * 4).min(r.len as usize)
+            } else {
+                r.len as usize
+            };
+            let mut end = vec![0u8; read_len];
+            if read_len == 0 || p.buf.read(off, &mut end).is_err() || r.addr < base {
                 continue;
             }
             let at = r.addr - base;
             let mut shown = 0;
             let mut chains = lock(&self.chains);
             let prev = chains.remove(&r.addr);
-            let mut wrote: Vec<(u32, u32)> = Vec::new();
+            let mut wrote: Vec<(u32, u32, u32)> = Vec::new();
             let (mut w, mut sk) = (0, 0);
             for (i, cur, new) in written_words(r, &end) {
                 let word = at + 4 * i as u64;
@@ -511,9 +505,9 @@ impl Renamer {
                 let idx = i as u32;
                 let before = prev.as_ref().and_then(|c| {
                     c.wrote
-                        .binary_search_by_key(&idx, |&(w, _)| w)
+                        .binary_search_by_key(&idx, |&(w, _, _)| w)
                         .ok()
-                        .map(|k| c.wrote[k].1)
+                        .map(|k| c.wrote[k].2)
                 });
                 let same = prev.as_ref().is_some_and(|c| c.epoch == p.cap.epoch);
                 let swap = decide_word(guest, cur, new, before, same);
@@ -523,7 +517,7 @@ impl Renamer {
                         .unwrap_or(false)
                 });
                 if let Some(v) = swap.filter(|_| done) {
-                    wrote.push((idx, v));
+                    wrote.push((idx, cur, v));
                     w += 1;
                 } else {
                     sk += 1;
@@ -555,6 +549,7 @@ impl Renamer {
             chains.insert(
                 r.addr,
                 Chain {
+                    fence: p.cap.fence,
                     epoch: p.cap.epoch,
                     wrote,
                 },

@@ -1009,7 +1009,7 @@ fn emit_function(cx: &mut ModCx, f: &msl_sema::hir::Func, fid: usize) -> Result<
         let group = match f.inline {
             msl_sema::hir::Inline::Always => 1,
             msl_sema::hir::Inline::Hint => 10,
-            msl_sema::hir::Inline::None => 0,
+            msl_sema::hir::Inline::None | msl_sema::hir::Inline::Never => 0,
         };
         // A by-value floating-point parameter uses the pragma's late-contract mode.
         // Aggregate and reference parameters keep the ordinary definition attributes.

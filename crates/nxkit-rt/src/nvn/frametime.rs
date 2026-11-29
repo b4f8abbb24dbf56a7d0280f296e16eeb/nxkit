@@ -24,10 +24,19 @@ static SUM: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::n
 static CALLS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 static MAX: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 /// Pieces of the frame: the present's flush, the backend's present, the submit's decode, the submit's wait
-/// for its walk after the decode, and the window acquire (not part of the timed calls).
-static SUB: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+/// for its walk after the decode, the window acquire (not part of the timed calls), and submit lock/pump/predecode.
+static SUB: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 /// The names of [`SUB`].
-const SUB_NAMES: [&str; 5] = ["flush", "backend", "decode", "walk-join", "acquire"];
+const SUB_NAMES: [&str; 8] = [
+    "flush",
+    "backend",
+    "decode",
+    "walk-join",
+    "acquire",
+    "slock",
+    "spump",
+    "predec",
+];
 
 /// Runs `body` and counts its time as the piece `i` of [`SUB`].
 pub(crate) fn sub<T>(i: usize, body: impl FnOnce() -> T) -> T {

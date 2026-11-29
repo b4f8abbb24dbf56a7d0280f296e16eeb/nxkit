@@ -17,6 +17,7 @@
 
 use crate::fastmap::{FastMap, FastSet};
 
+pub(crate) mod reads;
 mod trace;
 
 use nxkit_metal::{Dependency, Scope, Stages, Visibility};
@@ -27,240 +28,87 @@ use nxkit_nvn::resource::TexId;
 /// The textures a pass reads and writes, derived from its commands.
 #[derive(Debug, Default)]
 pub(crate) struct Touch {
-    /// Textures that the pass samples or copies from, and attachments that it loads.
-    /// The first `sampled_count` entries are the shader-sampled reads from [`PassPlan::reads_of`].
+    /// Pre-fragment (`Vertex`/`Task`/`Mesh`) sampled reads.
+    pub(crate) pre_reads: Vec<TexId>,
+    /// Fragment/compute sampled reads plus attachment loads, copies, and images.
     pub(crate) reads: Vec<TexId>,
-    /// Number of leading entries in `reads` that are shader-sampled reads.
-    pub(crate) sampled_count: usize,
     /// Textures that the pass writes.
     pub(crate) writes: Vec<TexId>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use nxkit_nvn::{analyse::Analyser, frame::Span, resource::ResourceTable};
+/// Epoch-stamped open-addressed dedup table for `TexId`s within a single pass.
+struct SeenIds {
+    slots: Vec<(u32, u32)>,
+    epoch: u32,
+}
 
-    #[test]
-    fn sampling_an_alias_waits_for_the_original_storage_write() {
-        let frame = Frame {
-            cmds: vec![Cmd::Dispatch {
-                reads: Span { start: 0, len: 1 },
-                writes: Span::default(),
-            }],
-            lists: vec![TexId(2)],
-            disabled: Vec::new(),
-            counters: Default::default(),
-            gates: Vec::new(),
-            gpu_conds: Vec::new(),
-        };
-        let mut plan = PassPlan::default();
-        let mut table = ResourceTable::new();
-        let desc = nxkit_nvn::layout::TextureDesc {
-            target: nxkit_nvn::layout::Target::D2,
-            format: 0x25,
-            flags: 0,
-            samples: 0,
-            width: 1,
-            height: 1,
-            depth: 1,
-            levels: 1,
-            stride: 0,
-            packaged_block: None,
-        };
-        for i in 0..3 {
-            table
-                .create(
-                    desc,
-                    nxkit_nvn::space::GpuAddr::new(0x2000 + i * 4096).unwrap(),
-                )
-                .unwrap();
-        }
-        Analyser::new().analyse(&frame, &table, &mut plan).unwrap();
-        let mut state = BarrierState::default();
-        state.seed(TexId(1), Stages::FRAGMENT);
-        let aliases: FastMap<TexId, TexId> = [(TexId(2), TexId(1))].into_iter().collect();
-        let barriers = state.plan(&frame, &plan, &aliases, &[], &[], &FastSet::default());
-        assert_eq!(barriers.emitted, 1);
-        let dep = barriers.before[0].unwrap();
-        assert_eq!(dep.after, Stages::FRAGMENT);
-        assert_eq!(dep.before, Stages::DISPATCH);
-        assert_eq!(dep.visibility, Visibility::Device);
-    }
-
-    #[test]
-    fn every_reader_after_a_write_waits_for_the_writer_itself() {
-        // A dispatch writes texture 0, and two later dispatches read it. A barrier holds back only its own pass, so the
-        // second reader needs a barrier too: the first reader's barrier does not order it after the write.
-        let t = Span { start: 0, len: 1 };
-        let frame = Frame {
-            cmds: vec![
-                Cmd::Dispatch {
-                    reads: Span::default(),
-                    writes: t,
-                },
-                Cmd::Barrier(0),
-                Cmd::Dispatch {
-                    reads: t,
-                    writes: Span::default(),
-                },
-                Cmd::Barrier(0),
-                Cmd::Dispatch {
-                    reads: t,
-                    writes: Span::default(),
-                },
-            ],
-            lists: vec![TexId(0)],
-            ..Frame::default()
-        };
-        let mut table = ResourceTable::new();
-        let desc = nxkit_nvn::layout::TextureDesc {
-            target: nxkit_nvn::layout::Target::D2,
-            format: 0x25,
-            flags: 0,
-            samples: 0,
-            width: 4,
-            height: 4,
-            depth: 1,
-            levels: 1,
-            stride: 0,
-            packaged_block: None,
-        };
-        table
-            .create(desc, nxkit_nvn::space::GpuAddr::new(0x10_0000).unwrap())
-            .unwrap();
-        let mut plan = PassPlan::default();
-        Analyser::new().analyse(&frame, &table, &mut plan).unwrap();
-        let computes: Vec<usize> = plan
-            .passes
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.kind == PassKind::Compute)
-            .map(|(i, _)| i)
-            .collect();
-        assert_eq!(computes.len(), 3, "the barriers keep the dispatches apart");
-        let mut state = BarrierState::default();
-        let barriers = state.plan(
-            &frame,
-            &plan,
-            &FastMap::default(),
-            &[],
-            &[],
-            &FastSet::default(),
-        );
-        assert!(barriers.before[computes[0]].is_none());
-        for &reader in &computes[1..] {
-            let dep = barriers.before[reader].expect("each reader waits for the write");
-            assert_eq!(dep.after, Stages::DISPATCH);
-            assert_eq!(dep.before, Stages::DISPATCH);
-        }
-    }
-
-    #[test]
-    fn the_pass_after_a_buffer_command_waits_once_for_it() {
-        let dispatch = Cmd::Dispatch {
-            reads: Span::default(),
-            writes: Span::default(),
-        };
-        let frame = Frame {
-            cmds: vec![dispatch, Cmd::BufferCopy, dispatch, Cmd::BufferCopy],
-            ..Frame::default()
-        };
-        let mut plan = PassPlan::default();
-        Analyser::new()
-            .analyse(&frame, &ResourceTable::new(), &mut plan)
-            .unwrap();
-        let kinds: Vec<_> = plan.passes.iter().map(|p| p.kind).collect();
-        assert_eq!(
-            kinds,
-            [
-                PassKind::Compute,
-                PassKind::Copy,
-                PassKind::Compute,
-                PassKind::Copy
-            ]
-        );
-        let mut state = BarrierState::default();
-        let barriers = state.plan(
-            &frame,
-            &plan,
-            &FastMap::default(),
-            &[],
-            &[],
-            &FastSet::default(),
-        );
-        assert!(barriers.before[0].is_none());
-        // The dispatch after the first command waits for its blit and dispatch stages.
-        let dep = barriers.before[2].unwrap();
-        assert_eq!(dep.after, Stages::DISPATCH | Stages::BLIT);
-        assert_eq!(dep.before, Stages::DISPATCH | Stages::BLIT);
-        assert_eq!(dep.visibility, Visibility::Device);
-    }
-
-    #[test]
-    fn a_render_pass_holds_its_vertex_stage_only_when_a_vertex_shader_samples() {
-        let mut rec = nxkit_nvn::frame::CmdStream::new();
-        let mut rt = nxkit_nvn::frame::RtSet::default();
-        rt.color[0] = Some(TexId(1));
-        rec.cmds.push(Cmd::SetRenderTargets(rt));
-        let reads = rec.push_list(&[TexId(0)]);
-        rec.cmds.push(Cmd::Draw {
-            state: nxkit_nvn::frame::DrawState {
-                color_write: 1,
-                ..Default::default()
-            },
-            reads,
-        });
-        let mut frame = Frame::default();
-        frame.append(&rec);
-        let mut table = ResourceTable::new();
-        let desc = nxkit_nvn::layout::TextureDesc {
-            target: nxkit_nvn::layout::Target::D2,
-            format: 0x25,
-            flags: 0,
-            samples: 0,
-            width: 4,
-            height: 4,
-            depth: 1,
-            levels: 1,
-            stride: 0,
-            packaged_block: None,
-        };
-        for i in 0..2 {
-            table
-                .create(
-                    desc,
-                    nxkit_nvn::space::GpuAddr::new(0x10_0000 + i * 0x1000).unwrap(),
-                )
-                .unwrap();
-        }
-        let mut plan = PassPlan::default();
-        Analyser::new().analyse(&frame, &table, &mut plan).unwrap();
-        let render = plan
-            .passes
-            .iter()
-            .position(|p| p.kind == PassKind::Render)
-            .unwrap();
-        for (vertex, want) in [
-            (false, Stages::FRAGMENT),
-            (true, Stages::VERTEX | Stages::FRAGMENT),
-        ] {
-            let mut state = BarrierState::default();
-            state.seed(TexId(0), Stages::FRAGMENT);
-            let mut vs = vec![false; plan.passes.len()];
-            vs[render] = vertex;
-            let barriers = state.plan(
-                &frame,
-                &plan,
-                &FastMap::default(),
-                &vs,
-                &[],
-                &FastSet::default(),
-            );
-            assert_eq!(barriers.before[render].unwrap().before, want);
+impl Default for SeenIds {
+    fn default() -> Self {
+        Self {
+            slots: vec![(0, 0); 512],
+            epoch: 1,
         }
     }
 }
+
+impl SeenIds {
+    fn clear(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.slots.fill((0, 0));
+            self.epoch = 1;
+        }
+    }
+
+    fn insert(&mut self, id: TexId, vec: &[TexId]) -> bool {
+        let mask = self.slots.len() - 1;
+        let mut idx = (id.0.wrapping_mul(0x9e37_79b9) as usize) & mask;
+        for _ in 0..8 {
+            let (stored, ep) = self.slots[idx];
+            if ep != self.epoch {
+                self.slots[idx] = (id.0, self.epoch);
+                return true;
+            }
+            if stored == id.0 {
+                return false;
+            }
+            idx = (idx + 1) & mask;
+        }
+        !vec.contains(&id)
+    }
+}
+
+#[inline]
+fn extend_unique(seen: Option<&mut SeenIds>, dst: &mut Vec<TexId>, src: &[TexId]) {
+    if let Some(s) = seen {
+        for &id in src {
+            if s.insert(id, dst) {
+                dst.push(id);
+            }
+        }
+    } else {
+        for id in src {
+            if !dst.contains(id) {
+                dst.push(*id);
+            }
+        }
+    }
+}
+
+#[inline]
+fn push_unique(seen: Option<&mut SeenIds>, dst: &mut Vec<TexId>, id: TexId) {
+    let add = match seen {
+        Some(s) => s.insert(id, dst),
+        None => !dst.contains(&id),
+    };
+    if add {
+        dst.push(id);
+    }
+}
+
+#[cfg(test)]
+#[path = "barriers_tests.rs"]
+mod tests;
 
 /// The stages that a pass of a kind runs.
 pub(crate) fn pass_stages(kind: PassKind) -> Stages {
@@ -272,26 +120,98 @@ pub(crate) fn pass_stages(kind: PassKind) -> Stages {
 }
 
 /// Populates `out` with the textures a pass reads and writes, reusing its existing buffers.
-pub(crate) fn touch_into(out: &mut Touch, frame: &Frame, plan: &PassPlan, p: &Pass) {
+#[allow(clippy::too_many_arguments)]
+fn touch_into_seen(
+    out: &mut Touch,
+    mut seen_pre: Option<&mut SeenIds>,
+    mut seen_reads: Option<&mut SeenIds>,
+    frame: &Frame,
+    plan: &PassPlan,
+    p: &Pass,
+    clear_fold: &crate::clearfold::ClearFold,
+    pass_idx: usize,
+    pass_reads: Option<&reads::ReadsScratch>,
+    images: &[crate::images::PassImages],
+) {
+    out.pre_reads.clear();
     out.reads.clear();
     out.writes.clear();
-    let sampled = plan.reads_of(p);
-    out.sampled_count = sampled.len();
-    out.reads.extend_from_slice(sampled);
+    if let Some(s) = seen_pre.as_deref_mut() {
+        s.clear();
+    }
+    if let Some(s) = seen_reads.as_deref_mut() {
+        s.clear();
+    }
+    let vs_bar = p.kind == PassKind::Render && crate::diag::knob_on(crate::diag::KnobBits::VS_BAR);
+    if let Some(pr) = pass_reads
+        && let Some(meta) = pr.pass(pass_idx)
+    {
+        if meta.pre_frag_fallback || vs_bar {
+            extend_unique(
+                seen_pre.as_deref_mut(),
+                &mut out.pre_reads,
+                plan.reads_of(p),
+            );
+            extend_unique(
+                seen_pre.as_deref_mut(),
+                &mut out.pre_reads,
+                pr.pre_frag_reads(meta),
+            );
+            if vs_bar {
+                extend_unique(
+                    seen_pre.as_deref_mut(),
+                    &mut out.pre_reads,
+                    pr.frag_reads(meta),
+                );
+            }
+        } else {
+            extend_unique(
+                seen_pre.as_deref_mut(),
+                &mut out.pre_reads,
+                pr.pre_frag_reads(meta),
+            );
+        }
+        if !vs_bar {
+            if meta.use_plan_fallback && !meta.pre_frag_fallback {
+                extend_unique(seen_reads.as_deref_mut(), &mut out.reads, plan.reads_of(p));
+                extend_unique(
+                    seen_reads.as_deref_mut(),
+                    &mut out.reads,
+                    pr.frag_reads(meta),
+                );
+            } else {
+                extend_unique(
+                    seen_reads.as_deref_mut(),
+                    &mut out.reads,
+                    pr.frag_reads(meta),
+                );
+            }
+        }
+    } else if p.kind == PassKind::Render {
+        extend_unique(seen_pre, &mut out.pre_reads, plan.reads_of(p));
+    } else {
+        extend_unique(seen_reads.as_deref_mut(), &mut out.reads, plan.reads_of(p));
+    }
     for a in plan.attachments_of(p) {
         if a.is_untouched() {
             continue;
         }
         out.writes.push(a.tex);
-        if a.loads_old() {
-            out.reads.push(a.tex);
+        if a.loads_old() && clear_fold.folded_clear(pass_idx, a.slot).is_none() {
+            push_unique(seen_reads.as_deref_mut(), &mut out.reads, a.tex);
         }
     }
     for i in p.cmds.clone() {
         match frame.cmds.get(i as usize) {
-            Some(Cmd::Dispatch { writes, .. }) => out.writes.extend_from_slice(frame.list(*writes)),
+            Some(Cmd::Dispatch { writes, .. }) => {
+                if images.get(pass_idx).is_none_or(|x| x.conservative_writes) {
+                    out.writes.extend_from_slice(frame.list(*writes));
+                }
+            }
             Some(Cmd::Copy { src, dst }) => {
-                out.reads.extend(src);
+                if let Some(id) = src {
+                    push_unique(seen_reads.as_deref_mut(), &mut out.reads, *id);
+                }
                 out.writes.extend(dst);
             }
             Some(Cmd::Downsample { dst, .. }) => out.writes.push(*dst),
@@ -303,7 +223,8 @@ pub(crate) fn touch_into(out: &mut Touch, frame: &Frame, plan: &PassPlan, p: &Pa
 /// What a pass reads and writes.
 pub(crate) fn touch(frame: &Frame, plan: &PassPlan, p: &Pass) -> Touch {
     let mut t = Touch::default();
-    touch_into(&mut t, frame, plan, p);
+    let empty = crate::clearfold::ClearFold::empty();
+    touch_into_seen(&mut t, None, None, frame, plan, p, &empty, 0, None, &[]);
     t
 }
 
@@ -311,6 +232,9 @@ pub(crate) fn touch(frame: &Frame, plan: &PassPlan, p: &Pass) -> Touch {
 struct Hazard {
     write: Option<Stages>,
     read: Option<Stages>,
+    /// True when the pending write went through a texture view alias (e.g. `kpass` `target_view`), so consumers
+    /// reading the parent texture need `Visibility::DeviceAlias` (`Device | ResourceAlias`).
+    alias_write: bool,
     /// The index of the last pass of this frame that wrote or read the texture, for `NXKIT_DIAG=barr`.
     last: Option<usize>,
 }
@@ -327,6 +251,8 @@ pub(crate) struct BarrierState {
     /// planner does not know which buffers later passes read, so every later pass waits for them once.
     buffer_write: Option<Stages>,
     scratch: Touch,
+    seen_pre: SeenIds,
+    seen_reads: SeenIds,
 }
 
 /// The barrier before each pass and the counts.
@@ -345,6 +271,12 @@ pub(crate) struct BarrierPlan {
 }
 
 impl BarrierState {
+    /// Clears cross-frame hazards after the prior GPU batch has completed.
+    pub(crate) fn clear_completed(&mut self) {
+        self.pending.clear();
+        self.buffer_write = None;
+    }
+
     /// Notes a texture that work before the frame wrote (an upload in the first command buffer).
     pub(crate) fn seed(&mut self, tex: TexId, stages: Stages) {
         let h = self.pending.entry(tex).or_default();
@@ -364,67 +296,153 @@ impl BarrierState {
     }
 
     /// Plans the barriers of `plan` and updates the state.
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan(
         &mut self,
         frame: &Frame,
         plan: &PassPlan,
         aliases: &FastMap<TexId, TexId>,
-        vertex_samples: &[bool],
+        pass_reads: Option<&reads::ReadsScratch>,
         images: &[crate::images::PassImages],
         blit_written: &FastSet<TexId>,
+        clear_fold: &crate::clearfold::ClearFold,
+    ) -> BarrierPlan {
+        let order: Vec<usize> = (0..plan.passes.len()).collect();
+        self.plan_ordered(
+            frame,
+            plan,
+            aliases,
+            pass_reads,
+            images,
+            blit_written,
+            clear_fold,
+            &order,
+            &FastMap::default(),
+            &[],
+        )
+    }
+
+    /// Plans the barriers of `plan` in execution order `order` with merged render-pass tails `merged_tails`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn plan_ordered(
+        &mut self,
+        frame: &Frame,
+        plan: &PassPlan,
+        aliases: &FastMap<TexId, TexId>,
+        pass_reads: Option<&reads::ReadsScratch>,
+        images: &[crate::images::PassImages],
+        blit_written: &FastSet<TexId>,
+        clear_fold: &crate::clearfold::ClearFold,
+        order: &[usize],
+        merged_tails: &FastMap<usize, Vec<usize>>,
+        is_kpass: &[bool],
     ) -> BarrierPlan {
         let mut out = BarrierPlan {
-            before: Vec::with_capacity(plan.passes.len()),
+            before: vec![None; plan.passes.len()],
             ..BarrierPlan::default()
         };
         let mut t = std::mem::take(&mut self.scratch);
         let mut first = true;
-        for (index, p) in plan.passes.iter().enumerate() {
-            if !matches!(
-                p.kind,
-                PassKind::Render | PassKind::Compute | PassKind::Copy
-            ) {
-                out.before.push(None);
+        for &index in order {
+            let Some(p) = plan.passes.get(index) else {
+                continue;
+            };
+            if clear_fold.skips(index)
+                || !matches!(
+                    p.kind,
+                    PassKind::Render | PassKind::Compute | PassKind::Copy
+                )
+            {
                 continue;
             }
-            touch_into(&mut t, frame, plan, p);
+            touch_into_seen(
+                &mut t,
+                Some(&mut self.seen_pre),
+                Some(&mut self.seen_reads),
+                frame,
+                plan,
+                p,
+                clear_fold,
+                index,
+                pass_reads,
+                images,
+            );
             // Images that fragment shaders of the pass's draws bind are not in its commands' lists.
             if let Some(x) = images.get(index) {
-                t.reads.extend_from_slice(&x.reads);
+                extend_unique(Some(&mut self.seen_reads), &mut t.reads, &x.reads);
                 t.writes.extend_from_slice(&x.writes);
-                t.reads.extend_from_slice(&x.writes);
+                extend_unique(Some(&mut self.seen_reads), &mut t.reads, &x.writes);
             }
-            let mine = pass_stages(p.kind);
-            let mut after: Option<Stages> = None;
-            let mut before = if p.kind == PassKind::Render {
-                Stages::FRAGMENT
+            let mut mesh_samples = pass_reads
+                .and_then(|pr| pr.pass(index))
+                .is_some_and(|m| m.mesh_samples);
+            if let Some(tails) = merged_tails.get(&index) {
+                for &ti in tails {
+                    if let Some(pr) = pass_reads
+                        && let Some(meta) = pr.pass(ti)
+                    {
+                        mesh_samples |= meta.mesh_samples;
+                        extend_unique(
+                            Some(&mut self.seen_pre),
+                            &mut t.pre_reads,
+                            pr.pre_frag_reads(meta),
+                        );
+                        extend_unique(
+                            Some(&mut self.seen_reads),
+                            &mut t.reads,
+                            pr.frag_reads(meta),
+                        );
+                    }
+                    if let Some(x) = images.get(ti) {
+                        extend_unique(Some(&mut self.seen_reads), &mut t.reads, &x.reads);
+                        t.writes.extend_from_slice(&x.writes);
+                        extend_unique(Some(&mut self.seen_reads), &mut t.reads, &x.writes);
+                    }
+                }
+            }
+            let kp = is_kpass.get(index).copied().unwrap_or(false);
+            let is_render = p.kind == PassKind::Render && !kp;
+            let mine = if kp {
+                Stages::DISPATCH
             } else {
-                mine
+                pass_stages(p.kind)
             };
+            let pre_frag_stages = if mesh_samples {
+                Stages::VERTEX | Stages::OBJECT | Stages::MESH
+            } else {
+                Stages::VERTEX
+            };
+            let mut after: Option<Stages> = None;
+            let mut before = if is_render { Stages::FRAGMENT } else { mine };
             let mut writes_involved = false;
+            let mut alias_involved = false;
             let mut nearest: Option<usize> = None;
-            let mut note = |h: &Hazard| {
-                if let Some(l) = h.last {
+            let mut note_last = |last: Option<usize>| {
+                if let Some(l) = last {
                     nearest = Some(nearest.map_or(l, |n: usize| n.max(l)));
                 }
             };
-            for (read_idx, id) in t.reads.iter().enumerate() {
-                let sampled = read_idx < t.sampled_count;
+            for (pre_frag, id) in t
+                .pre_reads
+                .iter()
+                .map(|id| (true, id))
+                .chain(t.reads.iter().map(|id| (false, id)))
+            {
                 let id = aliases.get(id).unwrap_or(id);
                 if let Some(h) = self.pending.get(id).filter(|h| h.write.is_some()) {
-                    note(h);
+                    note_last(h.last);
+                    alias_involved |= h.alias_write;
                 }
                 if let Some(w) = self.pending.get(id).and_then(|h| h.write) {
                     after = join(after, w);
                     writes_involved = true;
-                    // A sampled texture holds the vertex stage too only when a vertex shader of the pass samples.
-                    // Holding it always kept the vertex work of every render pass from overlapping the fragment
-                    // work before it.
-                    let vertex = p.kind != PassKind::Render
-                        || crate::diag::knob_on(crate::diag::KnobBits::VS_BAR)
-                        || vertex_samples.get(index).copied().unwrap_or(true);
-                    if sampled && vertex {
+                    // Only textures read in a pre-fragment stage hold Vertex/Object/Mesh; fragment-only reads let
+                    // pre-fragment geometry overlap earlier fragment passes on the TBDR GPU.
+                    if !is_render {
                         before = before | mine;
+                    } else if pre_frag {
+                        before = before | pre_frag_stages;
                     }
                 }
             }
@@ -432,12 +450,13 @@ impl BarrierState {
                 let id = aliases.get(id).unwrap_or(id);
                 if let Some(h) = self.pending.get(id) {
                     if h.write.is_some() || h.read.is_some() {
-                        note(h);
+                        note_last(h.last);
                     }
                     for s in [h.write, h.read].into_iter().flatten() {
                         after = join(after, s);
                     }
                     writes_involved |= h.write.is_some();
+                    alias_involved |= h.alias_write;
                 }
             }
             // A buffer copy or fill of an earlier pass: this pass waits in every stage it can read a buffer in.
@@ -445,7 +464,7 @@ impl BarrierState {
                 after = join(after, w);
                 writes_involved = true;
                 before = before
-                    | if p.kind == PassKind::Render {
+                    | if is_render {
                         Stages::VERTEX | Stages::FRAGMENT | Stages::OBJECT | Stages::MESH
                     } else {
                         Stages::DISPATCH | Stages::BLIT
@@ -456,7 +475,11 @@ impl BarrierState {
                 after,
                 before,
                 visibility: if writes_involved {
-                    Visibility::Device
+                    if alias_involved || kp {
+                        Visibility::DeviceAlias
+                    } else {
+                        Visibility::Device
+                    }
                 } else {
                     Visibility::None
                 },
@@ -465,7 +488,7 @@ impl BarrierState {
             // earlier work. The stages before the barrier must be ones that this kind of pass runs, Metal refuses
             // the others.
             let k = crate::diag::knob_bits();
-            let dep = if k & crate::diag::KnobBits::ALL_BAR != 0 || crate::nobar(out.before.len()) {
+            let dep = if k & crate::diag::KnobBits::ALL_BAR != 0 || crate::nobar(index) {
                 Some(Dependency {
                     scope: Scope::FromEarlierPasses,
                     after: Stages::ALL,
@@ -513,33 +536,42 @@ impl BarrierState {
                 let h = self.pending.entry(*id).or_default();
                 h.last = Some(index);
                 // A render pass writes a compressed attachment through a block shadow and a blit after the pass.
-                let stages = match p.kind {
-                    PassKind::Render if blit_written.contains(id) => {
+                let stages = if is_render {
+                    if blit_written.contains(id) {
                         Stages::FRAGMENT | Stages::BLIT
+                    } else {
+                        Stages::FRAGMENT
                     }
-                    PassKind::Render => Stages::FRAGMENT,
-                    _ => mine,
+                } else {
+                    mine
                 };
                 // The pass waited for every earlier write and read of the texture (a write is a hazard for both), so
                 // from now on a later pass waits for this write only.
                 h.write = Some(stages);
+                h.alias_write = kp;
                 h.read = None;
             }
-            let read_stages = if p.kind == PassKind::Render
-                && !crate::diag::knob_on(crate::diag::KnobBits::VS_BAR)
-                && !vertex_samples.get(index).copied().unwrap_or(true)
+            for (pre_frag, id) in t
+                .pre_reads
+                .iter()
+                .map(|id| (true, id))
+                .chain(t.reads.iter().map(|id| (false, id)))
             {
-                Stages::FRAGMENT
-            } else {
-                mine
-            };
-            for id in &t.reads {
                 let id = aliases.get(id).unwrap_or(id);
                 let h = self.pending.entry(*id).or_default();
                 h.last = Some(index);
-                h.read = join(h.read, read_stages);
+                let stages = if is_render {
+                    if pre_frag {
+                        pre_frag_stages
+                    } else {
+                        Stages::FRAGMENT
+                    }
+                } else {
+                    mine
+                };
+                h.read = join(h.read, stages);
             }
-            out.before.push(dep);
+            out.before[index] = dep;
         }
         self.scratch = t;
         out

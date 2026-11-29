@@ -63,11 +63,12 @@ impl BarrierState {
         if !nxkit_nvn::diag::every(&N, EVERY) {
             return;
         }
+        let all_reads: Vec<TexId> = t.pre_reads.iter().chain(&t.reads).copied().collect();
         eprintln!(
             "DIAG barpass {index} kind {:?} cmds {:?} dependency {dep:?}\n  reads: {}\n  writes: {}",
             p.kind,
             p.cmds,
-            self.show(&t.reads, aliases),
+            self.show(&all_reads, aliases),
             self.show(&t.writes, aliases)
         );
         for (j, q) in plan.passes.iter().enumerate().take(index) {
@@ -77,7 +78,7 @@ impl BarrierState {
             }
             let hit: Vec<TexId> = written
                 .into_iter()
-                .filter(|w| t.reads.contains(w))
+                .filter(|w| t.pre_reads.contains(w) || t.reads.contains(w))
                 .collect();
             if !hit.is_empty() {
                 eprintln!("  earlier pass {j} {:?} writes {hit:?}", q.kind);

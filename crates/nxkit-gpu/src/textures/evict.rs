@@ -80,14 +80,13 @@ impl TextureStore {
         u.gpu_written |= written;
     }
 
-    /// Notes that a frame wrote the texture `id`. The encoder calls it after `end_frame` of the same frame, which has
-    /// counted the frame already, so the write belongs to the frame before the counter. This way a use and a write of
-    /// one frame have the same number, as in [`TextureStore::used`].
+    /// Notes that a frame wrote the texture `id`. Called before `end_frame` increments `self.frame`, matching
+    /// `last_frame` set by [`TextureStore::used`] for the same frame.
     pub(crate) fn mark_written(&mut self, id: TexId) {
         if let Some(r) = self.entries.get(&id) {
             let u = self.usage.entry(r.generation).or_default();
             u.gpu_written = true;
-            u.written_frame = Some(self.frame.saturating_sub(1));
+            u.written_frame = Some(self.frame);
         }
     }
 
@@ -99,6 +98,7 @@ impl TextureStore {
         dropped += self.supersede_scan();
         if self.frame.is_multiple_of(SCAN_EVERY) {
             self.prune_usage();
+            self.pool.prune_idle(self.frame);
         }
         // The memory report wants the inventory after the scan, also when eviction is off.
         if self.inventory && self.frame.is_multiple_of(SCAN_EVERY) {
@@ -118,9 +118,7 @@ impl TextureStore {
         let mut keep: FastSet<u64> = FastSet::default();
         let mut idle: FastMap<u64, Facts> = FastMap::default();
         for (id, r) in &self.entries {
-            let blocked = self.attachments.contains(id)
-                || self.pinned.contains(id)
-                || self.atomic.contains(id);
+            let blocked = self.is_attachment(*id) || self.is_pinned(*id) || self.is_atomic(*id);
             let f = idle.entry(r.generation).or_insert(Facts {
                 usage: self.usage.get(&r.generation).copied().unwrap_or(Usage {
                     last_frame: now,
@@ -168,6 +166,8 @@ impl TextureStore {
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
             if let Some(r) = self.entries.remove(&id) {
+                self.removed_epoch = self.removed_epoch.wrapping_add(1);
+                self.pool.dec_ref(r.generation);
                 out.push((id, r.generation, r.tex.allocated_bytes()));
                 self.retired.push(r.tex);
             }
@@ -192,6 +192,14 @@ impl TextureStore {
         if self.evicted_ids.remove(&id) {
             nxkit_metal::texture_reuploaded();
         }
+    }
+
+    /// True when `upload_textures` has upload or in-place deswizzle work for this texture.
+    pub(crate) fn might_upload(res: &Res, rec: &nxkit_nvn::resource::TextureRecord) -> bool {
+        Self::needs_upload(res, rec)
+            || Self::needs_scaled_upload(res, rec)
+            || (res.in_place.is_some()
+                && rec.residency == nxkit_nvn::resource::Residency::GuestNewer)
     }
 }
 

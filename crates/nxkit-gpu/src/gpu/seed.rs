@@ -80,14 +80,34 @@ impl Gpu {
         if gpu_textures.is_empty() {
             return;
         }
-        let mut uses = collect_uses(frame, plan);
-        let image_uses = crate::images::uses(&mut self.img_decl, &self.programs, snapshot, detail);
+        let mut uses = collect_uses(frame, plan, &detail.copies);
+        let image_uses = crate::images::uses(
+            &mut self.img_decl,
+            &mut self.img_scratch,
+            &self.programs,
+            snapshot,
+            detail,
+        );
         for id in &image_uses.all {
             let u = uses.entry(*id).or_default();
             u.memoryless = false;
             u.atomic |= image_uses.atomic.contains(id);
+            u.image_write |= image_uses.written.contains(id);
+            u.format_view |= image_uses.format_view.contains(id);
         }
+        super::format_views::mark_format_views(plan, snapshot, detail, &self.store, &mut uses);
         self.pin_copyback_targets(plan, snapshot, &mut uses);
+        let ords = crate::ordinal::ordinals(frame);
+        crate::kpass::mark_target_uses(
+            frame,
+            plan,
+            detail,
+            &ords,
+            &self.programs,
+            &self.store,
+            snapshot,
+            &mut uses,
+        );
         for (id, u) in &uses {
             self.store.note(*id, *u);
         }
@@ -117,5 +137,27 @@ impl Gpu {
         for (id, _, _) in ensured {
             self.store.mark_seeded(id);
         }
+    }
+
+    /// Marks eligible `kpass` targets with `u.image_write = true` before texture creation.
+    pub(in crate::gpu) fn mark_kpass_targets(
+        &self,
+        frame: &Frame,
+        plan: &PassPlan,
+        detail: &FrameDetail,
+        ords: &[crate::ordinal::Ordinal],
+        view: &dyn crate::snapshot::EncodeView,
+        uses: &mut crate::fastmap::FastMap<TexId, crate::textures::Use>,
+    ) {
+        crate::kpass::mark_target_uses(
+            frame,
+            plan,
+            detail,
+            ords,
+            &self.programs,
+            &self.store,
+            view,
+            uses,
+        );
     }
 }

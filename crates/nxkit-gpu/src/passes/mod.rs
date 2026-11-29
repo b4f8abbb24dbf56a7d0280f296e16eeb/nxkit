@@ -27,12 +27,52 @@ use crate::encode::Tables;
 use crate::skip::Skip;
 use crate::stats::EncodeStats;
 
+/// Tracks barrier coverage already satisfied within an active compute command encoder so consecutive passes and
+/// indirect dispatches skip redundant queue and within-pass barriers.
+#[derive(Default)]
+pub(super) struct ComputeBarriers {
+    /// Queue stages made `Visibility::Device`-visible by earlier `FromEarlierPasses` barriers in this encoder.
+    pub(super) waited_device: Stages,
+    /// Queue stages ordered (with `Visibility::None` or `Device`) by earlier `FromEarlierPasses` barriers.
+    pub(super) waited_order: Stages,
+    /// True once at least one dispatch has been encoded into this compute encoder.
+    pub(super) has_dispatched: bool,
+    /// True when a `WithinPass` `DISPATCH -> DISPATCH` `Visibility::Device` barrier has no dispatch after it yet.
+    pub(super) just_within_device: bool,
+}
+
+impl ComputeBarriers {
+    pub(super) fn note_earlier(&mut self, dep: Dependency) {
+        self.waited_order = self.waited_order | dep.after;
+        if matches!(dep.visibility, Visibility::Device | Visibility::DeviceAlias) {
+            self.waited_device = self.waited_device | dep.after;
+        }
+    }
+
+    pub(super) fn note_within(&mut self, dep: Dependency) {
+        if matches!(dep.visibility, Visibility::Device | Visibility::DeviceAlias)
+            && dep.after.contains(Stages::DISPATCH)
+            && dep.before.contains(Stages::DISPATCH)
+        {
+            self.just_within_device = true;
+        }
+    }
+
+    pub(super) fn note_dispatch(&mut self) {
+        self.has_dispatched = true;
+        self.just_within_device = false;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn dispatch<'a>(
     sh: &EncodeCtx<'a>,
     cp: &mut ComputePass<'_>,
     scratch: &Scratch,
+    pass_index: usize,
     n: u32,
     last_program: &mut Option<&'a str>,
+    barriers: &mut ComputeBarriers,
 ) -> Result<(), Skip> {
     // A dispatch of a run that a native plan replaces: the plan is encoded after the pass of the last one.
     if sh.native.is_some_and(|p| p.skips(n)) {
@@ -66,7 +106,9 @@ fn dispatch<'a>(
     let enc = |cp: &mut ComputePass<'_>, c| cp.encode(&c).map_err(|_| Skip::Encode);
     if let Some(indirect) = dd.indirect {
         *last_program = None;
-        return indirect_dispatch::encode(sh, cp, scratch, &p, pipeline, args, indirect);
+        return indirect_dispatch::encode(
+            sh, cp, scratch, &p, pipeline, args, indirect, pass_index, barriers,
+        );
     }
     if *last_program != Some(dd.program.as_str()) {
         enc(cp, ComputeCommand::SetPipeline(pipeline))?;
@@ -85,7 +127,9 @@ fn dispatch<'a>(
             groups: dd.groups,
             threads: p.threadgroup,
         },
-    )
+    )?;
+    barriers.note_dispatch();
+    Ok(())
 }
 
 /// True if `pass` contains an active native-plan anchor dispatch.
@@ -103,6 +147,7 @@ pub(crate) fn has_native_anchor(sh: &EncodeCtx<'_>, pass: &Pass) -> bool {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn encode_pass_cmds<'a>(
     sh: &EncodeCtx<'a>,
     cp: &mut ComputePass<'_>,
@@ -111,6 +156,7 @@ fn encode_pass_cmds<'a>(
     pass: &Pass,
     stats: &mut EncodeStats,
     last_program: &mut Option<&'a str>,
+    barriers: &mut ComputeBarriers,
 ) -> Option<&'a crate::native::Prepared> {
     let mut native_here = None;
     for i in pass.cmds.clone() {
@@ -129,10 +175,14 @@ fn encode_pass_cmds<'a>(
         }
         let r = match (pass.kind, cmd) {
             (PassKind::Compute, Cmd::Dispatch { .. }) => {
-                dispatch(sh, cp, scratch, ord.dispatch, last_program)
+                dispatch(sh, cp, scratch, index, ord.dispatch, last_program, barriers)
             }
             (PassKind::Copy, Cmd::Copy { .. } | Cmd::BufferCopy | Cmd::Downsample { .. }) => {
-                copy(sh, cp, scratch, cmd, ord.copy)
+                let res = copy(sh, cp, scratch, cmd, ord.copy);
+                if res.is_ok() {
+                    barriers.note_dispatch();
+                }
+                res
             }
             _ => Ok(()),
         };
@@ -185,18 +235,21 @@ fn encode_pass_cmds<'a>(
     native_here
 }
 
-/// Encodes a run of consecutive compute passes (`passes`) in one shared compute command encoder.
+/// Encodes a run of consecutive compute passes (`indices`) in one shared compute command encoder.
 pub(crate) fn compute_run<'a>(
     sh: &EncodeCtx<'a>,
     cb: &mut CommandBuffer,
     tables: &Tables,
     scratch: &Scratch,
-    passes: std::ops::Range<usize>,
+    indices: &[usize],
     stats: &mut EncodeStats,
 ) {
-    let (run_start, run_end) = (passes.start, passes.end);
+    let Some(&run_start) = indices.first() else {
+        return;
+    };
+    let run_end = indices.last().copied().unwrap_or(run_start) + 1;
     let Ok(mut cp) = cb.begin_compute_pass(&tables.vertex) else {
-        for idx in passes {
+        for &idx in indices {
             if let Some(p) = sh.plan.passes.get(idx) {
                 stats.skipped[Skip::Encode as usize] += p.cmds.len() as u32;
             }
@@ -207,52 +260,56 @@ pub(crate) fn compute_run<'a>(
     if crate::diag::gpu_labels() {
         cp.set_label(&format!("c{run_start}..{run_end}"));
     }
-    let mut waited_order = false;
-    let mut waited_device = false;
+    let mut barriers = ComputeBarriers::default();
     let mut last_program: Option<&'a str> = None;
     let mut native_here = None;
-    for index in run_start..run_end {
+    for &index in indices {
         let Some(pass) = sh.plan.passes.get(index) else {
             continue;
         };
         if let Some(dep) = sh.barriers.before.get(index).copied().flatten() {
-            if index == run_start {
+            let already_device = barriers.waited_device.contains(dep.after);
+            let already_order = barriers.waited_order.contains(dep.after);
+            let need_earlier = match dep.visibility {
+                Visibility::Device => !already_device,
+                Visibility::DeviceAlias | Visibility::ResourceAlias => true,
+                Visibility::None => !already_order,
+            };
+            if need_earlier {
                 if cp.encode(&ComputeCommand::Depend(dep)).is_err() {
                     stats.skip(Skip::Encode);
+                } else {
+                    barriers.note_earlier(dep);
                 }
-                if dep.after.contains(Stages::DISPATCH) {
-                    waited_order = true;
-                    waited_device |= dep.visibility == Visibility::Device;
-                }
-            } else {
-                let need_earlier = dep.after != Stages::DISPATCH
-                    || !waited_order
-                    || (dep.visibility == Visibility::Device && !waited_device);
-                if need_earlier {
-                    if cp.encode(&ComputeCommand::Depend(dep)).is_err() {
-                        stats.skip(Skip::Encode);
-                    }
-                    if dep.after.contains(Stages::DISPATCH) {
-                        waited_order = true;
-                        waited_device |= dep.visibility == Visibility::Device;
-                    }
-                }
-                if dep.after.contains(Stages::DISPATCH) {
-                    let within = Dependency {
-                        scope: Scope::WithinPass,
-                        after: Stages::DISPATCH,
-                        before: Stages::DISPATCH,
-                        visibility: dep.visibility,
-                    };
-                    if cp.encode(&ComputeCommand::Depend(within)).is_err() {
-                        stats.skip(Skip::Encode);
-                    }
+            }
+            if index != run_start
+                && dep.after.contains(Stages::DISPATCH)
+                && barriers.has_dispatched
+                && !barriers.just_within_device
+            {
+                let within = Dependency {
+                    scope: Scope::WithinPass,
+                    after: Stages::DISPATCH,
+                    before: Stages::DISPATCH,
+                    visibility: dep.visibility,
+                };
+                if cp.encode(&ComputeCommand::Depend(within)).is_err() {
+                    stats.skip(Skip::Encode);
+                } else {
+                    barriers.note_within(within);
                 }
             }
         }
-        if let Some(n) =
-            encode_pass_cmds(sh, &mut cp, scratch, index, pass, stats, &mut last_program)
-        {
+        if let Some(n) = encode_pass_cmds(
+            sh,
+            &mut cp,
+            scratch,
+            index,
+            pass,
+            stats,
+            &mut last_program,
+            &mut barriers,
+        ) {
             native_here = Some((index, n));
         }
         if let Some(p) = sh.prof {
@@ -293,10 +350,13 @@ pub(crate) fn compute_pass(
     if crate::diag::gpu_labels() {
         cp.set_label(&format!("c{index} n{}", pass.cmds.len()));
     }
-    if let Some(dep) = sh.barriers.before.get(index).copied().flatten()
-        && cp.encode(&ComputeCommand::Depend(dep)).is_err()
-    {
-        stats.skip(Skip::Encode);
+    let mut barriers = ComputeBarriers::default();
+    if let Some(dep) = sh.barriers.before.get(index).copied().flatten() {
+        if cp.encode(&ComputeCommand::Depend(dep)).is_err() {
+            stats.skip(Skip::Encode);
+        } else {
+            barriers.note_earlier(dep);
+        }
     }
     // The kernel of a buffer copy or fill reads what earlier dispatches, copies and draws wrote and writes what later
     // work reads. The barrier planner follows textures only, so the pass waits for all earlier work.
@@ -308,16 +368,31 @@ pub(crate) fn compute_pass(
     {
         let dep = Dependency {
             scope: Scope::FromEarlierPasses,
-            after: Stages::ALL,
+            after: if sh.fragment_wrote_before(index) {
+                Stages::ALL
+            } else {
+                Stages::DISPATCH | Stages::BLIT
+            },
             before: Stages::DISPATCH | Stages::BLIT,
             visibility: Visibility::Device,
         };
         if cp.encode(&ComputeCommand::Depend(dep)).is_err() {
             stats.skip(Skip::Encode);
+        } else {
+            barriers.note_earlier(dep);
         }
     }
     let mut last_program = None;
-    let native_here = encode_pass_cmds(sh, &mut cp, scratch, index, pass, stats, &mut last_program);
+    let native_here = encode_pass_cmds(
+        sh,
+        &mut cp,
+        scratch,
+        index,
+        pass,
+        stats,
+        &mut last_program,
+        &mut barriers,
+    );
     if let Some(p) = sh.prof {
         p.end_pass_compute(&mut cp, index);
     }
@@ -357,10 +432,10 @@ pub(crate) fn cpu_read(
                 p.end_pass_compute(cp, index);
             }
         };
-        match sh
-            .transfer
-            .copy_back(cb, scratch, sh.pools, rec, res, Some(&stamp))
-        {
+        let Some(transfer) = sh.transfer else {
+            continue;
+        };
+        match transfer.copy_back(cb, scratch, sh.pools, rec, res, Some(&stamp)) {
             Ok(()) => {
                 stats.copybacks += 1;
                 stats.compute_passes += 1;

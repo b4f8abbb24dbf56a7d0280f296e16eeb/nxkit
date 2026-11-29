@@ -207,6 +207,7 @@ pub(in crate::walk) struct Template {
     pub(super) programs: Vec<(u64, u64)>,
     pub(super) spans: Vec<(u64, u64)>,
     pub(super) draws: Vec<Arc<DrawDetail>>,
+    pub(super) draw_flags: u8,
     pub(super) dispatches: Vec<DispatchDetail>,
     pub(super) clears: Vec<ClearDetail>,
     pub(super) copies: Vec<CopyDetail>,

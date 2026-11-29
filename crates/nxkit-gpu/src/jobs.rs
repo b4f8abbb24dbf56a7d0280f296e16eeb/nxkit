@@ -50,6 +50,7 @@ fn run_ordered<I: Send, T: Send>(
 
 /// Runs `f` for each item on up to `threads` threads: the caller and threads of the process's encode pool
 /// (`nxkit_metal::thread::Pool`). The results come back in the order of the items.
+#[cfg(test)]
 pub(crate) fn run_all<I: Send, T: Send>(
     threads: usize,
     items: Vec<I>,
@@ -81,6 +82,56 @@ pub(crate) fn run_all_prioritized<I: Send, T: Send>(
     indexed.sort_by_key(|a| std::cmp::Reverse(a.1));
     let queue = indexed.into_iter().map(|(i, _, item)| (i, item)).collect();
     run_ordered(threads, queue, f)
+}
+
+/// Runs `f` on up to `threads` threads keeping item 0 at the front of the work queue (to stream the lead chunk
+/// immediately) and ordering the remaining items heaviest-first. Results return in the original order of `items`.
+pub(crate) fn run_all_lead_prioritized<I: Send, T: Send>(
+    threads: usize,
+    items: Vec<(u64, I)>,
+    f: impl Fn(I) -> T + Sync,
+) -> Vec<T> {
+    let n = items.len();
+    if threads <= 1 || n <= 1 {
+        return items.into_iter().map(|(_, item)| f(item)).collect();
+    }
+    let mut indexed: Vec<(usize, u64, I)> = items
+        .into_iter()
+        .enumerate()
+        .map(|(i, (w, item))| (i, w, item))
+        .collect();
+    indexed[1..].sort_by_key(|a| std::cmp::Reverse(a.1));
+    let queue = indexed.into_iter().map(|(i, _, item)| (i, item)).collect();
+    run_ordered(threads, queue, f)
+}
+
+/// Runs `a` on the calling thread and `b` on a pool helper thread in parallel when `threads > 1`.
+pub(crate) fn join2<A, B: Send>(
+    threads: usize,
+    a: impl FnOnce() -> A,
+    b: impl FnOnce() -> B + Send,
+) -> (A, B) {
+    if threads <= 1 {
+        return (a(), b());
+    }
+    nxkit_metal::thread::Pool::global().join(a, b)
+}
+
+/// Runs `a`, `b`, and `c` across up to 3 threads, falling back to `join2` on 2 threads or sequential on 1.
+pub(crate) fn join3<A, B: Send, C: Send>(
+    threads: usize,
+    a: impl FnOnce() -> A,
+    b: impl FnOnce() -> B + Send,
+    c: impl FnOnce() -> C + Send,
+) -> (A, B, C) {
+    match threads {
+        0 | 1 => (a(), b(), c()),
+        2 => {
+            let ((ra, rb), rc) = nxkit_metal::thread::Pool::global().join(|| (a(), b()), c);
+            (ra, rb, rc)
+        }
+        _ => nxkit_metal::thread::Pool::global().join3(a, b, c),
+    }
 }
 
 /// Cuts `weights` (one per pass) into at most `parts` runs of neighbouring passes with similar total weight.
@@ -150,5 +201,41 @@ mod tests {
             run_all_prioritized(4, vec![(1, 0), (100, 1), (5, 2), (50, 3)], |v| v + 10),
             vec![10, 11, 12, 13]
         );
+    }
+
+    #[test]
+    fn join2_runs_both_branches_with_borrows() {
+        let local = 19u32;
+        let (a, b) = join2(1, || local + 1, || local * 2);
+        assert_eq!((a, b), (20, 38));
+        for round in 0..100u32 {
+            let (a, b) = join2(4, || round + local, || round.saturating_mul(5));
+            assert_eq!(a, round + local);
+            assert_eq!(b, round * 5);
+        }
+    }
+
+    #[test]
+    fn join3_runs_all_branches_with_borrows() {
+        let local = 19u32;
+        assert_eq!(
+            join3(1, || local + 1, || local * 2, || local + 3),
+            (20, 38, 22)
+        );
+        assert_eq!(
+            join3(2, || local + 1, || local * 2, || local + 3),
+            (20, 38, 22)
+        );
+        for round in 0..100u32 {
+            let (a, b, c) = join3(
+                4,
+                || round + local,
+                || round.saturating_mul(5),
+                || round + 99,
+            );
+            assert_eq!(a, round + local);
+            assert_eq!(b, round * 5);
+            assert_eq!(c, round + 99);
+        }
     }
 }

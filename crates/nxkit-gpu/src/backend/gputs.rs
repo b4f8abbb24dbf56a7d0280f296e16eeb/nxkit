@@ -201,6 +201,7 @@ impl GpuBackend {
         for (f, q) in due_queries {
             let end = platform.report_ticks_from_ns(times[&f].end_ns);
             crate::queries::write_diag(&q.write(&self.guest, end));
+            q.finish_mesh(&self.guest);
         }
         crate::gatediag::landed(upto, &self.guest);
     }
