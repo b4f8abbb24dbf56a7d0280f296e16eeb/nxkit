@@ -13,6 +13,7 @@ use crate::encode::{ChunkScratch, EncodeCtx, Tables};
 use crate::skip::Skip;
 use crate::stats::EncodeStats;
 
+use super::hazard::{self, PassAccess, WaveHazards};
 use super::{clip_scissor, single_draw, topology_tris};
 
 /// Metal buffer slot for `dm_kp_vs_t` / `dm_kp_fs_t`.
@@ -35,6 +36,7 @@ struct PreparedKpass {
     groups: [u32; 3],
     targets: [Option<Texture>; 4],
     target_count: usize,
+    access: PassAccess,
 }
 
 /// Resolves the colour clear value for `slot` from the pass commands.
@@ -156,6 +158,8 @@ fn prepare_one(
     let has_touched = atts.iter().any(|a| !a.is_untouched());
     let mut targets: [Option<Texture>; 4] = [const { None }; 4];
     let mut target_formats: [Option<Format>; 4] = [None; 4];
+    let mut att_writes = [(nxkit_nvn::resource::TexId(0), 0u32, 0u32); 4];
+    let mut att_write_count = 0usize;
     let mut clear_colors = [[0.0f32; 4]; 4];
     let mut clear_mask = 0u32;
     let mut size = [1u32; 2];
@@ -170,6 +174,10 @@ fn prepare_one(
         };
         let si = usize::from(slot);
         let res = sh.textures.get(&a.tex).ok_or(Skip::Texture)?;
+        if att_write_count < 4 {
+            att_writes[att_write_count] = (res.barrier_id, a.view.level(), a.view.layer());
+            att_write_count += 1;
+        }
         let view = sh.texture_store.target_view(res, a.view)?;
         let vd = view.desc();
         size = [vd.width, vd.height];
@@ -320,6 +328,14 @@ fn prepare_one(
     }
     let fs_cfg = scratch.push(&fs_buf).map_err(|_| Skip::Encode)?;
 
+    let access = hazard::collect_access(
+        d,
+        &vs,
+        &fs,
+        sh.env.handles,
+        sh.textures,
+        (att_writes, att_write_count),
+    );
     Ok(PreparedKpass {
         index,
         vs_pipe,
@@ -333,6 +349,7 @@ fn prepare_one(
         groups: [sc[2].div_ceil(8).max(1), sc[3].div_ceil(8).max(1), 1],
         targets,
         target_count,
+        access,
     })
 }
 
@@ -444,10 +461,13 @@ fn dispatch_batch(
         encode_vs(&mut enc, item)?;
     }
     enc.encode(&intradep)?;
+    let mut wave = WaveHazards::default();
     for (i, item) in batch.iter().enumerate() {
-        if i > 0 {
+        if i > 0 && wave.needs_barrier(&item.access) {
             enc.encode(&intradep)?;
+            wave.reset();
         }
+        wave.record(&item.access);
         encode_fs(&mut enc, item)?;
         if let Some(p) = sh.prof {
             p.end_pass_compute(&mut enc, item.index);

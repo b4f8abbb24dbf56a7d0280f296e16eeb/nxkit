@@ -6,6 +6,23 @@ use crate::encode::EncodeCtx;
 /// Per-pass Metal encoder setup weight relative to one command, reflecting ~24x higher setup cost than a single draw.
 const PASS_BASE_WEIGHT: u32 = 24;
 
+/// Computes pass weights and cuts a frame into `1..=max_parts` chunks scaled by draw count.
+pub(super) fn split_frame(
+    plan: &PassPlan,
+    draw_count: usize,
+    max_parts: usize,
+) -> (Vec<u32>, Vec<usize>, bool) {
+    if plan.passes.is_empty() {
+        return (Vec::new(), Vec::new(), false);
+    }
+    let weights = weights_of(plan);
+    let kinds: Vec<PassKind> = plan.passes.iter().map(|p| p.kind).collect();
+    let parts = draw_count.div_ceil(250).clamp(2.min(max_parts), max_parts);
+    let (ends, stream) =
+        split_chunks_with_kinds(&weights, &kinds, parts, max_parts + 3, stream_enabled());
+    (weights, ends, stream)
+}
+
 /// The weight of each pass of the plan for the cut into chunks: pass overhead plus its commands.
 pub(super) fn weights_of(plan: &PassPlan) -> Vec<u32> {
     plan.passes

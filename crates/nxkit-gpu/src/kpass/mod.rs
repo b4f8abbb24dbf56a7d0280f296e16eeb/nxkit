@@ -6,6 +6,7 @@
 //! rasterization, perspective-correct interpolation, 2x2 quad derivatives, load clears, and NVN blending.
 
 mod encode;
+mod hazard;
 
 pub(crate) use encode::encode_run;
 
@@ -23,10 +24,10 @@ use crate::programs::{KpassProgram, Programs};
 use crate::snapshot::EncodeView;
 use crate::textures::{Res, Use};
 
-/// Maximum texel area (`128 * 128`) of a render target eligible for `kpass`.
+/// Maximum texel area (`256 * 256`) of a render target eligible for `kpass`.
 /// Above this size Apple Silicon's hardware TBDR rasterizer and tile cache beat compute rasterization, and large
 /// main colour targets keep lossless hardware framebuffer compression (`!shader_write`).
-const MAX_AREA: u64 = 128 * 128;
+const MAX_AREA: u64 = 256 * 256;
 
 /// Per-frame `kpass` eligibility flags aligned with `plan.passes`.
 #[derive(Default)]

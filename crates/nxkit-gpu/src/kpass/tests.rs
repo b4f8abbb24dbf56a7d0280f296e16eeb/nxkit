@@ -86,3 +86,45 @@ fn singleton_runs_are_dropped_while_synced_pairs_survive_and_propagate() {
     assert!(!candidates[4].3);
     assert!(!candidates[3].3);
 }
+
+#[test]
+fn wave_hazards_skip_disjoint_slices_and_catch_raw_war_waw_and_conservative() {
+    use super::hazard::{PassAccess, WaveHazards};
+
+    let access = |writes: &[(u32, u32, u32)], reads: &[u32], conservative: bool| {
+        let mut att_writes = [(TexId(0), 0, 0); 4];
+        for (i, &(id, lvl, layer)) in writes.iter().take(4).enumerate() {
+            att_writes[i] = (TexId(id), lvl, layer);
+        }
+        PassAccess {
+            att_writes,
+            att_write_count: writes.len().min(4),
+            tex_reads: reads.iter().copied().map(TexId).collect(),
+            conservative,
+        }
+    };
+
+    let mut wave = WaveHazards::default();
+    let face0 = access(&[(10, 0, 0)], &[99], false);
+    let face1 = access(&[(10, 0, 1)], &[99], false);
+    let sample_t10 = access(&[(20, 0, 0)], &[10], false);
+    let write_t99 = access(&[(99, 0, 0)], &[], false);
+    let same_face0 = access(&[(10, 0, 0)], &[], false);
+    let cons = access(&[(30, 0, 0)], &[], true);
+
+    wave.record(&face0);
+    // Disjoint layer (10, 0, 1) sharing only read-only texture 99 runs in the same wave.
+    assert!(!wave.needs_barrier(&face1));
+    wave.record(&face1);
+    // Same subresource WAW/RAW needs a barrier.
+    assert!(wave.needs_barrier(&same_face0));
+    // Sampled RAW (reads 10 written by current wave) needs a barrier.
+    assert!(wave.needs_barrier(&sample_t10));
+    // Sampled WAR (writes 99 read by current wave) needs a barrier.
+    assert!(wave.needs_barrier(&write_t99));
+    // Conservative pass forces a barrier and taints the wave until reset.
+    assert!(wave.needs_barrier(&cons));
+    wave.reset();
+    wave.record(&cons);
+    assert!(wave.needs_barrier(&face0));
+}

@@ -81,19 +81,10 @@ pub(super) fn prepare_batch_with(
     t0: Instant,
 ) -> Result<BatchPrep> {
     let hitch = crate::diag("hitch");
-    let weights = if plan.passes.is_empty() {
-        Vec::new()
-    } else {
-        super::chunks::weights_of(plan)
-    };
-    let max_buffers = cx.threads * crate::gpu::CHUNKS_PER_THREAD + 3;
-    let kinds: Vec<PassKind> = plan.passes.iter().map(|p| p.kind).collect();
-    let (ends, stream) = super::chunks::split_chunks_with_kinds(
-        &weights,
-        &kinds,
+    let (weights, ends, stream) = super::chunks::split_frame(
+        plan,
+        detail.draws.len(),
         cx.threads * crate::gpu::CHUNKS_PER_THREAD,
-        max_buffers,
-        super::chunks::stream_enabled(),
     );
     if hitch {
         mark(t0, "ring-split");
