@@ -373,6 +373,16 @@ fn format_compile_err(key: &str, suffix: &str, err: &str) -> String {
     }
 }
 
+fn variant_field(suffix: &str) -> Option<&'static str> {
+    match suffix {
+        "_bf" => Some("fetch"),
+        "_bp" => Some("pull"),
+        "_bv" => Some("vin"),
+        "_bk" => Some("kpass"),
+        _ => None,
+    }
+}
+
 fn compile_work(
     entry: &Work,
     chain: &str,
@@ -396,10 +406,20 @@ fn compile_work(
     let translated = msl::translate(&entry.job, &entry.code, &ctx)
         .map_err(|e| format_translate_err(key, &e.reason, &e.detail))?;
     let mut files = Vec::new();
+    let mut dropped: Vec<&'static str> = Vec::new();
+    let mut base_reflection: Option<J> = None;
     for lib in translated.libraries {
         let stem = format!("shaders/{key}{}", lib.suffix);
-        let mut metallib = compile_raw(lib.msl.as_bytes(), ios)
-            .map_err(|e| format_compile_err(key, &lib.suffix, &e))?;
+        let mut metallib = match compile_raw(lib.msl.as_bytes(), ios) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                if let Some(field) = variant_field(&lib.suffix) {
+                    dropped.push(field);
+                    continue;
+                }
+                return Err(format_compile_err(key, &lib.suffix, &e));
+            }
+        };
         if lib.suffix == "_b"
             && let Some(side) = &translated.side
         {
@@ -419,11 +439,26 @@ fn compile_work(
         files.push(file(format!("{stem}.metal"), lib.msl.as_bytes()));
         files.push(file(format!("{stem}.metallib"), &metallib));
         if let Some(reflection) = lib.reflection {
-            files.push(file(
-                format!("{stem}.json"),
-                dumps(&reflection.to_value()).as_bytes(),
-            ));
+            if lib.suffix == "_b" {
+                base_reflection = Some(reflection.to_value());
+            } else {
+                files.push(file(
+                    format!("{stem}.json"),
+                    dumps(&reflection.to_value()).as_bytes(),
+                ));
+            }
         }
+    }
+    if let Some(mut val) = base_reflection {
+        if !dropped.is_empty()
+            && let J::Object(ref mut obj) = val
+        {
+            obj.retain(|(k, _)| !dropped.contains(&k.as_str()));
+        }
+        files.push(file(
+            format!("shaders/{key}_b.json"),
+            dumps(&val).as_bytes(),
+        ));
     }
     Ok((translated.inputs, files))
 }
