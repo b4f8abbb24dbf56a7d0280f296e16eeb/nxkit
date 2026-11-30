@@ -292,13 +292,10 @@ pub fn plan(
         symbols(&img, &d, (d.jmprel, d.pltrelsz), m.base, lookup, &mut p)?;
     }
     for w in &p.writes {
-        if w.offset % 8 != 0 || !m.writable(w.offset, 8) {
+        if !m.writable(w.offset, 8) {
             return Err(err(
                 m,
-                format!(
-                    "the target {:#x} is not an aligned slot in a writable segment",
-                    w.offset
-                ),
+                format!("the target {:#x} is not in a writable segment", w.offset),
             ));
         }
     }
@@ -441,6 +438,19 @@ mod tests {
         let mut img = image();
         put(&mut img, 0x400, 0x40);
         assert!(plan(&m, &img, &mut |_| Ok(None)).is_err());
+    }
+
+    #[test]
+    fn an_unaligned_target_in_writable_data_is_accepted() {
+        let m = module(0x1_0000_0000);
+        let Some(m) = m else { return };
+        let mut img = image();
+        put(&mut img, 0x400, 0x8004);
+        let p = plan(&m, &img, &mut |_| Ok(None)).unwrap();
+        assert!(p.writes.contains(&Write {
+            offset: 0x8004,
+            value: 0x1_0000_9000,
+        }));
     }
 
     #[test]

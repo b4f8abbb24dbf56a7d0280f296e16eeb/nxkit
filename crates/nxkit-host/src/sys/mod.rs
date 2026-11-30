@@ -480,18 +480,9 @@ pub fn map_hint(addr: u64, len: u64, prot: i32) -> Result<u64> {
 /// it knows to be free.
 pub fn map_fixed(addr: u64, len: u64) -> Result<()> {
     let flags = MAP_PRIVATE | MAP_ANON | MAP_NORESERVE | MAP_FIXED;
+    let p = addr as usize as *mut c_void;
     // SAFETY: the probe calls this only for ranges that an earlier hint call showed to be free.
-    let got = unsafe {
-        mmap(
-            addr as usize as *mut c_void,
-            len as usize,
-            PROT_NONE,
-            flags,
-            -1,
-            0,
-        )
-    };
-    if got == map_failed() {
+    if unsafe { mmap(p, len as usize, PROT_NONE, flags, -1, 0) } == map_failed() {
         return Err(mem_err("mmap MAP_FIXED", errno()));
     }
     Ok(())
@@ -508,6 +499,17 @@ pub fn mach_allocate_fixed(addr: u64, len: u64) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// Reserves a free range at `addr` using `VM_FLAGS_FIXED`, then applies `MAP_NORESERVE`.
+pub fn reserve_fixed(addr: u64, len: u64) -> Result<Reservation> {
+    mach_allocate_fixed(addr, len)?;
+    let r = Reservation { base: addr, len };
+    if let Err(e) = map_fixed(addr, len).and_then(|()| r.protect(addr, len, PROT_RW)) {
+        free_range(addr, len);
+        return Err(e);
+    }
+    Ok(r)
 }
 
 /// Frees a range that `map_hint`, `map_fixed` or `mach_allocate_fixed` returned.

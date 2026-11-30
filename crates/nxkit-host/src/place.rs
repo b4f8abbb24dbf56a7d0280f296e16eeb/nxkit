@@ -192,9 +192,38 @@ fn via_dylib(game: &Game) -> Result<std::result::Result<(Mapped, Dylib), String>
     }
 }
 
+fn reserve_fixed_below(
+    from: u64,
+    len: u64,
+    align: u64,
+    phase: u64,
+    end: u64,
+) -> Result<Reservation> {
+    let align = align.max(1);
+    let step = align.max(0x1000_0000);
+    let first = from + (phase % align + align - from % align) % align;
+    let mut cand = first;
+    let mut last = None;
+    while cand.checked_add(len).is_some_and(|e| e <= end) {
+        match sys::reserve_fixed(cand, len) {
+            Ok(res) => return Ok(res),
+            Err(e) => last = Some(e),
+        }
+        let Some(next) = cand.checked_add(step) else {
+            break;
+        };
+        cand = next;
+    }
+    Err(last.unwrap_or_else(|| {
+        HostError::Memory(format!(
+            "no usable fixed address for {len:#x} bytes below {end:#x}"
+        ))
+    }))
+}
+
 /// Reserves the whole guest range below `SPACE_END` and returns the game moved to where the system gave it, with its
-/// layout. The preferred address is tried first, if its range fits. Then the address that the system gives below the
-/// limit is tried. The slide is a multiple of `REGION_ALIGN`, so the regions keep the alignment that the layout needs.
+/// layout. The preferred address is tried first, if its range fits. Then the system address and fixed aligned slots
+/// below `SPACE_END` are tried. The slide is a multiple of `REGION_ALIGN`, so the regions keep their alignment.
 pub fn reserve_guest(game: &Game) -> Result<(Reservation, Game, Layout)> {
     let wanted = layout::plan(game, 0)?;
     let (start, len) = (wanted.all.start, wanted.all.len);
@@ -207,7 +236,7 @@ pub fn reserve_guest(game: &Game) -> Result<(Reservation, Game, Layout)> {
         got.checked_add(len).is_some_and(|e| e <= layout::SPACE_END)
             && got.wrapping_sub(start) % layout::REGION_ALIGN == 0
     };
-    // The hints first. When the system gives unaligned addresses, a range with room for the alignment.
+    // The hints first, then an aligned hint reservation, then fixed probes starting at `FALLBACK_BASE`.
     let res = sys::reserve_where(&hints, len, accept)
         .or_else(|first| {
             sys::reserve_aligned(
@@ -217,6 +246,15 @@ pub fn reserve_guest(game: &Game) -> Result<(Reservation, Game, Layout)> {
                 start,
                 layout::SPACE_END,
             )
+            .or_else(|_| {
+                reserve_fixed_below(
+                    layout::FALLBACK_BASE,
+                    len,
+                    layout::REGION_ALIGN,
+                    start,
+                    layout::SPACE_END,
+                )
+            })
             .map_err(|e| HostError::Memory(format!("{first}; aligned: {e}")))
         })
         .map_err(|e| {
@@ -356,4 +394,32 @@ pub fn place(game: &Game) -> Result<Placed> {
         mem,
         images,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserve_fixed_below_finds_aligned_range_when_map_hint_would_exceed_limit() {
+        let (len, phase, limit) = (
+            0x1_0000_0000,
+            0x100_0000_0000 + layout::PAGE,
+            0x7b_0000_0000,
+        );
+        let res = reserve_fixed_below(
+            layout::FALLBACK_BASE,
+            len,
+            layout::REGION_ALIGN,
+            phase,
+            limit,
+        )
+        .unwrap();
+        assert_eq!(
+            res.base() % layout::REGION_ALIGN,
+            phase % layout::REGION_ALIGN
+        );
+        assert!(res.base() + len <= limit);
+        res.unmap(res.base(), res.len()).unwrap();
+    }
 }
