@@ -77,14 +77,8 @@ const SETTINGS: Fact<Settings> = Fact::new(
         draw_barriers_game: true,
         tex_flush_upload: true,
         tex_dirty_upload: true,
-        // Measured on nxkit (M2 Max, Kokiri Forest autosave, 2026-11-23): without the overlap the CPU and the GPU wait for
-        // each other several times a frame, the GPU is busy a third of the time and macOS keeps it at its lowest clock:
-        // 17 fps. With the overlap, `rec_lock` off and `pace_profile` `steady` it ran at about 50 fps in two runs, with
-        // the GPU at 17 ms a frame. Each of the three alone stayed at 11 to 17 fps. An earlier run had large white
-        // blotches in the foliage with the overlap on (the game's CPU writes for frame N+1 to the storage buffers of its
-        // GPU foliage culling raced with frame N). With `rendercond_stale` off the picture is right with the overlap
-        // on (Kokiri Forest, 2026-11-23): no blotches in that run.
-        overlap: true,
+        // Leave `overlap` off (the default) so CPU frame N+1 writes to foliage culling storage buffers cannot
+        // race ahead of GPU frame N.
         // Measured on nxkit (M2 Max, Kokiri Forest, 2026-11-26): encoding on a dedicated thread runs main (~11 ms)
         // and encode (~11 ms) in parallel instead of serializing to ~20 ms, keeping steady ~47 fps with zero flicker
         // or blotches.
