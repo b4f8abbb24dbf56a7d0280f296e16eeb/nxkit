@@ -4,6 +4,16 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 
 ## Unreleased
 
+## 0.16.11 - 2026-11-30
+
+### Added
+
+- `msl-parse`, `msl-sema`, `air-emit`, `air-front`: extend AIR 2.8 coverage for NVN shaders, adding `viewport_array_index`, `simdgroup_barrier`, `simd_is_helper_thread`, `gradient2d`/`gradient3d`/`gradientcube` sampling options, `gather_compare`, `texture_buffer` (`read`, `write`, `get_width`), `texture3d.read`, `texture2d_array<float, access::write>.write`, `texture2d` integer `atomic_fetch_{or,add,max,min}`, volume/cube `calculate_{clamped,unclamped}_lod`, and implicit-mip storage read selectors (#63).
+
+### Changed
+
+- `air-front`: bump the compiler cache IR format version (`FORMAT = 24`) (#63).
+
 ## 0.16.10 - 2026-11-30
 
 ### Added
