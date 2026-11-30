@@ -243,7 +243,7 @@ pub fn tex_dim(kind: &str) -> Option<u8> {
         "texture2d" | "texture2d_array" | "depth2d" | "depth2d_array" | "texture2d_ms"
         | "texture2d_ms_array" => 2,
         "texture3d" | "texturecube" | "texturecube_array" | "depthcube" | "depthcube_array" => 3,
-        "texture1d" => 1,
+        "texture1d" | "texture_buffer" => 1,
         _ => return None,
     })
 }

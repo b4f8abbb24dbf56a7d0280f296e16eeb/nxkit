@@ -156,6 +156,10 @@ void f(device S* s, constant float4* c, thread float2& r, texture2d<float> t, te
 expect: reject type:atomic_uint
 void f(device atomic_uint* a) { }
 
+=== unsupported-texture-kind
+expect: reject texture-kind:texture1d
+void f(texture1d<float> t) { }
+
 === texture-elem
 expect: reject texture-elem:short
 void f(texture2d<short> t) { }
