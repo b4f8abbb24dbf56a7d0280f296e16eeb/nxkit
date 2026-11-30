@@ -4,6 +4,22 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 
 ## Unreleased
 
+## 0.16.9 - 2026-11-30
+
+### Added
+
+- `nxkit-gpu`, `nxkit-host`: add decoupled `kpass` compute rasterization (`_bk` shader variants, including blended `Rg11B10Float` targets), deterministic offline frame capture/replay (`nxkit-host replay`), and live multi-frame flicker analysis (`inspect::flicker`).
+- `msl-parse`, `air-emit`, `air-front`: lower relaxed `device atomic_uint*` `atomic_fetch_{add,min,max}_explicit` builtins directly to `air.atomic.global.{add,min,max}.u.i32` in the `OWN_RAW` compiler tier.
+
+### Changed
+
+- `nxkit-gpu`, `nxkit-metal`, `nxkit-nvn`: add `passmerge` (`compute_merge_window`), `clearfold`, parallel `preprep` mega-pass preparation, parallel end-of-frame copy-back on a tail command buffer, cached `StageCache::depth_stencil` and `TextureStore::raw_view` views, zero-copy `GuestSpace::with_bytes` native blob hashing, and tighter `fit`/`reads`/`format_views` handle scans.
+- `nxb-xlate`: extend native `half2` SIMD lowering, add AST optimizations and `gts`/`gmem_raw` raw group optimizations, and add `NXB_NO_BORDER=1` to elide unused `dm_border` checks.
+
+### Fixed
+
+- `nxgame-oot`: leave `overlap` disabled (`false`) by default in title settings to avoid frame-ahead storage buffer races on foliage culling.
+
 ## 0.16.8 - 2026-11-27
 
 ### Changed
