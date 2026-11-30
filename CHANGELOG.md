@@ -4,6 +4,23 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 
 ## Unreleased
 
+## 0.16.10 - 2026-11-30
+
+### Added
+
+- `msl-parse`, `msl-sema`, `air-emit`: support `texture2d_ms_array` texture types, reads, and dimension/sample queries (#91).
+
+### Changed
+
+- `nxkit-gpu`, `nxgame-xc3`: track subresource (`(TexId, level, layer)`) and sampled hazards for `kpass` compute waves, raise the `kpass` area ceiling to `256x256`, scale frame chunk counts with draw count, and enable `enc_thread` for Xenoblade Chronicles 3.
+
+### Fixed
+
+- `nxb-build`: skip unsupported optional shader variant libraries (`_bf`/`_bp`/`_bv`/`_bk`) in standalone builds and strip dropped variant keys from `_b.json`.
+- `nxb-split`: support big-endian SARC headers (`BOM = 0xfeff`) in shader discovery (#108).
+- `nxb-extract`, `nxb-build`: match Switch 1 (`01...`) DLC entries for Switch 2 Edition (`04...`) packages (#111, #112).
+- `nxkit-host`: allow unaligned writable relocations and probe fixed guest memory ranges below `SPACE_END` (#107).
+
 ## 0.16.9 - 2026-11-30
 
 ### Added
