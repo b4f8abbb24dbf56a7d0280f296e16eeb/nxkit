@@ -4,18 +4,34 @@ use super::{BahsVar, Found, NEST, bahs_shaders, bnsh_shaders, u32le};
 use crate::SplitError;
 use crate::prim::{find_all, memfind};
 
+fn u16_end(d: &[u8], o: usize, be: bool) -> Option<u16> {
+    let b = d.get(o..o.checked_add(2)?)?;
+    let arr = [b[0], b[1]];
+    Some(if be {
+        u16::from_be_bytes(arr)
+    } else {
+        u16::from_le_bytes(arr)
+    })
+}
+
+fn u32_end(d: &[u8], o: usize, be: bool) -> Option<u32> {
+    let b = d.get(o..o.checked_add(4)?)?;
+    let arr = [b[0], b[1], b[2], b[3]];
+    Some(if be {
+        u32::from_be_bytes(arr)
+    } else {
+        u32::from_le_bytes(arr)
+    })
+}
+
 /// `sarc_members`: (name, bytes) of each member.
 pub fn sarc_members<'a>(d: &'a [u8], label: &str) -> Result<Vec<(String, &'a [u8])>, SplitError> {
     let hdr = |m: &str| SplitError::Red(format!("{label} {m}"));
-    let hl = d
-        .get(4..6)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
-        .ok_or_else(|| hdr("SARC header"))?;
-    let doff = u32le(d, 12).ok_or_else(|| hdr("SARC header"))? as usize;
-    let n = d
-        .get(hl + 6..hl + 8)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
-        .ok_or_else(|| hdr("SFAT header"))?;
+    let bom = d.get(6..8).ok_or_else(|| hdr("SARC header"))?;
+    let be = bom == [0xfe, 0xff];
+    let hl = u16_end(d, 4, be).ok_or_else(|| hdr("SARC header"))? as usize;
+    let doff = u32_end(d, 12, be).ok_or_else(|| hdr("SARC header"))? as usize;
+    let n = u16_end(d, hl + 6, be).ok_or_else(|| hdr("SFAT header"))? as usize;
     let names = hl + 12 + 16 * n + 8;
     if !(names <= doff && doff <= d.len()) {
         return Err(SplitError::Red(format!(
@@ -27,9 +43,9 @@ pub fn sarc_members<'a>(d: &'a [u8], label: &str) -> Result<Vec<(String, &'a [u8
     for i in 0..n {
         let e = hl + 12 + 16 * i;
         let (attr, s, en) = (
-            u32le(d, e + 4).unwrap_or(0),
-            u32le(d, e + 8).unwrap_or(0) as usize,
-            u32le(d, e + 12).unwrap_or(0) as usize,
+            u32_end(d, e + 4, be).unwrap_or(0),
+            u32_end(d, e + 8, be).unwrap_or(0) as usize,
+            u32_end(d, e + 12, be).unwrap_or(0) as usize,
         );
         if !(s <= en && en <= d.len() - doff) {
             return Err(SplitError::Red(format!(
@@ -200,4 +216,57 @@ fn scan_blob_in(
         out.extend(crate::sumo::sumo_shaders(d, label)?);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push_u16(out: &mut Vec<u8>, v: u16, be: bool) {
+        out.extend_from_slice(&if be { v.to_be_bytes() } else { v.to_le_bytes() });
+    }
+
+    fn push_u32(out: &mut Vec<u8>, v: u32, be: bool) {
+        out.extend_from_slice(&if be { v.to_be_bytes() } else { v.to_le_bytes() });
+    }
+
+    fn build_sarc(name: &str, payload: &[u8], be: bool) -> Vec<u8> {
+        let mut names = name.as_bytes().to_vec();
+        names.push(0);
+        while !names.len().is_multiple_of(4) {
+            names.push(0);
+        }
+        let doff = 20 + 12 + 16 + 8 + names.len();
+        let total = doff + payload.len();
+        let mut out = Vec::with_capacity(total);
+        out.extend_from_slice(b"SARC");
+        push_u16(&mut out, 20, be);
+        out.extend_from_slice(if be { &[0xfe, 0xff] } else { &[0xff, 0xfe] });
+        push_u32(&mut out, total as u32, be);
+        push_u32(&mut out, doff as u32, be);
+        push_u32(&mut out, 0x0100, be);
+        out.extend_from_slice(b"SFAT");
+        push_u16(&mut out, 12, be);
+        push_u16(&mut out, 1, be);
+        push_u32(&mut out, 0x65, be);
+        push_u32(&mut out, 0, be);
+        push_u32(&mut out, 1 << 24, be);
+        push_u32(&mut out, 0, be);
+        push_u32(&mut out, payload.len() as u32, be);
+        out.extend_from_slice(b"SFNT");
+        push_u16(&mut out, 8, be);
+        push_u16(&mut out, 0, be);
+        out.extend_from_slice(&names);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[test]
+    fn sarc_members_supports_big_and_little_endian() {
+        for be in [false, true] {
+            let blob = build_sarc("a.bnsh", b"payload", be);
+            let members = sarc_members(&blob, "test.szs").unwrap();
+            assert_eq!(members, vec![("a.bnsh".to_string(), b"payload".as_slice())]);
+        }
+    }
 }
