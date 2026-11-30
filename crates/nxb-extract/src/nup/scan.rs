@@ -61,6 +61,31 @@ fn is_valid_base_id(app: u64) -> bool {
     (app & 0xFFF == 0) || ((app >> 56) == 0x04 && (app & 0xFFF) < 0x800)
 }
 
+fn matches_dlc_base(app: u64, base_id: u64, title: u64) -> bool {
+    if app & 0xFFF == 0 {
+        let d = title.wrapping_sub(base_id).wrapping_sub(0x1000);
+        (1..=2000).contains(&d) && title >= base_id.saturating_add(0x1000)
+    } else {
+        let idx = title & 0xFFF;
+        (1..=2000).contains(&idx)
+            && (title & !0xFFF) >= base_id.saturating_add(0x1000)
+            && (title & !0xFFF) <= base_id.saturating_add(0xF000)
+    }
+}
+
+/// Computes the DLC index of `title` under `app`, matching both native DLCs and Switch 1 DLCs
+/// (`01...`) packaged with a Switch 2 Edition (`04...`).
+pub fn dlc_index(app: u64, title: u64) -> Option<u32> {
+    let app_kind = app >> 56;
+    let title_kind = title >> 56;
+    if title_kind != app_kind && !(app_kind == 0x04 && title_kind == 0x01) {
+        return None;
+    }
+    let family_base = (title_kind << 56) | (app & 0x00FF_FFFF_FFFF_F000);
+    let diff = title.checked_sub(family_base)?.checked_sub(0x1000)?;
+    u32::try_from(diff).ok()
+}
+
 /// The engine's `scan`: the same checks and the same error texts.
 pub fn scan(n: &Nup) -> Result<Scan> {
     scan_for(n, false, None)
@@ -228,17 +253,18 @@ pub fn scan_for(n: &Nup, newest_dlc: bool, want: Option<u64>) -> Result<Scan> {
         }
         (app, base, updates)
     };
+    let native_base = app & !0xFFF;
+    let sw1_base =
+        ((app >> 56) == 0x04).then_some((app & 0x00FF_FFFF_FFFF_F000) | 0x0100_0000_0000_0000);
+    let has_native_dlc = n
+        .packages
+        .iter()
+        .any(|k| k.kind == ADDON && matches_dlc_base(app, native_base, k.title_id));
     let is_dlc_of = |title: u64| -> bool {
-        if app & 0xFFF == 0 {
-            let d = title.wrapping_sub(app).wrapping_sub(0x1000);
-            (1..=2000).contains(&d) && title >= app.saturating_add(0x1000)
-        } else {
-            let base_id = app & !0xFFF;
-            let idx = title & 0xFFF;
-            (1..=2000).contains(&idx)
-                && (title & !0xFFF) >= base_id.saturating_add(0x1000)
-                && (title & !0xFFF) <= base_id.saturating_add(0xF000)
-        }
+        matches_dlc_base(app, native_base, title)
+            || sw1_base.is_some_and(|b| {
+                (!multi_base || !has_native_dlc) && matches_dlc_base(app, b, title)
+            })
     };
     let family = |title: u64| {
         if !is_dlc_of(title) {

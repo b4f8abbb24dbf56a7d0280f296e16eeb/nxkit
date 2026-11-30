@@ -18,7 +18,7 @@ use nxb_split::SplitError;
 use nxb_split::src::Src;
 
 use super::extract::{control, exefs, pick};
-use super::{Nup, bad, scan_with};
+use super::{Nup, bad, dlc_index, scan_with};
 use crate::error::{ExtractError, Result};
 use crate::post::PostFile;
 use crate::split::{SplitOutputs, Templates, VersionIn};
@@ -383,7 +383,7 @@ pub fn unpack_nup(r: &UnpackRequest) -> Result<Unpacked> {
     // no folder of an earlier unpack stays
     remove_tree(&r.aoc, r.threads)?;
     for (tid, pi) in &s.dlc {
-        let index = u32::try_from(tid - (s.app & !0xFFF) - 0x1000).map_err(|_| {
+        let index = dlc_index(s.app, *tid).ok_or_else(|| {
             bad(
                 &n.path,
                 format!("DLC {tid:016X}: its index does not fit 32 bits"),

@@ -28,7 +28,7 @@ mod scan;
 mod stream;
 mod unpack;
 pub use extract::{NupRequest, extract_nup, is_nup};
-pub use scan::{Scan, addon_records, scan, scan_for, scan_with};
+pub use scan::{Scan, addon_records, dlc_index, scan, scan_for, scan_with};
 pub use unpack::{SplitStats, UnpackRequest, Unpacked, unpack_dlc, unpack_nup};
 
 pub(crate) const NO_DIR: u32 = 0xFFFF_FFFF;

@@ -357,8 +357,8 @@ pub(crate) fn run(a: &Args, p: &Say) -> Result<(), String> {
         }
         let mut aoc = Vec::new();
         for (tid, v, _) in &b.src.dlc {
-            let index = u32::try_from(tid.wrapping_sub(b.src.app).wrapping_sub(0x1000))
-                .map_err(|_| format!("DLC {tid:016X}: its index does not fit 32 bits"))?;
+            let index = nxb_extract::nup::dlc_index(b.src.app, *tid)
+                .ok_or_else(|| format!("DLC {tid:016X}: its index does not fit 32 bits"))?;
             let rel = format!("aoc/{index}");
             if nup {
                 link(

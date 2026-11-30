@@ -249,7 +249,12 @@ fn merge_nup_dlc(
             ));
         }
         for (kind, title, version) in metas {
-            if generic_family(&kind, title)? != app {
+            let fam = generic_family(&kind, title)?;
+            let sw1_counterpart = ((app >> 56) == 0x04)
+                .then_some((app & 0x00FF_FFFF_FFFF_F000) | 0x0100_0000_0000_0000);
+            let belongs =
+                fam == app || (kind == "AddOnContent" && sw1_counterpart.is_some_and(|b| fam == b));
+            if !belongs {
                 return Err(format!(
                     "{} does not belong to selected game {app:016X}",
                     path.display()
@@ -351,7 +356,7 @@ fn generic_nup(
     standalone_update: bool,
 ) -> Result<Inputs, String> {
     let n = nxb_extract::nup::Nup::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let s = nxb_extract::nup::scan_with(&n, true)
+    let s = nxb_extract::nup::scan_for(&n, true, want)
         .map_err(|e| crate::exit::fail(e.exit_code(), e.to_string()))?;
     // NUP records use the application ID in reference dumps. Also accept the
     // patch ID used by other producers. The shared scan verifies NPDM identity.

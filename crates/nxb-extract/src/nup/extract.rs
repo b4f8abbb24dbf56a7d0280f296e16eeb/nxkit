@@ -5,7 +5,9 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{BASE, NO_DIR, Nup, Package, T_ICON, T_LICONS, T_NACP, bad, program_id, scan, u32le};
+use super::{
+    BASE, NO_DIR, Nup, Package, T_ICON, T_LICONS, T_NACP, bad, dlc_index, program_id, scan, u32le,
+};
 use crate::error::{ExtractError, Result};
 use crate::image::ImagePlan;
 use crate::romfs::RomEntry;
@@ -346,10 +348,13 @@ pub fn extract_nup(r: &NupRequest) -> Result<Vec<ImageResult>> {
             .map_err(|e| ExtractError::io(format!("create {}", aoc.display()), e))?;
     }
     for (tid, pi) in &s.dlc {
-        add(
-            n.packages[*pi].romfs,
-            aoc.join(format!("{}.img", tid - (s.app & !0xFFF) - 0x1000)),
-        )?;
+        let index = dlc_index(s.app, *tid).ok_or_else(|| {
+            bad(
+                &n.path,
+                format!("DLC {tid:016X}: its index does not fit 32 bits"),
+            )
+        })?;
+        add(n.packages[*pi].romfs, aoc.join(format!("{index}.img")))?;
     }
     let (results, closing) =
         write_images_counted(jobs, r.threads, r.mem_limit, r.progress.as_deref())?;

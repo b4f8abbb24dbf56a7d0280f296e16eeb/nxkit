@@ -80,7 +80,7 @@ pub(crate) fn dlc(a: &Args, b: &Build, p: &Progress) -> Result<Option<String>, S
         b.work.join("aoc.key"),
     );
     let key = dlc_key(b);
-    let idx = |t: u64| t.wrapping_sub(b.src.app).wrapping_sub(0x1000);
+    let idx = |t: u64| nxb_extract::nup::dlc_index(b.src.app, t).unwrap_or(0);
     if std::fs::read_to_string(&kf).is_ok_and(|k| k == key)
         && dlc
             .iter()

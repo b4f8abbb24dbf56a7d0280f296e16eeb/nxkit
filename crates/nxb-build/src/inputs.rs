@@ -388,7 +388,7 @@ fn scan_packages(
 
 fn scan_nup(path: &Path, want: Option<u64>) -> Result<Inputs, String> {
     let n = nxb_extract::nup::Nup::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let s = nxb_extract::nup::scan(&n).map_err(|e| e.to_string())?;
+    let s = nxb_extract::nup::scan_for(&n, false, want).map_err(|e| e.to_string())?;
     if let Some(w) = want
         && w != s.app
     {

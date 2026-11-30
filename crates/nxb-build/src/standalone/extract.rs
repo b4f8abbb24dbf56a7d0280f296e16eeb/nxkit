@@ -181,7 +181,8 @@ pub(super) fn extract(a: &Args, p: &Progress) -> Result<Extracted, String> {
         if b.src.source == Source::Nup && path == &b.base {
             continue;
         }
-        let index = id - b.src.app - 0x1000;
+        let index = nxb_extract::nup::dlc_index(b.src.app, *id)
+            .ok_or_else(|| format!("DLC {id:016X}: invalid index for {:016X}", b.src.app))?;
         let out = ex.join(format!("aoc/{index}"));
         if nxb_extract::nup::is_nup(path) {
             nxb_extract::nup::unpack_dlc(path, *id, *version, &out, MEM_LIMIT).map_err(err)?;
@@ -254,7 +255,8 @@ pub(super) fn extract(a: &Args, p: &Progress) -> Result<Extracted, String> {
         }
     }
     for (id, version, _) in &b.src.dlc {
-        let index = u32::try_from(id - b.src.app - 0x1000).map_err(|e| e.to_string())?;
+        let index = nxb_extract::nup::dlc_index(b.src.app, *id)
+            .ok_or_else(|| format!("DLC {id:016X}: invalid index for {:016X}", b.src.app))?;
         let path = format!("aoc/{index}");
         let dir = ex.join(&path);
         walk_paths(&dir, None)?;

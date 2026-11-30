@@ -696,3 +696,73 @@ fn switch2_edition_multi_base_and_001_ids() {
 
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn switch2_edition_packages_switch1_dlc() {
+    use nxb_extract::nup::{Nup, UnpackRequest, scan, scan_with, unpack_nup};
+
+    let d = tmp("sw2-sw1-dlc");
+    // Issues #111 and #112: Switch 2 Edition NUPs (0400...001) bundling Switch 1 DLCs (0100...).
+    for (idx, (sw2_app, sw1_dlc)) in [
+        (0x0400_1510_0B51_4001u64, 0x0100_1510_0B51_5001u64),
+        (0x0400_E950_0403_8001u64, 0x0100_E950_0403_9001u64),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pkgs = [
+            Pkg {
+                title: sw2_app,
+                kind: 0,
+                version: 0,
+                flags: 0,
+                exefs: Some(vec![
+                    Node::File("main.npdm", npdm(sw2_app), false),
+                    Node::File("main", b"elf".to_vec(), false),
+                ]),
+                romfs: Some(romfs(1)),
+                meta: vec![],
+            },
+            Pkg {
+                title: sw1_dlc,
+                kind: 2,
+                version: 1,
+                flags: 0,
+                exefs: None,
+                romfs: Some(vec![Node::File("dlc.txt", b"sw1dlc".to_vec(), false)]),
+                meta: vec![],
+            },
+        ];
+        let path = d.join(format!("case_{idx}.nup"));
+        std::fs::write(&path, build(&pkgs, false)).unwrap();
+        let n = Nup::open(&path).unwrap();
+        let s = scan(&n).unwrap();
+        assert_eq!(s.app, sw2_app);
+        assert_eq!(s.dlc.keys().copied().collect::<Vec<_>>(), vec![sw1_dlc]);
+        assert_eq!(
+            scan_with(&n, true)
+                .unwrap()
+                .dlc
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![sw1_dlc]
+        );
+
+        let work = d.join(format!("work_{idx}"));
+        extract_nup(&req(&path, &work)).unwrap();
+        assert!(work.join("aoc/1.img").is_file());
+        let unpacked = unpack_nup(&UnpackRequest {
+            newest_dlc: true,
+            ..loose_request(&path, &work)
+        })
+        .unwrap();
+        assert_eq!(unpacked.dlc, vec![(sw1_dlc, 1)]);
+        assert_eq!(
+            std::fs::read(work.join("loose/aoc/1/dlc.txt")).unwrap(),
+            b"sw1dlc"
+        );
+    }
+
+    std::fs::remove_dir_all(d).unwrap();
+}
