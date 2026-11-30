@@ -131,3 +131,84 @@ fn emits_metal_array_of_texture2d_ms() {
         "!\"_ZTSN5metal5arrayINS_12texture2d_msIfLNS_6accessE1ELNS_16memory_coherenceE0EvEELm2EEE\"",
     );
 }
+
+#[test]
+fn emits_texture2d_ms_array_reads_and_queries() {
+    let body = "struct spvDescriptorSetBuffer0 {
+             texture2d_ms_array<float> tf [[id(0)]];
+             texture2d_ms_array<half, access::read> th [[id(1)]];
+             texture2d_ms_array<int> ti [[id(2)]];
+             texture2d_ms_array<uint> tu [[id(3)]];
+             array<texture2d_ms_array<float>, 2> arr [[id(4)]];
+         };
+         struct O { float4 c0 [[color(0)]]; };
+         fragment O main0(float4 pos [[position]], uint sid [[sample_id]], constant spvDescriptorSetBuffer0& d [[buffer(0)]]) {
+             O o = {};
+             uint2 px = uint2(pos.xy);
+             float4 a = d.tf.read(px, 1u, sid);
+             half4 b = d.th.read(px, 0u, 1u);
+             int4 c = d.ti.read(px, 2u, 0u);
+             uint4 u = d.tu.read(px, 1u, 0u);
+             float4 e = d.arr[1].read(px, 0u, 1u);
+             uint w = d.tf.get_width();
+             uint h = d.tf.get_height();
+             uint ar = d.tf.get_array_size();
+             uint s = d.tf.get_num_samples();
+             o.c0 = a + float4(b) + float4(c) + float4(u) + e + float4(w, h, ar, s);
+             return o;
+         }";
+    let mac = emit_with(body, &Target::macos());
+    has(
+        &mac,
+        "%\"struct.metal::texture2d_ms_array\" = type { %struct._texture_2d_ms_array_t addrspace(1)* }",
+    );
+    has(&mac, "%struct._texture_2d_ms_array_t = type opaque");
+    has(
+        &mac,
+        "declare { <4 x float>, i8 } @air.read_texture_2d_ms_array.v4f32(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, <2 x i32>, i32, i32, i32)",
+    );
+    has(
+        &mac,
+        "declare { <4 x half>, i8 } @air.read_texture_2d_ms_array.v4f16(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, <2 x i32>, i32, i32, i32)",
+    );
+    has(
+        &mac,
+        "declare { <4 x i32>, i8 } @air.read_texture_2d_ms_array.s.v4i32(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, <2 x i32>, i32, i32, i32)",
+    );
+    has(
+        &mac,
+        "declare { <4 x i32>, i8 } @air.read_texture_2d_ms_array.u.v4i32(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, <2 x i32>, i32, i32, i32)",
+    );
+    has(
+        &mac,
+        "declare i32 @air.get_width_texture_2d_ms_array(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly)",
+    );
+    has(
+        &mac,
+        "declare i32 @air.get_height_texture_2d_ms_array(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly)",
+    );
+    has(
+        &mac,
+        "declare i32 @air.get_array_size_texture_2d_ms_array(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly)",
+    );
+    has(
+        &mac,
+        "declare i32 @air.get_num_samples_texture_2d_ms_array(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly)",
+    );
+    has(
+        &mac,
+        "!\"air.texture\", !\"air.location_index\", i32 0, i32 1, !\"air.read\", !\"air.arg_type_name\", !\"texture2d_ms_array<float, read>\", !\"air.arg_name\", !\"tf\"",
+    );
+    has(
+        &mac,
+        "!\"_ZTSN5metal18texture2d_ms_arrayIfLNS_6accessE1ELNS_16memory_coherenceE0EvEE\"",
+    );
+    has(&mac, "!\"__metal_texture_2d_ms_array_t\"");
+
+    let ios = emit_with(body, &Target::ios());
+    assert!(!ios.contains("air.get_read_sampler"), "{ios}");
+    has(
+        &ios,
+        "declare { <4 x float>, i8 } @air.read_texture_2d_ms_array.v4f32(%struct._texture_2d_ms_array_t addrspace(1)* nocapture readonly, <2 x i32>, i32, i32, i32)",
+    );
+}

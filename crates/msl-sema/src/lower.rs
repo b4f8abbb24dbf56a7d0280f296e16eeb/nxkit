@@ -277,15 +277,17 @@ impl Cx {
             Ty::Tex { kind, el, access } => {
                 let k = TexKind::from_name(kind)
                     .ok_or_else(|| Error::unsupported(format!("texture:{kind}")))?;
-                let a = if k == TexKind::T2dMs && access.is_empty() {
+                let ms = matches!(k, TexKind::T2dMs | TexKind::T2dMsArray);
+                let a = if ms && access.is_empty() {
                     Access::Read
                 } else {
                     Access::from_name(access)
                         .ok_or_else(|| Error::unsupported(format!("access:{access}")))?
                 };
-                if k == TexKind::T2dMs && a != Access::Read {
+                if ms && a != Access::Read {
                     return Err(Error::unsupported(format!(
-                        "texture2d_ms:access:{}",
+                        "{}:access:{}",
+                        k.name(),
                         a.name()
                     )));
                 }
@@ -1490,7 +1492,14 @@ impl Cx {
                 let dim = tx.kind.coord_dim();
                 let coord = conv(self.expr(&args[0])?, &Type::vec(Scalar::Uint, dim))?;
                 let mut rest = &args[1..];
-                if tx.kind == TexKind::T2dMs {
+                if matches!(tx.kind, TexKind::T2dMs | TexKind::T2dMsArray) {
+                    let array = if tx.kind.is_array() {
+                        let a = rest.first().ok_or_else(|| Error::invalid("read slice"))?;
+                        rest = &rest[1..];
+                        Some(Box::new(conv(self.expr(a)?, &Type::UINT)?))
+                    } else {
+                        None
+                    };
                     let s = rest.first().ok_or_else(|| Error::invalid("read sample"))?;
                     if rest.len() > 1 {
                         return Err(Error::invalid("read extra args"));
@@ -1498,7 +1507,7 @@ impl Cx {
                     let sample = Some(Box::new(conv(self.expr(s)?, &Type::UINT)?));
                     TexOp::Read {
                         coord: Box::new(coord),
-                        array: None,
+                        array,
                         lod: None,
                         sample,
                     }
@@ -1520,8 +1529,11 @@ impl Cx {
                 }
             }
             "write" => {
-                if tx.kind == TexKind::T2dMs {
-                    return Err(Error::unsupported("method:write:texture2d_ms"));
+                if matches!(tx.kind, TexKind::T2dMs | TexKind::T2dMsArray) {
+                    return Err(Error::unsupported(format!(
+                        "method:write:{}",
+                        tx.kind.name()
+                    )));
                 }
                 let value = conv(self.expr(&args[0])?, &Type::Vector(tx.elem, 4))?;
                 let dim = tx.kind.coord_dim();
@@ -1552,12 +1564,17 @@ impl Cx {
                     "get_num_mip_levels" => Query::MipLevels,
                     _ => Query::NumSamples,
                 };
-                if tx.kind == TexKind::T2dMs {
-                    if !matches!(what, Query::Width | Query::Height | Query::NumSamples) {
-                        return Err(Error::unsupported(format!("method:{name}:texture2d_ms")));
+                if matches!(tx.kind, TexKind::T2dMs | TexKind::T2dMsArray) {
+                    let allowed = matches!(what, Query::Width | Query::Height | Query::NumSamples)
+                        || (tx.kind == TexKind::T2dMsArray && what == Query::ArraySize);
+                    if !allowed {
+                        return Err(Error::unsupported(format!(
+                            "method:{name}:{}",
+                            tx.kind.name()
+                        )));
                     }
                     if !args.is_empty() {
-                        return Err(Error::invalid("query-arg:texture2d_ms"));
+                        return Err(Error::invalid(format!("query-arg:{}", tx.kind.name())));
                     }
                     TexOp::Query { what, lod: None }
                 } else {
@@ -1576,8 +1593,11 @@ impl Cx {
                 }
             }
             "calculate_clamped_lod" | "calculate_unclamped_lod" => {
-                if tx.kind == TexKind::T2dMs {
-                    return Err(Error::unsupported(format!("method:{name}:texture2d_ms")));
+                if matches!(tx.kind, TexKind::T2dMs | TexKind::T2dMsArray) {
+                    return Err(Error::unsupported(format!(
+                        "method:{name}:{}",
+                        tx.kind.name()
+                    )));
                 }
                 let sampler = self.expr(&args[0])?;
                 let coord = conv(
@@ -1616,8 +1636,11 @@ impl Cx {
 
     /// `sample`, `sample_compare`, `gather` with arguments (sampler, coord, [slice], [ref], options...).
     fn sample_op(&mut self, tx: Tex, tex: Expr, name: &str, args: &[SampleArg<'_>]) -> R<Expr> {
-        if tx.kind == TexKind::T2dMs {
-            return Err(Error::unsupported(format!("method:{name}:texture2d_ms")));
+        if matches!(tx.kind, TexKind::T2dMs | TexKind::T2dMsArray) {
+            return Err(Error::unsupported(format!(
+                "method:{name}:{}",
+                tx.kind.name()
+            )));
         }
         let mut it = args.iter();
         let sampler = self.sample_arg(it.next().ok_or_else(|| Error::invalid("sampler"))?)?;

@@ -193,3 +193,33 @@ fn texture2d_ms_defaults_to_read_access_and_types_methods() {
     );
     assert_eq!(f.sig.ret, ty::UINT);
 }
+
+#[test]
+fn texture2d_ms_array_defaults_to_read_access_and_types_methods() {
+    let c = checked(
+        "uint f(texture2d_ms_array<float> tf, texture2d_ms_array<half, access::read> th, uint2 px) { \
+         float4 a = tf.read(px, 0u, 0u); \
+         half4 b = th.read(px, 1u, 1); \
+         return tf.get_width() + tf.get_height() + tf.get_array_size() + tf.get_num_samples() + uint(a.x) + uint(b.x); \
+         }",
+    );
+    assert!(c.reasons.is_empty(), "{:?}", c.reasons);
+    let f = function(&c.module, "f");
+    assert_eq!(
+        f.sig.params[0].ty,
+        Ty::Tex {
+            kind: "texture2d_ms_array".into(),
+            el: Scalar::Float,
+            access: "read".into(),
+        }
+    );
+    assert_eq!(
+        f.sig.params[1].ty,
+        Ty::Tex {
+            kind: "texture2d_ms_array".into(),
+            el: Scalar::Half,
+            access: "read".into(),
+        }
+    );
+    assert_eq!(f.sig.ret, ty::UINT);
+}

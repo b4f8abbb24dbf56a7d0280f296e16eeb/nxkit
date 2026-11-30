@@ -19,6 +19,8 @@ pub enum TexKind {
     T2dArray,
     /// `texture2d_ms`
     T2dMs,
+    /// `texture2d_ms_array`
+    T2dMsArray,
     /// `texture3d`
     T3d,
     /// `texturecube`
@@ -43,6 +45,7 @@ impl TexKind {
             "texture2d" => TexKind::T2d,
             "texture2d_array" => TexKind::T2dArray,
             "texture2d_ms" => TexKind::T2dMs,
+            "texture2d_ms_array" => TexKind::T2dMsArray,
             "texture3d" => TexKind::T3d,
             "texturecube" => TexKind::Cube,
             "texturecube_array" => TexKind::CubeArray,
@@ -61,6 +64,7 @@ impl TexKind {
             TexKind::T2d => "texture2d",
             TexKind::T2dArray => "texture2d_array",
             TexKind::T2dMs => "texture2d_ms",
+            TexKind::T2dMsArray => "texture2d_ms_array",
             TexKind::T3d => "texture3d",
             TexKind::Cube => "texturecube",
             TexKind::CubeArray => "texturecube_array",
@@ -78,6 +82,7 @@ impl TexKind {
             TexKind::T2d => "texture_2d",
             TexKind::T2dArray => "texture_2d_array",
             TexKind::T2dMs => "texture_2d_ms",
+            TexKind::T2dMsArray => "texture_2d_ms_array",
             TexKind::T3d => "texture_3d",
             TexKind::Cube => "texture_cube",
             TexKind::CubeArray => "texture_cube_array",
@@ -101,6 +106,7 @@ impl TexKind {
         matches!(
             self,
             TexKind::T2dArray
+                | TexKind::T2dMsArray
                 | TexKind::CubeArray
                 | TexKind::Depth2dArray
                 | TexKind::DepthCubeArray
@@ -122,6 +128,7 @@ impl TexKind {
             TexKind::T2d
             | TexKind::T2dArray
             | TexKind::T2dMs
+            | TexKind::T2dMsArray
             | TexKind::Depth2d
             | TexKind::Depth2dArray => 2,
             _ => 3,

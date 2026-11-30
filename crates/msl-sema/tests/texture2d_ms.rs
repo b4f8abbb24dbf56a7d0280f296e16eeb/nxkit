@@ -195,3 +195,135 @@ fn rejects_unsupported_access_and_methods() {
         assert_eq!(err.key(), expected, "for:\n{body}");
     }
 }
+
+#[test]
+fn lowers_texture2d_ms_array_reads_queries_and_rejections() {
+    let m = lower(
+        "struct spvDescriptorSetBuffer0 {
+             texture2d_ms_array<float> tf [[id(0)]];
+             texture2d_ms_array<half, access::read> th [[id(1)]];
+             array<texture2d_ms_array<uint>, 2> arr [[id(2)]];
+         };
+         fragment float4 main0(constant spvDescriptorSetBuffer0& d [[buffer(0)]], int2 px [[position]]) {
+             float4 a = d.tf.read(px, 1, 0);
+             half4 b = d.th.read(uint2(px), 0u, 1u);
+             uint4 u = d.arr[1].read(uint2(px), 2u, 0u);
+             uint n = d.tf.get_width() + d.tf.get_height() + d.tf.get_array_size() + d.tf.get_num_samples();
+             return a + float4(b) + float4(u) + float4(n);
+         }",
+    )
+    .expect("lowers");
+    let ab = &m.types.structs[0];
+    assert_eq!(
+        ab.fields[0].ty,
+        Type::Texture(Tex {
+            kind: TexKind::T2dMsArray,
+            elem: Scalar::Float,
+            access: Access::Read,
+        })
+    );
+    assert_eq!(
+        m.types.msl_name(&ab.fields[0].ty),
+        "texture2d_ms_array<float, read>"
+    );
+    assert_eq!(
+        m.types.field_msl_name(&ab.fields[2]),
+        "array<texture2d_ms_array<uint, read>, 2>"
+    );
+
+    let f = &m.funcs[0];
+    let reads: Vec<_> = f
+        .body
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Expr(Expr {
+                kind: ExprKind::Assign(_, rhs),
+                ..
+            }) => match &rhs.kind {
+                ExprKind::Texture {
+                    tex_ty,
+                    op: TexOp::Read { .. },
+                    ..
+                } => Some((*tex_ty, rhs)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads.len(), 3);
+    let (tex_ty, init_a) = reads[0];
+    assert_eq!(tex_ty.kind, TexKind::T2dMsArray);
+    let ExprKind::Texture {
+        tex_ty,
+        op:
+            TexOp::Read {
+                coord,
+                array,
+                lod,
+                sample,
+            },
+        ..
+    } = &init_a.kind
+    else {
+        unreachable!()
+    };
+    assert_eq!(tex_ty.kind, TexKind::T2dMsArray);
+    assert_eq!(coord.ty, Type::Vector(Scalar::Uint, 2));
+    assert_eq!(array.as_ref().expect("slice").ty, Type::UINT);
+    assert!(lod.is_none());
+    assert_eq!(sample.as_ref().expect("sample").ty, Type::UINT);
+
+    let queries: Vec<Query> = f
+        .body
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Expr(e) => collect_queries(e),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(
+        queries,
+        vec![
+            Query::Width,
+            Query::Height,
+            Query::ArraySize,
+            Query::NumSamples
+        ]
+    );
+
+    for (body, expected) in [
+        (
+            "struct B { texture2d_ms_array<float, access::sample> t [[id(0)]]; };
+             fragment float4 f(constant B& b [[buffer(0)]]) { return b.t.read(uint2(0u), 0u, 0u); }",
+            "unsupported:texture2d_ms_array:access:sample",
+        ),
+        (
+            "struct B { texture2d_ms_array<float> t [[id(0)]]; };
+             fragment float4 f(constant B& b [[buffer(0)]], sampler s) { return b.t.sample(s, float2(0.0), 0); }",
+            "unsupported:method:sample:texture2d_ms_array",
+        ),
+        (
+            "struct B { texture2d_ms_array<float> t [[id(0)]]; };
+             fragment void f(constant B& b [[buffer(0)]]) { b.t.write(float4(0.0), uint2(0u), 0u); }",
+            "unsupported:method:write:texture2d_ms_array",
+        ),
+        (
+            "struct B { texture2d_ms_array<float> t [[id(0)]]; };
+             fragment uint f(constant B& b [[buffer(0)]]) { return b.t.get_num_mip_levels(); }",
+            "unsupported:method:get_num_mip_levels:texture2d_ms_array",
+        ),
+        (
+            "struct B { texture2d_ms_array<float> t [[id(0)]]; };
+             fragment uint f(constant B& b [[buffer(0)]]) { return b.t.get_width(0u); }",
+            "invalid:query-arg:texture2d_ms_array",
+        ),
+        (
+            "struct B { texture2d_ms_array<float> t [[id(0)]]; };
+             fragment float4 f(constant B& b [[buffer(0)]]) { return b.t.read(uint2(0u), 0u); }",
+            "invalid:read sample",
+        ),
+    ] {
+        assert_eq!(lower(body).unwrap_err().key(), expected, "for:\n{body}");
+    }
+}

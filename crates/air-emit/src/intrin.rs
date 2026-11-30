@@ -518,7 +518,10 @@ fn texture_op(g: &mut FnGen<'_>, tex: &Expr, tx: Tex, op: &TexOp, ret: &Type) ->
             lod,
             sample,
         } => {
-            if !matches!(kind, TexKind::T2d | TexKind::T2dArray | TexKind::T2dMs) {
+            if !matches!(
+                kind,
+                TexKind::T2d | TexKind::T2dArray | TexKind::T2dMs | TexKind::T2dMsArray
+            ) {
                 return Err(Error::unsupported(format!("read:{}", kind.name())));
             }
             let c = g.expr(coord)?;
@@ -528,7 +531,9 @@ fn texture_op(g: &mut FnGen<'_>, tex: &Expr, tx: Tex, op: &TexOp, ret: &Type) ->
             };
             let smp_idx = match sample {
                 Some(x) => Some(g.expr(x)?.r),
-                None if kind == TexKind::T2dMs => return Err(Error::invalid("read sample")),
+                None if matches!(kind, TexKind::T2dMs | TexKind::T2dMsArray) => {
+                    return Err(Error::invalid("read sample"));
+                }
                 None => None,
             };
             let l = match lod {
@@ -550,6 +555,9 @@ fn texture_op(g: &mut FnGen<'_>, tex: &Expr, tx: Tex, op: &TexOp, ret: &Type) ->
             }
             a.push((lt(g, &c.ty), c.r));
             if let Some(s) = smp_idx {
+                if let Some(x) = slice {
+                    a.push(("i32".into(), x.r));
+                }
                 a.push(("i32".into(), s));
                 a.push(("i32".into(), "1".into()));
             } else {
@@ -590,7 +598,8 @@ fn texture_op(g: &mut FnGen<'_>, tex: &Expr, tx: Tex, op: &TexOp, ret: &Type) ->
             };
             let t = tex_value(g, tex)?;
             let mut a = vec![(format!("{ht} nocapture readonly"), t.r)];
-            if kind != TexKind::T2dMs && matches!(what, Query::Width | Query::Height | Query::Depth)
+            if !matches!(kind, TexKind::T2dMs | TexKind::T2dMsArray)
+                && matches!(what, Query::Width | Query::Height | Query::Depth)
             {
                 let l = match lod {
                     Some(x) => g.expr(x)?.r,

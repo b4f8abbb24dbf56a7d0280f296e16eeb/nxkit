@@ -10,6 +10,7 @@ struct spvDescriptorSetBuffer0 {
     texture2d_ms<int> ti [[id(2)]];
     texture2d_ms<uint> tu [[id(3)]];
     array<texture2d_ms<float>, 2> arr [[id(4)]];
+    texture2d_ms_array<float> tfa [[id(6)]];
 };
 struct O { float4 c0 [[color(0)]]; };
 fragment O main0(float4 pos [[position]], uint sid [[sample_id]], constant spvDescriptorSetBuffer0& d [[buffer(0)]]) {
@@ -20,8 +21,9 @@ fragment O main0(float4 pos [[position]], uint sid [[sample_id]], constant spvDe
     int4 c = d.ti.read(px, 0u);
     uint4 u = d.tu.read(px, 0u);
     float4 e = d.arr[1].read(px, 1u);
-    uint dims = d.tf.get_width() + d.tf.get_height() + d.tf.get_num_samples();
-    o.c0 = a + float4(b) + float4(c) + float4(u) + e + float4(dims);
+    float4 f = d.tfa.read(px, 1u, sid);
+    uint dims = d.tf.get_width() + d.tf.get_height() + d.tf.get_num_samples() + d.tfa.get_array_size();
+    o.c0 = a + float4(b) + float4(c) + float4(u) + e + f + float4(dims);
     return o;
 }
 ";

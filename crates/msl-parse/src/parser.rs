@@ -132,10 +132,11 @@ fn py_split(s: &str) -> Vec<&str> {
 }
 
 const ADDR: [&str; 4] = ["device", "constant", "threadgroup", "thread"];
-const TEX_ACCEPTED: [&str; 10] = [
+const TEX_ACCEPTED: [&str; 11] = [
     "texture2d",
     "texture2d_array",
     "texture2d_ms",
+    "texture2d_ms_array",
     "texture3d",
     "texturecube",
     "texturecube_array",
@@ -1214,7 +1215,7 @@ impl<'a> Parser<'a> {
         } else if tex_dim(v).is_some() {
             self.expect("<")?;
             let el = self.ident()?;
-            let mut acc = if v == "texture2d_ms" {
+            let mut acc = if matches!(v, "texture2d_ms" | "texture2d_ms_array") {
                 "read"
             } else {
                 "sample"
