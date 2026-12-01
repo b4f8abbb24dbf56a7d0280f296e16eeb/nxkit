@@ -36,7 +36,7 @@ pub struct Memory {
     pub stack: u64,
     /// The application memory pool in bytes. `SetHeapSize` and `MapPhysicalMemory` fail beyond it.
     pub app_pool: u64,
-    /// The used memory that `GetInfo` reports beside the heap, in bytes.
+    /// The profile's baseline plus the BSS of far-layout startup modules, in bytes.
     pub mem_used: u64,
     /// The system resource size of the NPDM. 0 means that the game has no virtual address memory.
     pub sys_resource: u64,
@@ -120,7 +120,7 @@ pub struct Import {
 }
 
 /// Reads `memory`. Every key is required: the host holds no numbers of any game (R2), so a missing key is an error.
-fn memory(v: &Value) -> Result<Memory> {
+fn memory(v: &Value, modules: &[Module]) -> Result<Memory> {
     let block = field(v, "memory", "game.json")?;
     let n = |key: &str| num(block, key, "memory");
     let flag = |key: &str| -> Result<bool> {
@@ -130,12 +130,19 @@ fn memory(v: &Value) -> Result<Memory> {
     };
     let (reserve, alias, stack) = (n("reserve")?, n("alias")?, n("stack")?);
     let heap = heap_of(reserve, alias, stack)?;
+    // The profile covers ordinary modules. A far NSO leaves its BSS out of the file image.
+    let mut mem_used = n("mem_used")?;
+    for module in modules.iter().filter(|m| m.patch.offset < 0) {
+        mem_used = mem_used
+            .checked_add(module.bss_size)
+            .ok_or_else(|| bad("used memory plus module BSS overflows"))?;
+    }
     Ok(Memory {
         heap,
         alias,
         stack,
         app_pool: n("app_pool")?,
-        mem_used: n("mem_used")?,
+        mem_used,
         sys_resource: n("sys_resource")?,
         map_limit: flag("map_limit")?,
         stdalloc_cap: n("stdalloc_cap")?,
@@ -286,6 +293,7 @@ impl Game {
             })
             .collect::<Result<Vec<_>>>()?;
         let opt_path = |key: &str| v.get(key).and_then(Value::as_str).map(PathBuf::from);
+        let memory = memory(&v, &modules)?;
         let game = Game {
             root: root.to_path_buf(),
             title_id: text(&v, "title_id", ctx)?,
@@ -299,7 +307,7 @@ impl Game {
             romfs: PathBuf::from(text(&v, "romfs", ctx)?),
             patches: opt_path("patches"),
             main_thread: main_thread(field(&v, "main_thread", ctx)?)?,
-            memory: memory(&v)?,
+            memory,
             npdm: opt_path("npdm"),
             dylib: PathBuf::from(text(&v, "dylib", ctx)?),
             settings: Settings::parse(field(&v, "settings", ctx)?)?,
