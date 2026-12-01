@@ -76,7 +76,7 @@ pub fn open_romfs(
 }
 
 /// Opens a version's RomFS. With [`crate::Request::empty_romfs`], a code-only update keeps the base
-/// RomFS. When the base also has no data section the result is empty.
+/// RomFS. When the base also has no data section, the result is empty.
 pub fn open_romfs_or_empty(
     ks: &KeySet,
     base_data: Option<(Arc<dyn Storage>, crate::nca::FsHeader)>,

@@ -74,7 +74,8 @@ pub struct Request {
     pub manifest: bool,
     /// Where to count the bytes written, for a progress display.
     pub progress: Option<Arc<Counter>>,
-    /// For app builds, a code-only update keeps the base RomFS. A code-only base has an empty RomFS.
+    /// `nxb build` sets this to keep the base RomFS for a code-only update and use an empty RomFS
+    /// when no Program supplies a data section. `nxb extract` requires a data section by default.
     pub empty_romfs: bool,
 }
 

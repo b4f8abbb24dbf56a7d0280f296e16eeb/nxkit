@@ -45,7 +45,7 @@ fn package(version: u32, compressed: bool, data: Option<common::Section>) -> com
 
 #[test]
 fn absent_program_data_is_empty_for_nsp_nsz_and_code_only_updates() {
-    let dir = common::tmp("generic-empty-romfs");
+    let dir = common::tmp("absent-program-data");
     let keys = common::write_keys(&dir);
     let progress = Progress::new(crate::events::Mode::Off, Box::new(std::io::sink()));
     for (extension, compressed) in [("nsp", false), ("nsz", true)] {
@@ -75,7 +75,7 @@ fn absent_program_data_is_empty_for_nsp_nsz_and_code_only_updates() {
             assert!(game.files.iter().any(|(p, _)| p == "icon.jpg"));
             assert!(game.aoc.is_empty());
         }
-        // A raw extract without the app build option still requires a data section.
+        // `nxb extract` leaves `empty_romfs` false and rejects this code-only base.
         let e = nxb_extract::extract(&nxb_extract::Request {
             keys: keys.clone(),
             base: args.nsp_dir.clone(),
@@ -90,7 +90,7 @@ fn absent_program_data_is_empty_for_nsp_nsz_and_code_only_updates() {
 
 #[test]
 fn invalid_present_program_data_never_falls_back_to_empty() {
-    let dir = common::tmp("generic-invalid-romfs");
+    let dir = common::tmp("invalid-present-program-data");
     let keys = common::write_keys(&dir);
     let progress = Progress::new(crate::events::Mode::Off, Box::new(std::io::sink()));
     for unsupported in [false, true] {
@@ -206,7 +206,7 @@ fn declared_zero_length_program_section_is_invalid() {
 
 #[test]
 fn a_missing_base_cannot_back_a_patch_and_a_manual_must_have_its_own_data() {
-    let dir = common::tmp("empty-program-is-not-missing-data");
+    let dir = common::tmp("missing-patch-base-and-manual-data");
     let base = dir.join("base.nsp");
     let update = dir.join("update.nsp");
     let mut req = nxb_extract::Request {
