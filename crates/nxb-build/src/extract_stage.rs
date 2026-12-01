@@ -191,7 +191,7 @@ pub(crate) fn packages(
             .split
             .then(|| (b.profile.0.join("game.tsv"), split_outputs(b))),
         progress: Some(counter.clone()),
-        empty_romfs: false,
+        empty_romfs: true,
     };
     p.say(if b.split {
         "extract and shader split in one pass (nxb-extract)"

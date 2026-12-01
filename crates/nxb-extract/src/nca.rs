@@ -222,10 +222,16 @@ impl Nca {
         for (i, s) in sections.iter_mut().enumerate() {
             let start = u32le(&h, 0x240 + 16 * i) as u64 * 0x200;
             let end = u32le(&h, 0x244 + 16 * i) as u64 * 0x200;
-            if end > start {
-                let fs = FsHeader::parse(h[0x400 + 0x200 * i..0x600 + 0x200 * i].to_vec());
-                *s = Some((start, end, fs));
+            if start == 0 && end == 0 {
+                continue;
             }
+            if start == 0 || end <= start {
+                return Err(ExtractError::format(format!(
+                    "{id}: section {i} has invalid range {start:#x}..{end:#x}"
+                )));
+            }
+            let fs = FsHeader::parse(h[0x400 + 0x200 * i..0x600 + 0x200 * i].to_vec());
+            *s = Some((start, end, fs));
         }
         let mut encrypted_key_area = [[0u8; 16]; 4];
         for (i, k) in encrypted_key_area.iter_mut().enumerate() {

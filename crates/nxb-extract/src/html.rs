@@ -101,7 +101,10 @@ pub fn write_html(
     }
     for b in bases {
         let dst = out.join(format!("html{k}"));
-        let v = open_romfs(ks, base_data(ks, b, cache)?, None, cache)?;
+        let data = base_data(ks, b, cache)?.ok_or_else(|| {
+            ExtractError::Unsupported(format!("base HtmlDocument {} without a data section", b.id))
+        })?;
+        let v = open_romfs(ks, Some(data), None, cache)?;
         log.push_str(&copy(v.fs.as_ref(), &v.entries, &dst)?);
         k += 1;
     }

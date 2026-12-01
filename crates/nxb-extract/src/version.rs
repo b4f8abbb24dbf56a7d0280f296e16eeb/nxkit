@@ -75,8 +75,8 @@ pub fn open_romfs(
     open_romfs_with(ks, base_data, update, cache, false)
 }
 
-/// A version's RomFS for an extract request: [`open_romfs_with`], or with [`crate::Request::empty_romfs`] (the
-/// generic path) an update without a data section reads the base's RomFS and a base without one is an empty RomFS.
+/// Opens a version's RomFS. With [`crate::Request::empty_romfs`], a code-only update keeps the base
+/// RomFS. When the base also has no data section the result is empty.
 pub fn open_romfs_or_empty(
     ks: &KeySet,
     base_data: Option<(Arc<dyn Storage>, crate::nca::FsHeader)>,

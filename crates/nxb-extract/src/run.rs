@@ -74,7 +74,7 @@ pub struct Request {
     pub manifest: bool,
     /// Where to count the bytes written, for a progress display.
     pub progress: Option<Arc<Counter>>,
-    /// The generic path (`--auto-analyze`): a Program without a data section is an empty RomFS, not an error.
+    /// For app builds, a code-only update keeps the base RomFS. A code-only base has an empty RomFS.
     pub empty_romfs: bool,
 }
 
