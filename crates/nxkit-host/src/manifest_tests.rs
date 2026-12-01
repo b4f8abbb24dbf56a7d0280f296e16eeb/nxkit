@@ -1,5 +1,5 @@
 use super::*;
-use crate::module::samples::NEAR;
+use crate::module::samples::{FAR, NEAR};
 
 fn parse(extra: &str) -> Result<Game> {
     Game::parse(Path::new("/x"), &sample(extra, NEAR))
@@ -57,6 +57,23 @@ fn the_heap_follows_from_reserve() {
     assert!(g.memory.map_limit && g.memory.alloc_big_align);
     assert_eq!(g.memory.stdalloc_cap, 5);
     assert_eq!(g.memory.mem_used, 0x400_0000);
+}
+
+#[test]
+fn used_memory_includes_only_the_declared_bss_of_far_layout_startup_modules() -> Result<()> {
+    let near = NEAR.replace(r#""entry": 0,"#, "").replace("main", "sdk");
+    let manifest = sample("", &format!("{FAR},{near}"));
+    let game = Game::parse(Path::new("/x"), &manifest)?;
+    assert_eq!(game.memory.mem_used, 0x400_0000 + 0x4000);
+    assert_eq!(game.memory.app_pool, 0xcd50_0000);
+
+    let overflow = manifest.replace("67108864", r#""0xffffffffffffffff""#);
+    let err = Game::parse(Path::new("/x"), &overflow).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("used memory plus module BSS overflows")
+    );
+    Ok(())
 }
 
 #[test]

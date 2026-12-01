@@ -322,7 +322,7 @@ Every key is required. Numbers are JSON numbers or strings with a decimal or `0x
 | `alias` | Size of the alias region. The host does not widen it. |
 | `stack` | Size of the stack region. `MapMemory` takes its destination from it. |
 | `app_pool` | The application memory pool. `SetHeapSize` and `MapPhysicalMemory` fail beyond it. `GetInfo` reports it as total memory. |
-| `mem_used` | The used memory that `GetInfo` reports beside the heap. |
+| `mem_used` | The profile baseline for used memory outside the heap. The host adds the declared BSS of far-layout startup modules. It uses this sum for `GetInfo` used-memory queries and application pool checks. |
 | `sys_resource` | The system resource size of the NPDM. 0 means no virtual address memory. |
 | `map_limit` | `true` makes `MapPhysicalMemory` fail past the application pool. |
 | `stdalloc_cap` | The largest block that the standard allocator of the guest hands out. 0 means no cap. |
