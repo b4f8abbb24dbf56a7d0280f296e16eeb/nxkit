@@ -60,7 +60,7 @@ fn the_heap_follows_from_reserve() {
 }
 
 #[test]
-fn used_memory_includes_only_the_declared_bss_of_far_boot_modules() -> Result<()> {
+fn used_memory_includes_only_the_declared_bss_of_far_layout_startup_modules() -> Result<()> {
     let near = NEAR.replace(r#""entry": 0,"#, "").replace("main", "sdk");
     let manifest = sample("", &format!("{FAR},{near}"));
     let game = Game::parse(Path::new("/x"), &manifest)?;

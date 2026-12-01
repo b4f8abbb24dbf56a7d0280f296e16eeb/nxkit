@@ -130,7 +130,8 @@ fn memory(v: &Value, modules: &[Module]) -> Result<Memory> {
     };
     let (reserve, alias, stack) = (n("reserve")?, n("alias")?, n("stack")?);
     let heap = heap_of(reserve, alias, stack)?;
-    // The profile covers ordinary modules. A far NSO leaves its BSS out of the file image.
+    // The profile baseline covers ordinary startup modules. The BSS of far-layout startup modules
+    // is already in use when the guest sizes its heap, so add it to the baseline.
     let mut mem_used = n("mem_used")?;
     for module in modules.iter().filter(|m| m.patch.offset < 0) {
         mem_used = mem_used
