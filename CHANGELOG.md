@@ -7,6 +7,7 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 ### Fixed
 
 - `nxkit-host` counts the BSS of far-layout startup modules toward the guest's used memory.
+- `nxb-extract`: read `.xcz` cards whose last root partition declares nsz's size rounded up to the next 0x200 bytes, past the end of the file (#110).
 - `nxb-build`: keep the base RomFS for code-only Program updates and write an empty RomFS when neither the base nor its update has a data section.
 - `nxb-extract`: read NCA sections that have a compression layer (FS header 0x178) through its table, so the extract no longer stops with `read of N bytes at X past the end` for such games (#100, #113, #115, #124).
 

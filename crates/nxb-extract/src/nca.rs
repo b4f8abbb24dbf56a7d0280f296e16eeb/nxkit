@@ -34,15 +34,33 @@ pub struct PfsEntry {
 
 /// Parses a PFS0 header from the start of `s`, offsets in the result are relative to the PFS0's start.
 pub fn read_pfs0(s: &dyn Storage) -> Result<Vec<PfsEntry>> {
-    read_partition_fs(s, b"PFS0", 24)
+    read_partition_fs(s, b"PFS0", 24, false)
 }
 
 /// Parses an HFS0 header (a gamecard's partition: 0x40-byte entries, hash fields ignored) from the start of `s`.
 pub fn read_hfs0(s: &dyn Storage) -> Result<Vec<PfsEntry>> {
-    read_partition_fs(s, b"HFS0", 0x40)
+    read_partition_fs(s, b"HFS0", 0x40, false)
 }
 
-fn read_partition_fs(s: &dyn Storage, magic: &[u8; 4], entry_size: u64) -> Result<Vec<PfsEntry>> {
+/// The size nsz's XCZ writer (`blockCompressXci`/`solidCompressXci`, `Hfs0Stream`) records for a root partition of
+/// `written` bytes: `written + 0x200 - written % 0x200`, a full 0x200 more when `written` is already aligned. It never
+/// writes that padding, so the card's last partition ends past the end of the file by exactly this difference.
+fn nsz_root_partition_size(written: u64) -> u64 {
+    written + (0x200 - written % 0x200)
+}
+
+/// A card's root HFS0 as [`read_hfs0`], except that the entry which reaches the end of the file may declare nsz's
+/// rounded size of the bytes it holds (an `.xcz`, see [`nsz_root_partition_size`]); it then gets the size it holds.
+fn read_xci_root(s: &dyn Storage) -> Result<Vec<PfsEntry>> {
+    read_partition_fs(s, b"HFS0", 0x40, true)
+}
+
+fn read_partition_fs(
+    s: &dyn Storage,
+    magic: &[u8; 4],
+    entry_size: u64,
+    nsz_tail: bool,
+) -> Result<Vec<PfsEntry>> {
     let kind = String::from_utf8_lossy(magic).into_owned();
     if s.size() < 16 {
         return Err(ExtractError::format(format!("truncated {kind} header")));
@@ -79,7 +97,14 @@ fn read_partition_fs(s: &dyn Storage, magic: &[u8; 4], entry_size: u64) -> Resul
                 "{kind} entry offset overflows"
             )));
         };
-        let size = u64le(&hdr, e + 8);
+        let mut size = u64le(&hdr, e + 8);
+        if nsz_tail
+            && offset <= s.size()
+            && offset.checked_add(size).is_some_and(|x| x > s.size())
+            && size == nsz_root_partition_size(s.size() - offset)
+        {
+            size = s.size() - offset;
+        }
         if offset.checked_add(size).is_none_or(|x| x > s.size()) {
             return Err(ExtractError::format(format!(
                 "{kind} entry {name} outside the package"
@@ -101,7 +126,7 @@ pub fn xci_secure(pkg: &Arc<dyn Storage>, file: &str) -> Result<Arc<dyn Storage>
     }
     let root: Arc<dyn Storage> =
         Arc::new(SubStorage::new(pkg.clone(), root_at, pkg.size() - root_at)?);
-    let parts = read_hfs0(root.as_ref())?;
+    let parts = read_xci_root(root.as_ref())?;
     let secure = parts
         .iter()
         .find(|p| p.name == "secure")

@@ -95,3 +95,36 @@ fn hostile_cards_are_refused() {
     assert!(run("tiny.xci", vec![0; 0x105]).is_err());
     cleanup(&dir);
 }
+
+/// nsz's XCZ writer records each root partition as `written + 0x200 - written % 0x200` bytes (a full 0x200 more when
+/// already aligned) and never writes that padding, so an `.xcz` whose secure partition is the last one ends before the
+/// size its root HFS0 declares (#110).
+#[test]
+fn xcz_root_partition_size_rounded_past_the_end_is_read() {
+    let dir = tmp("xcz-tail");
+    let keys = write_keys(&dir);
+    let t = title(0x80, 0x0100_0000_0000_1000, 0, 7, true);
+    std::fs::write(dir.join("g.nsp"), pfs0(&t.files)).unwrap();
+    nxb_extract::extract(&request(&keys, &dir.join("g.nsp"), &dir.join("a"))).unwrap();
+    let card = xci(&[("normal", vec![]), ("secure", t.files.clone())]);
+    // the secure partition is the second root entry: its size field at 16 + 0x40 + 8 of the root HFS0
+    let size_at = 0xF000 + 16 + 0x40 + 8;
+    let written = u64::from_le_bytes(card[size_at..size_at + 8].try_into().unwrap());
+    let run = |name: &str, declared: u64| {
+        let mut b = card.clone();
+        b[size_at..size_at + 8].copy_from_slice(&declared.to_le_bytes());
+        let p = dir.join(name);
+        std::fs::write(&p, b).unwrap();
+        nxb_extract::extract(&request(&keys, &p, &dir.join(name.replace('.', "_"))))
+    };
+    let nsz = written + (0x200 - written % 0x200);
+    run("g.xcz", nsz).unwrap();
+    same_outputs(&dir.join("a"), &dir.join("g_xcz"));
+    // any other size past the end is still a truncated card
+    for bad in [nsz - 1, nsz + 1, nsz + 0x200] {
+        if bad > written {
+            assert!(run("bad.xcz", bad).is_err(), "{bad:#x}");
+        }
+    }
+    cleanup(&dir);
+}
