@@ -1,6 +1,6 @@
 //! The layer table of the network: shapes, offsets and kinds, as constants.
 //!
-//! All numbers are from section 4 of `docs/plans/ndve-native.md` and are marked V there (read from the shader code and
+//! All numbers are from section 4 of `docs/design/ndve-native.md` and are marked V there (read from the shader code and
 //! the file bytes), except which tensor is the skip of an up layer, which is I (inferred, strongly supported).
 //! Sizes are those of a 1920x1080 movie. The network works at any picture size that is a multiple of 8 in both
 //! directions. [`Layer::in_size`] and [`Layer::out_size`] scale the table.

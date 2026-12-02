@@ -236,7 +236,7 @@ impl Gpu {
     }
 }
 
-/// `NXKIT_DIAG=kpass` (`docs/plans/kernel-passes.md`, step 0): every 300 frames, the render passes that could run as a
+/// `NXKIT_DIAG=kpass` (`docs/design/kernel-passes.md`, step 0): every 300 frames, the render passes that could run as a
 /// compute dispatch instead (one draw of at most 6 vertices or indices, one instance, no depth, stencil, blending or
 /// alpha to coverage, one sample, colour targets that a kernel can write, at most 512x512), the runs of them in a row,
 /// and why the other one-draw passes cannot.

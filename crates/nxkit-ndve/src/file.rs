@@ -1,4 +1,4 @@
-//! The decompressed `Movie/Ndve/*.dat` container (section 2 of `docs/plans/ndve-native.md`).
+//! The decompressed `Movie/Ndve/*.dat` container (section 2 of `docs/design/ndve-native.md`).
 //!
 //! This is for tests and tools. At run time the game uploads the weights itself and `nxkit-gpu` reads them from the
 //! bound buffers. No game file is read. [`Network::parse`] walks the header and the network tables and finds the weight

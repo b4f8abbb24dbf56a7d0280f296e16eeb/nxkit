@@ -33,7 +33,7 @@ pub struct Botw;
 pub static BOTW: Botw = Botw;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/01007EF00011E000/game.tsv at f25fa956",
+    source: "nxnative dm/games/01007EF00011E000/game.tsv at f25fa956",
     read: "2026-11-07",
 };
 
@@ -115,7 +115,7 @@ const NEEDS: &[Fact<Need>] = &[
 ];
 
 const USAGE: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/01007EF00011E000/usage.tsv at 88c7e03f (the nvn rows, route smoke.tsv quick, 70 s)",
+    source: "nxnative dm/games/01007EF00011E000/usage.tsv at 88c7e03f (the nvn rows, route smoke.tsv quick, 70 s)",
     read: "2026-11-07",
 };
 
@@ -125,7 +125,7 @@ const USAGE: Evidence = Evidence::Recorded {
 const NVN_FUNCTIONS: Fact<&'static str> = Fact::new(include_str!("../nvn_functions.txt"), USAGE);
 
 const PATCHES_PY: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/01007EF00011E000/patches.py at \
+    source: "nxnative dm/games/01007EF00011E000/patches.py at \
              0f2a772c13e2caed2959d1d1a93f8fe57f44c754",
     read: "2026-11-07",
 };
@@ -135,7 +135,7 @@ const PATCHES_PY: Evidence = Evidence::Recorded {
 const PACING: Fact<Pacing> = Fact::new(Pacing::Display, PATCHES_PY);
 
 const PROFILE: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/01007EF00011E000/game.tsv, dm/games/game.py (defaults) and \
+    source: "nxnative dm/games/01007EF00011E000/game.tsv, dm/games/game.py (defaults) and \
              dm/host/gen/01007EF00011E000/game_profile.h at 88c7e03f",
     read: "2026-11-07",
 };
@@ -227,7 +227,7 @@ const NXKIT: Fact<Runtime> = Fact::new(
 );
 
 const SHARED_FONT: Evidence = Evidence::Recorded {
-    source: "engine tree dm/host/hle_sdk16.c (font_skip comment) at f25fa956",
+    source: "nxnative dm/host/hle_sdk16.c (font_skip comment) at f25fa956",
     read: "2026-11-07",
 };
 
@@ -253,11 +253,11 @@ impl RuntimeHooks for Botw {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -327,7 +327,7 @@ mod tests {
         let text = BOTW.rewrite_rules().unwrap_or_default();
         let rules = text.matches("[[rule]]").count();
         assert_eq!(rules, 8);
-        assert_eq!(text.matches("evidence = \"engine tree ").count(), rules);
+        assert_eq!(text.matches("evidence = \"nxnative ").count(), rules);
         assert!(text.contains("read 2026-11-07"));
     }
 

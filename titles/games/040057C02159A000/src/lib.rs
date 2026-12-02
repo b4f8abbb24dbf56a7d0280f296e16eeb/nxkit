@@ -1,8 +1,8 @@
 //! The title module of Nintendo Switch 2 Welcome Tour for Nintendo Switch 2 (`040057C02159A000`).
 //!
-//! The game is update ? (v262144) on SDK 20.5.29 (Ounce), graphics NVN2. The engine tree names its engine: NintendoWare
+//! The game is update ? (v262144) on SDK 20.5.29 (Ounce), graphics NVN2. nxnative names its engine: NintendoWare
 //! Bezel Engine 2.16.0. The engine family is `bezel` (NintendoWare Bezel Engine). The modules are `main`, `subsdk0`,
-//! `subsdk1`, `subsdk3` and `sdk`. This module holds what the engine tree knows of the game.
+//! `subsdk1`, `subsdk3` and `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v262144, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -28,7 +28,7 @@ pub struct Welcometour;
 pub static WELCOMETOUR: Welcometour = Welcometour;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/040057C02159A000/game.tsv and the defaults of dm/games/game.py at 131bd013",
+    source: "nxnative dm/games/040057C02159A000/game.tsv and the defaults of dm/games/game.py at 131bd013",
     read: "2026-11-22",
 };
 
@@ -98,11 +98,11 @@ impl RuntimeHooks for Welcometour {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -184,7 +184,7 @@ mod tests {
         );
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

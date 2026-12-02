@@ -1,4 +1,4 @@
-//! A reader for NDSR packs (`agl_ndsr*.pck`), section 3 of `docs/plans/ndsr-native.md`.
+//! A reader for NDSR packs (`agl_ndsr*.pck`), section 3 of `docs/design/ndsr-native.md`.
 //!
 //! For tests and tools only: it reads the header, the 8-byte entries and the network entries. It shares no code with
 //! the build-side parser `nxb-split::engines::ndsr_shaders`.

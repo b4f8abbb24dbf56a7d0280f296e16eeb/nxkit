@@ -1,4 +1,4 @@
-//! The CPU reference of the vr network programs (and, in [`light`], of the vr_light ones): a port of the Python model of `docs/plans/ndsr-native.md` section 7,
+//! The CPU reference of the vr network programs (and, in [`light`], of the vr_light ones): a port of the Python model of `docs/design/ndsr-native.md` section 7,
 //! step for step (window, patches, six layers with an f16 rounding after every HMMA, grid with the f16 base sample,
 //! unsharp mask, tile rule, resample, chroma, encoding, hash dither).
 //!

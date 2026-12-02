@@ -29,12 +29,12 @@ pub struct Smbw;
 pub static SMBW: Smbw = Smbw;
 
 const README: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/010015100B514000/README.md at b91cb749",
+    source: "nxnative dm/games/010015100B514000/README.md at b91cb749",
     read: "2026-11-12",
 };
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/010015100B514000/game.tsv at b91cb749 and the dm/host/gen/010015100B514000/\
+    source: "nxnative dm/games/010015100B514000/game.tsv at b91cb749 and the dm/host/gen/010015100B514000/\
              game_profile.h that game.py generates from it",
     read: "2026-11-12",
 };
@@ -115,11 +115,11 @@ impl RuntimeHooks for Smbw {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -181,7 +181,7 @@ mod tests {
         let rules = text.matches("[[rule]]").count();
         assert_eq!(rules, 2);
         assert_eq!(text.matches("module = \"sdk\"").count(), rules);
-        assert_eq!(text.matches("evidence = \"engine tree ").count(), rules);
+        assert_eq!(text.matches("evidence = \"nxnative ").count(), rules);
         let s = SMBW.standalone().unwrap();
         assert!(text.contains(&format!("\"v{}\"", s.version)));
         for (name, id) in s.modules {

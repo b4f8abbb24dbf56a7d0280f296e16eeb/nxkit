@@ -28,7 +28,7 @@ pub struct Hades;
 pub static HADES: Hades = Hades;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0100535012974000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
+    source: "nxnative dm/games/0100535012974000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
     read: "2026-11-21",
 };
 
@@ -101,7 +101,7 @@ const SETTINGS: Fact<Settings> = Fact::new(
 const NVN_FUNCTIONS: Fact<&'static str> = Fact::new(
     "",
     Evidence::Recorded {
-        source: "engine tree dm/games/0100535012974000/README.md at 034e91a8: main imports Vulkan, not nvnBootstrapLoader",
+        source: "nxnative dm/games/0100535012974000/README.md at 034e91a8: main imports Vulkan, not nvnBootstrapLoader",
         read: "2026-11-21",
     },
 );
@@ -109,7 +109,7 @@ const NVN_FUNCTIONS: Fact<&'static str> = Fact::new(
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Vulkan,
     Evidence::Recorded {
-        source: "engine tree dm/games/0100535012974000/README.md at 034e91a8: main imports 100 vk* functions and \
+        source: "nxnative dm/games/0100535012974000/README.md at 034e91a8: main imports 100 vk* functions and \
                  not nvnBootstrapLoader; the engine played the game on its Vulkan layer",
         read: "2026-11-21",
     },
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(rules("main"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

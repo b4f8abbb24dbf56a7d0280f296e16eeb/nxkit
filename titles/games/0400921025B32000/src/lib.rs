@@ -1,8 +1,8 @@
 //! The title module of Sonic Frontiers Definitive Edition for Nintendo Switch 2 (`0400921025B32000`).
 //!
-//! The game is update 1.0.0 (v65536) on SDK 21.4.1 (Ounce), graphics NVN2. The engine tree names its engine: Hedgehog
+//! The game is update 1.0.0 (v65536) on SDK 21.4.1 (Ounce), graphics NVN2. nxnative names its engine: Hedgehog
 //! Engine 2, CRIWARE. The engine family is `hedgehog` (Hedgehog Engine 2). The modules are `main` and `sdk`. This
-//! module holds what the engine tree knows of the game.
+//! module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v65536, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -28,7 +28,7 @@ pub struct Sonicfd;
 pub static SONICFD: Sonicfd = Sonicfd;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0400921025B32000/game.tsv and the defaults of dm/games/game.py at 131bd013",
+    source: "nxnative dm/games/0400921025B32000/game.tsv and the defaults of dm/games/game.py at 131bd013",
     read: "2026-11-22",
 };
 
@@ -96,11 +96,11 @@ impl RuntimeHooks for Sonicfd {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(rules("main"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

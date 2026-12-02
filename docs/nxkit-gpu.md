@@ -49,7 +49,7 @@ let stats = gpu.wait()?;                     // GPU time of the last frame
 
 ### Specialization, background builds and the runtime cache
 
-Plans: [plans/pipelines-at-build-time.md](plans/pipelines-at-build-time.md), [plans/pipeline-prewarm.md](plans/pipeline-prewarm.md).
+Plans: [design/pipelines-at-build-time.md](design/pipelines-at-build-time.md), [design/pipeline-prewarm.md](design/pipeline-prewarm.md).
 
 - **Specialization.** The archive holds one unspecialized base for each shader pair. Metal 4 turns a base into a pipeline for a colour state (formats, blend, write mask) without a compile (`nxkit-metal` `pipeline/cache/specialize.rs`). A base of a point-size vertex function is made without a primitive class. `NXKIT_PIPELINE_SPECIALIZE=0` never specializes. A base that the archive lacks is compiled only with `NXKIT_PIPELINE_BASES=1` (off: one base per vertex layout was as rare as its pipelines, measured on one title, and its compile took 0.1 to 10 s where the full compile took 1 to 6 ms).
 - **Background builds.** A missing pipeline builds on threads (half the cores, 2 to 8, `NXKIT_PIPELINE_THREADS`) at user-initiated QoS (`NXKIT_PIPELINE_QOS`). A draw of the latest frame takes the job first. The draw is left out until the pipeline is ready (`skip.pending`). A draw whose depth test is `equal` waits for its pipeline in the encode instead: it repeats the geometry of a depth prepass, and left out it leaves the prepass depth with nothing drawn over it (in Ocarina of Time the sky showed through, and the first minute after a load was white). `NXKIT_PIPELINE_ASYNC=0` builds in the encode. `NXKIT_DIAG=pipe` shows the backlog.
@@ -1121,7 +1121,7 @@ A game can run a neural network as a chain of compute dispatches. `native` repla
 
 - NDVE (`native/ndve.rs`): the movie network, key and bindings of `nn::ndve`. NDSR (`native/ndsr.rs`): the agl upscaler. Each input and output size has its own plan.
 - `NXKIT_NDVE=0` and `NXKIT_NDSR=0` turn a network off. `NXKIT_<NAME>_COMPARE=1` runs the game's chain and the plan on a sampled frame and prints the largest difference per channel. `NXKIT_DIAG=ndve`, `ndsr` print the capture list once per run. `NXKIT_DIAG=nativeprof` times each step with GPU timestamps (the steps then run one after the other, so the sum is above the plan's time). `NXKIT_SKIP_PROGRAMS` and `NXKIT_SKIP_FILE` leave out steps by kernel name.
-- Status: measured kernel times are in the plans ([ndve-impl.md](plans/ndve-impl.md), [ndsr-native.md](plans/ndsr-native.md)). A plan holds tens of MB of scratch.
+- Status: measured kernel times are in the plans ([ndve-impl.md](design/ndve-impl.md), [ndsr-native.md](design/ndsr-native.md)). A plan holds tens of MB of scratch.
 
 ## Temporal upscale (`tupscale`, R72)
 
@@ -1139,7 +1139,7 @@ A game that upscales its scene with its own temporal anti-aliasing and one full-
 
 ## Neural Engine offload (`native/ane`)
 
-For NDVE the model can run on the Neural Engine instead (`NXKIT_NDVE_ANE=0` turns it off). Plan: [plans/ndve-ane.md](plans/ndve-ane.md). Files: `ane.rs` (session, load and refuse), `feed.rs` (the feeder thread), `conv.rs` (the CPU colour conversion), `slots.rs` (the result table), `offload.rs` (the dispatch side), `matching.rs`, `trace.rs` and `print.rs` (finding the picture), `ane_trace.rs` (`NXKIT_DIAG=ndvetrace`).
+For NDVE the model can run on the Neural Engine instead (`NXKIT_NDVE_ANE=0` turns it off). Plan: [design/ndve-ane.md](design/ndve-ane.md). Files: `ane.rs` (session, load and refuse), `feed.rs` (the feeder thread), `conv.rs` (the CPU colour conversion), `slots.rs` (the result table), `offload.rs` (the dispatch side), `matching.rs`, `trace.rs` and `print.rs` (finding the picture), `ane_trace.rs` (`NXKIT_DIAG=ndvetrace`).
 
 - A background thread writes the Core ML package (`nxkit-ndve::ane`), compiles and loads it with `nxkit-coreml`, and refuses it unless every operation is on the Neural Engine. The package is cached by the weights and the macOS build.
 - The model runs at decode time. `nxkit-svc-video` reports each decoded `Frame` and each read of a picture into guest memory (`PictureSink`). The feeder converts the picture to the f16 input on the CPU and starts `predict_async`. The completion makes the slot `Ready`. A picture shown twice finds its slot again.

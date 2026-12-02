@@ -1,8 +1,8 @@
 //! The title module of Fast Fusion for Nintendo Switch 2 (`040041E0212AE000`).
 //!
-//! The game is version v262144 on SDK 20.5.13 (Ounce), graphics NVN2. The engine tree names its engine: Shin'en's
+//! The game is version v262144 on SDK 20.5.13 (Ounce), graphics NVN2. nxnative names its engine: Shin'en's
 //! engine. The engine family is `shinen` (Shin'en's engine). The modules are `main` and `sdk`. This module holds what
-//! the engine tree knows of the game.
+//! nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v262144, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -28,7 +28,7 @@ pub struct Fastfusion;
 pub static FASTFUSION: Fastfusion = Fastfusion;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/040041E0212AE000/game.tsv and the defaults of dm/games/game.py at 131bd013",
+    source: "nxnative dm/games/040041E0212AE000/game.tsv and the defaults of dm/games/game.py at 131bd013",
     read: "2026-11-22",
 };
 
@@ -121,11 +121,11 @@ impl RuntimeHooks for Fastfusion {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(rules("main"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

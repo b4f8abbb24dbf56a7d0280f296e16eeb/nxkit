@@ -1,8 +1,8 @@
 //! The title module of Ori and the Will of the Wisps for Nintendo Switch (`01008DD013200000`).
 //!
-//! The game is update 1.2.1 (v196608) on SDK 9.4.0, graphics NVN. The engine tree names its engine: Unity 2018.4.24f1
+//! The game is update 1.2.1 (v196608) on SDK 9.4.0, graphics NVN. nxnative names its engine: Unity 2018.4.24f1
 //! IL2CPP, Wwise. The engine family is `unity` (Unity). The modules are `main`, `subsdk0` and `sdk`. This module holds
-//! what the engine tree knows of the game.
+//! what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v196608, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -31,12 +31,12 @@ pub struct Oriwotw;
 pub static ORIWOTW: Oriwotw = Oriwotw;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/01008DD013200000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
+    source: "nxnative dm/games/01008DD013200000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
     read: "2026-11-12",
 };
 
 const FONT_RULE: Evidence = Evidence::Recorded {
-    source: "engine tree dm/host/hle_sdk16.c (font_skip) and dm/host/dm.h (DM_SDK_OLD) at 034e91a8",
+    source: "nxnative dm/host/hle_sdk16.c (font_skip) and dm/host/dm.h (DM_SDK_OLD) at 034e91a8",
     read: "2026-11-12",
 };
 
@@ -111,11 +111,11 @@ impl RuntimeHooks for Oriwotw {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0") + rules("subsdk1"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

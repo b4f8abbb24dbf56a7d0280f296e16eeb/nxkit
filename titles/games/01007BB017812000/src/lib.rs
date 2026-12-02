@@ -1,8 +1,8 @@
 //! The title module of Portal for Nintendo Switch (`01007BB017812000`).
 //!
-//! The game is update 1.0.3 (v196608) on SDK 13.3.0, graphics NVN. The engine tree names its engine: Valve's Source
+//! The game is update 1.0.3 (v196608) on SDK 13.3.0, graphics NVN. nxnative names its engine: Valve's Source
 //! engine (28 NROs). The engine family is `source` (Valve's Source engine). The modules are `main`, `subsdk0`,
-//! `subsdk2` and `sdk`. This module holds what the engine tree knows of the game.
+//! `subsdk2` and `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v196608, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -31,7 +31,7 @@ pub struct Portal;
 pub static PORTAL: Portal = Portal;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/01007BB017812000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
+    source: "nxnative dm/games/01007BB017812000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
     read: "2026-11-12",
 };
 
@@ -102,11 +102,11 @@ impl RuntimeHooks for Portal {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0") + rules("subsdk1"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

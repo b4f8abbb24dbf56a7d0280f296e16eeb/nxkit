@@ -1,7 +1,6 @@
-# nxb rewrite rules of NieR:Automata The End of YoRHa Edition, Asian release (Switch). Private data: instruction words
-# of game and SDK code.
+# nxb rewrite rules of NieR:Automata The End of YoRHa Edition, Asian release (Switch). Short instruction words that locate and patch sites in the code. The game itself is not included.
 #
-# Made from the engine tree at 034e91a8 (read 2026-11-12): the build row of v131072, 8 byte cuts of the game's own code
+# Made from nxnative at 034e91a8 (read 2026-11-12): the build row of v131072, 8 byte cuts of the game's own code
 # from `patches.py`, 1 capability of `main` from `patches.py` and the engine's SDK-wide rules for the `sdk` module (12
 # implementations of the node area of 62 MB and of the 2 MB alignment of large regions).
 #
@@ -23,7 +22,7 @@ offset = 10225652
 old = "8c46a8528301271e"
 new = "8c36a8528301271e"
 why = "dynamic resolution: bad frame cost 45 -> 22.5 ms at 60 fps"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "build"
@@ -33,7 +32,7 @@ offset = 10225732
 old = "ac4781520c40a872"
 new = "ac4781520c30a872"
 why = "dynamic resolution: optimal frame cost 32.01 -> 16.005 ms at 60 fps (first load)"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "build"
@@ -43,7 +42,7 @@ offset = 10225812
 old = "ac4781520c40a87283cc201e8001271e"
 new = "ac4781520c30a87283cc201e8001271e"
 why = "dynamic resolution: optimal frame cost 32.01 -> 16.005 ms at 60 fps (second load)"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "build"
@@ -53,7 +52,7 @@ offset = 10225848
 old = "00d0271e"
 new = "00d0251e"
 why = "dynamic resolution: good frame cost 30 -> 15 ms at 60 fps"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "build"
@@ -63,7 +62,7 @@ offset = 5837208
 old = "20008052"
 new = "00008052"
 why = "NieR 1.0.3 frame interval default: 30 -> 60 fps (the mode the setter main+0x9c0590 stores at display +0x504)"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "build"
@@ -73,7 +72,7 @@ offset = 10207528
 old = "41008052"
 new = "21008052"
 why = "NieR 1.0.3 NVN present interval default: 30 -> 60 fps (stored at the device's +0x9c160)"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "build"
@@ -83,7 +82,7 @@ offset = 10225896
 old = "ac9999528cd9a772"
 new = "0c0080520cf0a772"
 why = "dynamic resolution lower bound follows the selected preset"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "build"
@@ -93,14 +92,14 @@ offset = 10225908
 old = "cc648a52aceaa772"
 new = "0c0080520cf0a772"
 why = "dynamic resolution lower bound follows the selected preset"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "build"
 kind = "capability"
 build = "98397a10419894652f372d4dc1b6fc2c"
 name = "DYNAMIC_RESOLUTION"
-evidence = "engine tree dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/games/0100B8E016F76000/patches.py at 034e91a8, read 2026-11-12"
 
 [[rule]]
 binding = "sdk"
@@ -108,7 +107,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 276
@@ -132,7 +131,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 272
@@ -156,7 +155,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 272
@@ -180,7 +179,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 240
@@ -204,7 +203,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 244
@@ -228,7 +227,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 276
@@ -252,7 +251,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 328
@@ -276,7 +275,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 300
@@ -300,7 +299,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 352
@@ -330,7 +329,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 360
@@ -360,7 +359,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 352
@@ -390,7 +389,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 388

@@ -1,5 +1,5 @@
 //! Probe step 7: what does a no-copy buffer wire, and what does it cost to make and drop buffers at the rate of the
-//! game (`docs/plans/gpu-buffer-per-pool.md`, P0)?
+//! game (`docs/design/gpu-buffer-per-pool.md`, P0)?
 //!
 //! The runtime wraps the whole guest range as one buffer and the driver wires every page of it. The plan wraps one
 //! buffer per memory pool instead. This step reserves 2 GiB, touches every page, wraps three buffers (two that share

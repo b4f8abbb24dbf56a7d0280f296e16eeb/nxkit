@@ -1,7 +1,7 @@
 # The NVN front end (`nxkit-nvn`)
 
 `nxkit-nvn` is the first part of the GPU of the nxkit host. It is a pure Rust crate. It has no Metal code and no FFI. It depends only on `nxkit-abi` (the settings snapshot) and `foldhash`.
-It is not wired into `nxkit-rt` or the host yet. No game has run through it. Refer to [plans/nxkit-host.md](plans/nxkit-host.md) for the plan.
+It is not wired into `nxkit-rt` or the host yet. No game has run through it. Refer to [design/nxkit-host.md](design/nxkit-host.md) for the plan.
 
 ## Guest memory and GPU addresses
 

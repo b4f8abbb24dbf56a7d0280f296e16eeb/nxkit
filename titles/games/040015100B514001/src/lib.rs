@@ -1,9 +1,9 @@
 //! The title module of Super Mario Bros. Wonder – Nintendo Switch 2 Edition + Meetup in Bellabel Park for Nintendo
 //! Switch 2 (`040015100B514001`).
 //!
-//! The game is update 1.2.1 (v0) on SDK 21.4.1 (Ounce), graphics NVN2. The engine tree names its engine: Nintendo EPD
+//! The game is update 1.2.1 (v0) on SDK 21.4.1 (Ounce), graphics NVN2. nxnative names its engine: Nintendo EPD
 //! (sead / agl). The engine family is `agl` (Nintendo EPD engine (sead, agl, gsys)). The modules are `main`, `subsdk0`
-//! and `sdk`. This module holds what the engine tree knows of the game.
+//! and `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v0, the shader
 //! split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is not a
@@ -29,7 +29,7 @@ pub struct Smbw2;
 pub static SMBW2: Smbw2 = Smbw2;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/040015100B514001/game.tsv and the defaults of dm/games/game.py at 131bd013",
+    source: "nxnative dm/games/040015100B514001/game.tsv and the defaults of dm/games/game.py at 131bd013",
     read: "2026-11-22",
 };
 
@@ -129,11 +129,11 @@ impl RuntimeHooks for Smbw2 {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

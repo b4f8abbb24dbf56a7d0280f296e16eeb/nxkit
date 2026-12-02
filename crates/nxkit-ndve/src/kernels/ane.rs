@@ -1,4 +1,4 @@
-//! The GPU's share of the Neural Engine path (`docs/plans/ndve-ane.md`): the epilogue that turns `final` and `delta`
+//! The GPU's share of the Neural Engine path (`docs/design/ndve-ane.md`): the epilogue that turns `final` and `delta`
 //! into the game's RGBA8 image. The kernels are in `msl/ane.metal`. The tensors are bound from the slot that holds the
 //! picture's result ([`plan::ANE_FINAL`], [`plan::ANE_DELTA`]). The game's own resources are those of the Metal plan.
 //! The model's input is not the GPU's: the host writes it from the decoded picture, ahead of the game.

@@ -1,8 +1,8 @@
 //! The title module of Ace Attorney Investigations Collection for Nintendo Switch (`010005501E68C000`).
 //!
-//! The game is update 1.0.0.2 (v131072) on SDK 17.5.3, graphics NVN. The engine tree names its engine: Unity
+//! The game is update 1.0.0.2 (v131072) on SDK 17.5.3, graphics NVN. nxnative names its engine: Unity
 //! 2022.3.17f1 IL2CPP. The engine family is `unity` (Unity). The modules are `main`, `subsdk0` and `sdk`. This module
-//! holds what the engine tree knows of the game.
+//! holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v131072, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -25,12 +25,12 @@ pub struct Aaic;
 pub static AAIC: Aaic = Aaic;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/010005501E68C000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
+    source: "nxnative dm/games/010005501E68C000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
     read: "2026-11-12",
 };
 
 const README: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/010005501E68C000/README.md at 034e91a8",
+    source: "nxnative dm/games/010005501E68C000/README.md at 034e91a8",
     read: "2026-11-12",
 };
 
@@ -103,11 +103,11 @@ impl RuntimeHooks for Aaic {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -182,7 +182,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0") + rules("subsdk1"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

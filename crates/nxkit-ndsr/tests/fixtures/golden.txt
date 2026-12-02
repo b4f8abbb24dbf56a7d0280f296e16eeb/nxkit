@@ -1,4 +1,4 @@
-# golden values of refvr.py (docs/plans/ndsr-native.md section 7) on a synthetic texture and blob; see reference/tests.rs
+# golden values of refvr.py (docs/design/ndsr-native.md section 7) on a synthetic texture and blob; see reference/tests.rs
 case 14c10aa70b81f04e 0 0 80 60 96 72 5 2 3f000000 1
 pixels 1645 e9772e5f6e94be1409c305a7c1846d2da31838eedfbb805bb168d52011026233
 grid 48 36 6a8db1b476ef102148ec36619c308dcc821d3da01e52749cad4c582abc3f0018

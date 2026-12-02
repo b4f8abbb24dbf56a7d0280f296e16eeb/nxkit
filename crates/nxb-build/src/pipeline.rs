@@ -165,7 +165,7 @@ pub fn shaders_and_archive(
     let arch = b.gpus.first().cloned();
     let extras = nxb_archive::seen::read_lists(&b.pipeline_lists);
     let exacts = nxb_archive::exact::read_lists(&b.pipeline_lists);
-    // The depth mode is what the runs recorded (`seen::keeps_depth`), or the `depth_mode` of the engine tree's game.tsv.
+    // The depth mode is what the runs recorded (`seen::keeps_depth`), or the `depth_mode` of nxnative's game.tsv.
     let zero = b.profile.1.get("depth_mode").map(String::as_str) == Some("zero")
         || nxb_archive::plan::keeps_depth(
             &lib,

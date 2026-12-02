@@ -4,7 +4,7 @@
 //! resampler weights of [`crate::file::Network::resampler`]) into the files of an `.mlpackage` directory. The
 //! caller writes the files and loads them with Core ML (`compute_units = cpuAndNeuralEngine`). Nothing here does I/O,
 //! and equal weights give equal bytes. The graph is the "fullnb" model of the feasibility study
-//! (`docs/plans/ndve-ane.md`): 50 operations, all on the Neural Engine, 9.1 ms on an M-series Mac. The model of
+//! (`docs/design/ndve-ane.md`): 50 operations, all on the Neural Engine, 9.1 ms on an M-series Mac. The model of
 //! [`Variant::UnetOnly`] has 33 operations. The protobuf encoder is hand written ([`mod@proto`]). The field numbers are
 //! from the public coremltools `.proto` files (BSD-3-Clause, `THIRD_PARTY.md`).
 //!

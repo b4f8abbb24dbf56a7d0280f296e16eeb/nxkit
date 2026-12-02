@@ -1,6 +1,6 @@
-# nxb rewrite rules of the engine family unity. Private data: instruction words of Unity's code.
+# nxb rewrite rules of the engine family unity. Short instruction words that locate and patch sites in the code. The game itself is not included.
 #
-# Made from the engine tree at 131bd013 (read 2026-11-22): the engine-wide rule of Unity 2018's ThreadedStreamBuffer for
+# Made from nxnative at 131bd013 (read 2026-11-22): the engine-wide rule of Unity 2018's ThreadedStreamBuffer for
 # `main` (load-acquires after its store-releases), checked by the engine on FINAL FANTASY CRYSTAL CHRONICLES Remastered
 # Edition 1.0.3 and 1.0.0, Raging Loop 1.0.0 and Untitled Goose Game 1.1.2. The rule names four functions that must all
 # match. A build of another Unity version matches none, and the rewriter skips it.
@@ -15,7 +15,7 @@ kind = "match"
 module = "main"
 name = "Unity 2018 ThreadedStreamBuffer: load-acquires after its store-releases"
 multi = true
-evidence = "engine tree dm/tools/engine_patches.py at 131bd013, read 2026-11-22"
+evidence = "nxnative dm/tools/engine_patches.py at 131bd013, read 2026-11-22"
 
 [[rule.function]]
 size = 528

@@ -40,10 +40,10 @@ pub struct Engine;
 /// The one instance the registry lists.
 pub static ENGINE: Engine = Engine;
 
-/// The engine tree's write of the frame limit: `ue_rows` in `dm/host/hle_fpslock.c` and the object layout in
+/// nxnative's write of the frame limit: `ue_rows` in `dm/host/hle_fpslock.c` and the object layout in
 /// `dm/host/hle_uecvar.c`.
 const FPSLOCK: Evidence = Evidence::Recorded {
-    source: "engine tree dm/host/hle_fpslock.c (ue_rows) and dm/host/hle_uecvar.c at 034e91a8",
+    source: "nxnative dm/host/hle_fpslock.c (ue_rows) and dm/host/hle_uecvar.c at 034e91a8",
     read: "2026-11-22",
 };
 

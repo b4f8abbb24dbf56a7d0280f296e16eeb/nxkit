@@ -225,7 +225,7 @@ pub struct GpuEnv {
     /// `NXKIT_COPYBACK_MAX_MB` (128): the storage MiB that one frame may copy back.
     pub copyback_max_mb: u64,
     /// `NXKIT_GPU_BUFFER`: one no-copy Metal buffer per NVN memory pool (`pools`, the default) or one buffer over the whole
-    /// guest range (`whole`). Only the pool pages are wired (`docs/plans/gpu-buffer-per-pool.md`).
+    /// guest range (`whole`). Only the pool pages are wired (`docs/design/gpu-buffer-per-pool.md`).
     pub gpu_buffer_pools: bool,
     /// `NXKIT_DIAG_DIR` (`/tmp/fmap`): where the diagnostics write files.
     pub diag_dir: PathBuf,

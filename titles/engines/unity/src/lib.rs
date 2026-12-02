@@ -100,7 +100,7 @@ mod tests {
         assert!(text.contains("scope = \"unity\""));
         assert_eq!(text.matches("[[rule]]").count(), 1);
         assert_eq!(
-            text.matches("evidence = \"engine tree dm/tools/engine_patches.py")
+            text.matches("evidence = \"nxnative dm/tools/engine_patches.py")
                 .count(),
             1
         );

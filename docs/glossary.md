@@ -42,6 +42,7 @@ The documents use Simplified Technical English (ASD-STE100). The terms below are
 | manifest | The list of files of one store entry, with size and digest of each file. The store writes it last. |
 | partial build | A build with `--partial`. It builds only the shaders of the shader manifest and writes `_b_partial.json`. |
 | provisional profile | The game profile that `nxb build` writes for a game that has no registered profile. The survey of the game gives its values. It is not checked by a run of the game. |
+| nxnative | The MIT project that runs Switch games on the Mac with its own engine (https://github.com/seedds/nxnative). Title modules and rules name the nxnative commit that a value comes from. See [THIRD_PARTY.md](../THIRD_PARTY.md). |
 | own front end | The Rust compiler from MSL to AIR in this workspace (layer F). |
 | parity test | A test that compares the output of a stage with a stored expected output, byte for byte. |
 | PCE | P-core equivalent. PCE = P + e x E, with P and E the core counts and e the relative speed of an E core. |

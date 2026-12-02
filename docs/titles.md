@@ -67,7 +67,7 @@ The build writes the pak into the overlay folder beside the extract and adds it 
 
 The host is split into services (`Service`): `fs`, `input`, `audio`, `video`, `system`, `offline`, `pacing`, `kernel` and `gpu`. A family or title answers `runtime` for a service with `Runtime::Nxkit`, and the nxkit runtime runs that service for the game. `Resolved::nxkit_services` lists them.
 
-The plan for the nxkit runtime and for applying needs is [plans/runtime-hooks.md](plans/runtime-hooks.md).
+The plan for the nxkit runtime and for applying needs is [design/runtime-hooks.md](design/runtime-hooks.md).
 
 ## Evidence
 
@@ -195,7 +195,7 @@ The Nintendo Switch game on NVN, update 1.9.0 (v1114112), family `agl`. The reco
 ## Super Mario Bros. Wonder (`010015100B514000`)
 
 The Nintendo Switch game on NVN, update 1.2.1 (v327680), SDK 16.2.12, family `agl`. The records are the game notes in
-the engine tree at `b91cb749`, read 2026-11-12.
+nxnative at `b91cb749`, read 2026-11-12.
 
 - The game builds with `nxb build "<folder with the base and the v327680 NSP>"`. The title module gives the modules
   `main` and `sdk` with their build IDs, the shader groups of `game.tsv` (`SecredUber`, `agl`, `effect`, `layout`), the
@@ -216,7 +216,7 @@ the engine tree at `b91cb749`, read 2026-11-12.
 ## Hades (`0100535012974000`)
 
 The Nintendo Switch game on **Vulkan**, update 1.0.38233 (v589824), SDK 9.3.0, Supergiant Games' engine on The Forge
-renderer. The records are the game notes in the engine tree at `034e91a8`, read 2026-11-21.
+renderer. The records are the game notes in nxnative at `034e91a8`, read 2026-11-21.
 
 - `BuildHooks::graphics_api` is `Vulkan`, so `game.json` says `"graphics": "vulkan"` and the host installs the Vulkan
   layer (`nxkit-vk`, `nxkit-rt::vk`, `nxkit-vk-gpu`, R64) and no NVN layer. `main` holds 126 `vk*` names (imports and
@@ -235,9 +235,9 @@ renderer. The records are the game notes in the engine tree at `034e91a8`, read 
   screen and plays a room of Tartarus at about 60 presents a second, 0 skipped draws. The layer logs one gap: texel
   buffer views (`R32_UINT`), which nothing on screen needed in that run.
 
-## The games of the engine tree
+## The games of nxnative
 
-The engine tree at `034e91a8` (read 2026-11-12) has 163 game folders. Each game it plays has a title module now: 149 new
+nxnative at `034e91a8` (read 2026-11-12) has 163 game folders. Each game it plays has a title module now: 149 new
 modules, and Animal Crossing: New Horizons and Mario Tennis Fever got their build data. The modules were made with a
 script from each folder's `game.tsv`, `patches.py` and `shader_facts_manual.tsv`, the games table of
 `dm/games/README.md`, `dm/tools/sdk_patches.py` and `dm/tools/engine_patches.py`, and then read through. Every module
@@ -286,7 +286,7 @@ has the same parts:
 
 ### The second import (`131bd013`)
 
-The engine tree at `131bd013` (read 2026-11-22) has 215 game folders, 52 more than at `034e91a8`. 56 folders got a module
+nxnative at `131bd013` (read 2026-11-22) has 215 game folders, 52 more than at `034e91a8`. 56 folders got a module
 now: the 51 new ones that hold a `game.tsv`, and the five that were left out before for their graphics API (Digimon
 Story Cyber Sleuth, Well Dweller, Balatro, Super Mario Galaxy and Galaxy 2 are now modules of the graphics families
 `opengl` and `vulkan`). They are made as above, with three differences:
@@ -297,7 +297,7 @@ Story Cyber Sleuth, Well Dweller, Balatro, Super Mario Galaxy and Galaxy 2 are n
   2, Minecraft and Re:ZERO are on Vulkan, and the engine added parts to its Vulkan layer for them that nxkit's does not
   have. Each module names them.
 - The pipeline seeds of the 19 new titles that have recorded rows in `pso_manifest.tsv` were imported by `nxb-seeds
-  import --ref 131bd013 --only <title id>`. The other titles have none in the engine tree: its `pso_manifest.tsv` is
+  import --ref 131bd013 --only <title id>`. The other titles have none in nxnative: its `pso_manifest.tsv` is
   empty until someone records the game on the Mac.
 
 The tests of each module parse its profile and its rules with `nxb-rewrite` and count the rules. The rules of Pokémon

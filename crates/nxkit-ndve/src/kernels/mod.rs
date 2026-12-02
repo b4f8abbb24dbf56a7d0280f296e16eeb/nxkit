@@ -1,5 +1,5 @@
 //! The plan of the movie network: the packed weights, the activation buffers and the dispatches of the kernels in
-//! [`crate::msl::SOURCE`], for the passes 3 to 16 of `docs/plans/ndve-native.md` (section 4).
+//! [`crate::msl::SOURCE`], for the passes 3 to 16 of `docs/design/ndve-native.md` (section 4).
 //!
 //! The layer table below is private on purpose (it repeats section 4 of that document and will be replaced by `net.rs`).
 //!
@@ -32,7 +32,7 @@ pub use ane::{INPUT as ANE_INPUT, OUTPUTS as ANE_OUTPUTS, ane_epilogue};
 use crate::pack::pack_layer;
 use crate::plan::{self, Binding, Buffer, GameResource, Plan, Source, Step};
 
-/// The weight blob of the network: layers 1 to 12 with their biases (`docs/plans/ndve-native.md` section 2).
+/// The weight blob of the network: layers 1 to 12 with their biases (`docs/design/ndve-native.md` section 2).
 const BLOB_BYTES: usize = 0x3c320;
 /// The weights of the resampler's six blocks.
 const RESAMPLER_BYTES: usize = 0x3000;

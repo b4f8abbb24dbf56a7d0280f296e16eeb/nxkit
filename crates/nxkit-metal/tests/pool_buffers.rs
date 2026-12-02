@@ -1,5 +1,5 @@
 //! No-copy buffers over memory that other no-copy buffers cover too: the facts that one buffer per memory pool rests on
-//! (`docs/plans/gpu-buffer-per-pool.md`, B.3 and B.4). Without a Metal device the tests print a message and pass.
+//! (`docs/design/gpu-buffer-per-pool.md`, B.3 and B.4). Without a Metal device the tests print a message and pass.
 //!
 //! `GuestMemory::from_raw` commits the residency set when it makes a buffer and when it drops one. So the creation
 //! times below include one commit each.

@@ -1,8 +1,8 @@
 //! The title module of OCTOPATH TRAVELER II for Nintendo Switch (`0100A3501946E000`).
 //!
-//! The game is update 1.1.1 (v131072) on SDK 12.3.2, graphics NVN. The engine tree names its engine: Unreal Engine
+//! The game is update 1.1.1 (v131072) on SDK 12.3.2, graphics NVN. nxnative names its engine: Unreal Engine
 //! 4.27. The engine family is `unreal` (Unreal Engine 4 and 5). The modules are `main`, `subsdk0` and `sdk`. This
-//! module holds what the engine tree knows of the game.
+//! module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v131072, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -30,7 +30,7 @@ pub static OCTO2: Octo2 = Octo2;
 /// The memory layout and the arguments, checked by nxkit runs from the title screen to the first scene after the
 /// character selection.
 const RUNS: Evidence = Evidence::Recorded {
-    source: "the other values: engine tree dm/games/0100A3501946E000/game.tsv and the defaults of dm/games/game.py at \
+    source: "the other values: nxnative dm/games/0100A3501946E000/game.tsv and the defaults of dm/games/game.py at \
              034e91a8, read 2026-11-12. nxkit runs of 2026-11-22 (issue 51): with the alias region of game.tsv \
              (3200 MiB) the Unreal heap (40 %, 1280 MiB) ran out at the character selection, and a heap of 2 GiB left \
              the engine region too small for an allocation of 832 MiB. An alias region of 4608 MiB (heap 1824 MiB, \
@@ -112,11 +112,11 @@ impl RuntimeHooks for Octo2 {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -191,7 +191,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0") + rules("subsdk1"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

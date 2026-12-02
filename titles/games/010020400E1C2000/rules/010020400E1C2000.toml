@@ -1,6 +1,6 @@
-# nxb rewrite rules of Raging Loop (Switch). Private data: instruction words of game and SDK code.
+# nxb rewrite rules of Raging Loop (Switch). Short instruction words that locate and patch sites in the code. The game itself is not included.
 #
-# Made from the engine tree at 034e91a8 (read 2026-11-12): the build row of v0 and the engine's SDK-wide rules for the
+# Made from nxnative at 034e91a8 (read 2026-11-12): the build row of v0 and the engine's SDK-wide rules for the
 # `sdk` module (12 implementations of the node area of 62 MB and of the 2 MB alignment of large regions).
 #
 # The engine-wide rule of Unity 2018's ThreadedStreamBuffer for `main` (load-acquires after its store-releases) is in
@@ -22,7 +22,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 276
@@ -46,7 +46,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 272
@@ -70,7 +70,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 272
@@ -94,7 +94,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 240
@@ -118,7 +118,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 244
@@ -142,7 +142,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 276
@@ -166,7 +166,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 328
@@ -190,7 +190,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 300
@@ -214,7 +214,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 352
@@ -244,7 +244,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 360
@@ -274,7 +274,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 352
@@ -304,7 +304,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py at 034e91a8, read 2026-11-12"
 
 [[rule.function]]
 size = 388

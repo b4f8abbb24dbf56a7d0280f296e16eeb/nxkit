@@ -1,5 +1,5 @@
 //! The GPU's share of the Neural Engine path (`ndve_ane_quant` and `ndve_ane_epilogue`) against the CPU reference
-//! `nxkit_ndve::ane::epilogue::reference` (steps 1 to 5 of `docs/plans/ndve-ane.md`), on synthetic `final`, `delta` and
+//! `nxkit_ndve::ane::epilogue::reference` (steps 1 to 5 of `docs/design/ndve-ane.md`), on synthetic `final`, `delta` and
 //! dither data (no game data). The tensors are ordinary shared textures here. The IOSurface wrapping is the same
 //! `R16Float` texture. Needs a Metal 4 device, so it is ignored by default:
 //! `cargo test -p nxkit-gpu --test ndve_ane_epilogue -- --ignored --nocapture`.

@@ -1,4 +1,4 @@
-//! The GPU's epilogue of the Neural Engine path on the CPU (`docs/plans/ndve-ane.md`, steps 1 to 5): the reference for
+//! The GPU's epilogue of the Neural Engine path on the CPU (`docs/design/ndve-ane.md`, steps 1 to 5): the reference for
 //! the kernel `ndve_ane_epilogue` and the reader of the game's push block that both use.
 
 use crate::half;
@@ -6,7 +6,7 @@ use crate::half;
 /// Words of the resampler's push block (84 bytes).
 pub const PUSH_WORDS: usize = 21;
 
-/// What the epilogue takes from the game's resampler push block (`docs/plans/ndve-native.md` section 8).
+/// What the epilogue takes from the game's resampler push block (`docs/design/ndve-native.md` section 8).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Epilogue {
     /// Word 10: the size of an output pixel in uv, x.

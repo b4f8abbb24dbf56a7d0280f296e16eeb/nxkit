@@ -62,7 +62,7 @@ pub struct Settings {
     /// `enc_thread`: Metal encoding on its own thread.
     pub enc_thread: bool,
     /// `overlap`: the CPU runs one frame ahead of the GPU. `nvnSyncWait` for the newest frame waits for the one
-    /// before it (`docs/plans/fence-overlap.md`).
+    /// before it (`docs/design/fence-overlap.md`).
     pub overlap: bool,
     /// `rec_lock`: the end of each recording takes the lock of the front end to invalidate its caches. `false` leaves
     /// that to the next lock, so game threads that end recordings do not wait for a flush that holds the lock

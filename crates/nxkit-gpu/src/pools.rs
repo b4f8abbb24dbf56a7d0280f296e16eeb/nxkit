@@ -7,7 +7,7 @@
 //! (copy on write), so the encode threads read a snapshot without a lock.
 //!
 //! The logic is generic over the backing `B` (the Metal buffer in production, a fake in the tests). Nothing here
-//! needs a GPU. `docs/plans/gpu-buffer-per-pool.md` has the design (B.2, B.4, B.6, B.9).
+//! needs a GPU. `docs/design/gpu-buffer-per-pool.md` has the design (B.2, B.4, B.6, B.9).
 //!
 //! Two kinds of range appear. A pool has a guest range `[start, end)` that the game gave. Its buffer covers the same
 //! range rounded out to [`PAGE`]. Neighbouring pools that are 4 KiB aligned share a rounded page, so their buffers

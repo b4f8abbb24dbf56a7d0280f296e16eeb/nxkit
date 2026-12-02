@@ -1,6 +1,6 @@
 //! The checks that a game runs one of the networks of this crate.
 //!
-//! As in section 9 of `docs/plans/ndsr-native.md`: the shader key of a network dispatch ([`find`]) and the weight bytes
+//! As in section 9 of `docs/design/ndsr-native.md`: the shader key of a network dispatch ([`find`]) and the weight bytes
 //! bound to it ([`weights_ok`]). The sizes and formats are checked by the caller, which sees the textures.
 
 use crate::net::{NETS, Net};

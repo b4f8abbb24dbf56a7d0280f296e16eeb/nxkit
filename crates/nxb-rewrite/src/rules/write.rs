@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use super::{item_text, quote, sym_text};
 use crate::patches::{FsOp, PatchTable};
 
-const HEADER: &str = "# nxb rewrite rules (generated from the engine's patch files). Private data: instruction words of game code.\n";
+const HEADER: &str = "# nxb rewrite rules (generated from the engine's patch files). Short instruction words that locate and patch sites in the code. The game itself is not included.\n";
 
 fn list(v: &[String]) -> String {
     format!(

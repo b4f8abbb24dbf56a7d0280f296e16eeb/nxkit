@@ -1,6 +1,6 @@
 //! The 52 network programs of the NDSR packs as a table.
 //!
-//! Everything here is read from the packs and the shader map (V in `docs/plans/ndsr-native.md`, sections 3 to 5 and
+//! Everything here is read from the packs and the shader map (V in `docs/design/ndsr-native.md`, sections 3 to 5 and
 //! 7.4): the key of the program, the pack it sits in, the ratio and the tile of its config, the weight blob it reads and
 //! the blob's SHA-256. For the vr programs it also holds the immediates the bit-exact path needs (the ratio bits and the
 //! cell-offset constants of section 7.4). The order of [`NETS`] is the order of the programs in their pack, so a test

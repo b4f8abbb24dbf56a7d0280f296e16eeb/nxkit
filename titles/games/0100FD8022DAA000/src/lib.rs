@@ -1,8 +1,8 @@
 //! The title module of Super Mario Galaxy 2 for Nintendo Switch (`0100FD8022DAA000`).
 //!
-//! The game is update 1.4.0 (v393216) on SDK 18.3.5, graphics Vulkan. The engine tree names its engine: NERD's Hagi Wii
+//! The game is update 1.4.0 (v393216) on SDK 18.3.5, graphics Vulkan. nxnative names its engine: NERD's Hagi Wii
 //! layer (recompiled PowerPC). The engine family is `hagi` (NERD's Hagi Wii layer). The modules are `main`, `subsdk0`
-//! and `sdk`. This module holds what the engine tree knows of the game.
+//! and `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v393216, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The game has no NVN
@@ -31,7 +31,7 @@ pub struct Smg2;
 pub static SMG2: Smg2 = Smg2;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0100FD8022DAA000/game.tsv and the defaults of dm/games/game.py at 131bd013",
+    source: "nxnative dm/games/0100FD8022DAA000/game.tsv and the defaults of dm/games/game.py at 131bd013",
     read: "2026-11-22",
 };
 
@@ -100,11 +100,11 @@ impl RuntimeHooks for Smg2 {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Vulkan,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

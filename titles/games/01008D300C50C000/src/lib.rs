@@ -1,9 +1,9 @@
 //! The title module of Super Nintendo Entertainment System – Nintendo Classics for Nintendo Switch
 //! (`01008D300C50C000`).
 //!
-//! The game is update 6.0.0 (v1966080) on SDK 20.5.21, graphics NVN. The engine tree names its engine: Nintendo's own
+//! The game is update 6.0.0 (v1966080) on SDK 20.5.21, graphics NVN. nxnative names its engine: Nintendo's own
 //! SNES emulator (Lua UI). The engine family is `snes-online` (Nintendo's SNES emulator (Nintendo Classics)). The
-//! modules are `main`, `subsdk0` and `sdk`. This module holds what the engine tree knows of the game.
+//! modules are `main`, `subsdk0` and `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v1966080, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -29,7 +29,7 @@ pub struct Snesnc;
 pub static SNESNC: Snesnc = Snesnc;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/01008D300C50C000/game.tsv and the defaults of dm/games/game.py at 131bd013",
+    source: "nxnative dm/games/01008D300C50C000/game.tsv and the defaults of dm/games/game.py at 131bd013",
     read: "2026-11-22",
 };
 
@@ -101,11 +101,11 @@ impl RuntimeHooks for Snesnc {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

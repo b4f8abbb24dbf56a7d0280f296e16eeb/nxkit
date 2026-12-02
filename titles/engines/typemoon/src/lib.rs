@@ -3,7 +3,7 @@
 //! A fact goes here when every game on the engine shows it. A fact of one game, or of one version of the engine, stays
 //! in the title module, which states the version.
 //!
-//! The engine tree does not name the engine. The family is named after the developer of the game. A record of the
+//! nxnative does not name the engine. The family is named after the developer of the game. A record of the
 //! engine's name replaces it.
 //!
 //! The family holds no fact yet. It is the place for one, so that a fact found on one game of the engine is not kept in

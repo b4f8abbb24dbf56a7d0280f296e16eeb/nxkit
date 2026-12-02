@@ -98,7 +98,7 @@ and shared APIs. The designs set the behavior.
 
 ## Part 3: runtime decisions
 
-These decisions are for the nxkit host, which runs a game with no other host. The plan is [plans/nxkit-host.md](plans/nxkit-host.md).
+These decisions are for the nxkit host, which runs a game with no other host. The plan is [design/nxkit-host.md](design/nxkit-host.md).
 
 | # | decision | cause |
 |---|---|---|

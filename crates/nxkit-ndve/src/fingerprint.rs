@@ -1,6 +1,6 @@
 //! The checks that a game runs exactly the network of this crate.
 //!
-//! Two checks, as in section 11 of `docs/plans/ndve-native.md`: the sequence of shader keys of a frame's dispatches
+//! Two checks, as in section 11 of `docs/design/ndve-native.md`: the sequence of shader keys of a frame's dispatches
 //! ([`matches()`]) and the weight bytes bound to them ([`weights_ok`]). The picture sizes are checked by the caller, which
 //! sees the textures.
 

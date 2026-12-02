@@ -1,7 +1,7 @@
-# nxb rewrite rules of Super Mario Bros. Wonder (Switch). Private data: instruction words of SDK code.
+# nxb rewrite rules of Super Mario Bros. Wonder (Switch). Short instruction words that locate and patch sites in the code. The game itself is not included.
 #
 # The build row of update 1.2.1 (v327680) and the engine's two SDK-wide rules for the `sdk` module. The game has no
-# code patch of its own: the engine tree has no patches.py for it, and its README says "No game-specific executable
+# code patch of its own: nxnative has no patches.py for it, and its README says "No game-specific executable
 # cuts". The README says that the SDK-wide rules cut the game's sdk builds (3053b229 v0, e4bd58ca 1.2.1): the node area
 # and the 2 MB alignment of large regions. Its 5 GB guest layout (a 2.875 GB alias region for 1.75 GB of virtual
 # address memory) was measured with them. Without them the AddressRegionManager keeps a 1 GB node area at the start of
@@ -23,7 +23,7 @@ kind = "match"
 module = "sdk"
 name = "AddressRegionManager node area 1 GB → 62 MB"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py and dm/games/010015100B514000/README.md at b91cb749, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py and dm/games/010015100B514000/README.md at b91cb749, read 2026-11-12"
 
 [[rule.function]]
 size = 240
@@ -47,7 +47,7 @@ kind = "match"
 module = "sdk"
 name = "AllocateAddressRegion: regions of 4 MB and more aligned to 2 MB, as SDK 20"
 multi = false
-evidence = "engine tree dm/tools/sdk_patches.py and dm/games/010015100B514000/README.md at b91cb749, read 2026-11-12"
+evidence = "nxnative dm/tools/sdk_patches.py and dm/games/010015100B514000/README.md at b91cb749, read 2026-11-12"
 
 [[rule.function]]
 size = 388

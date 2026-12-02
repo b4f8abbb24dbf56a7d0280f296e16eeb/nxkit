@@ -1,5 +1,5 @@
 //! The plan of the network: the packed weights and the one dispatch of the kernel in [`crate::msl::SOURCE`], for the
-//! network program of `docs/plans/ndsr-native.md` section 7 (stage 1 of `docs/plans/ndsr-impl.md`: the SMAA passes stay
+//! network program of `docs/design/ndsr-native.md` section 7 (stage 1 of `docs/design/ndsr-impl.md`: the SMAA passes stay
 //! the game's).
 //!
 //! There is one kernel per network program of the vr pack: five input scales (`in` = 10, 8, 7, 6, 4 of the 12-pixel
@@ -12,7 +12,7 @@
 //! the input size.
 //!
 //! The vr_light programs have kernels of their own ([`light`], section 15 of the notes). The agl_ndsr input (f32 luma,
-//! graphics SMAA) is open, see the end of `docs/plans/ndsr-native.md` section 13.
+//! graphics SMAA) is open, see the end of `docs/design/ndsr-native.md` section 13.
 
 use crate::net::{Net, Pack};
 use crate::pack;

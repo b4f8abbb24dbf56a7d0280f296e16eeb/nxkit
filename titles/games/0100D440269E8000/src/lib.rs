@@ -1,6 +1,6 @@
 //! The title module of Farming Simulator 26: Nintendo Switch Edition for Nintendo Switch (`0100D440269E8000`).
 //!
-//! The game is update 1.0.1.0 (v65536) on SDK 20.5.4, graphics NVN. The engine tree names its engine: GIANTS Engine.
+//! The game is update 1.0.1.0 (v65536) on SDK 20.5.4, graphics NVN. nxnative names its engine: GIANTS Engine.
 //! The engine family is `giants` (GIANTS Engine). The modules are `main` and `sdk`. This module holds what the engine
 //! tree knows of the game.
 //!
@@ -28,7 +28,7 @@ pub struct Fs26;
 pub static FS26: Fs26 = Fs26;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0100D440269E8000/game.tsv and the defaults of dm/games/game.py at 131bd013",
+    source: "nxnative dm/games/0100D440269E8000/game.tsv and the defaults of dm/games/game.py at 131bd013",
     read: "2026-11-22",
 };
 
@@ -95,11 +95,11 @@ impl RuntimeHooks for Fs26 {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(rules("main"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

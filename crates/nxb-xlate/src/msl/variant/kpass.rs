@@ -1,4 +1,4 @@
-//! Kernel-pass (`_bk`) compute libraries for vertex and fragment stages (`docs/plans/kernel-passes.md`).
+//! Kernel-pass (`_bk`) compute libraries for vertex and fragment stages (`docs/design/kernel-passes.md`).
 //!
 //! Decoupled 2-stage compute execution eliminates `(vs, fs)` pair combinatorics:
 //! - A vertex shader's `_bk` library emits `kernel void main0_kp(...)` that evaluates `3..=6` vertices (using

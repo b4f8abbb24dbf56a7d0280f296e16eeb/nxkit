@@ -23,14 +23,14 @@ Two parts do not give the same output as Apple's tools. The MSL of the Rust tran
 | 13 | [contributing-architecture.md](contributing-architecture.md) | rules for contributors |
 | 14 | [research/](research/README.md) | short notes on the studies behind the design |
 | 15 | [analysis/oot-open-issues.md](analysis/oot-open-issues.md) | the cause of three defects of one title on Apple GPUs |
-| 16 | [plans/runtime-hooks.md](plans/runtime-hooks.md) | the plan for runtime hooks and the nxkit runtime, with owners |
+| 16 | [design/runtime-hooks.md](design/runtime-hooks.md) | the plan for runtime hooks and the nxkit runtime, with owners |
 | 17 | [diagnostics.md](diagnostics.md) | the opt-in diagnostics of the GPU path (`NXKIT_DIAG`, knobs) and the render health report |
 | 18 | [pacing.md](pacing.md) | the refresh rate of the screen, the ticks per game frame, the display mode switch, timed presents, VRR, the pace profiles and the GPU clock |
 | 19 | [nxkit-gpu.md](nxkit-gpu.md) | the frame encoder: pipelines (specialization, background builds, runtime cache, vertex pulling), native replacements, the Neural Engine offload, memory |
-| 20 | [plans/ndve-native.md](plans/ndve-native.md), [plans/ndve-impl.md](plans/ndve-impl.md) | the movie network NDVE run natively: what it is, the implementation and the kernel times |
-| 21 | [plans/ndve-ane.md](plans/ndve-ane.md) | NDVE on the Neural Engine: the model, decode-time feeding, picture matching |
-| 22 | [plans/ndsr-native.md](plans/ndsr-native.md), [plans/ndsr-impl.md](plans/ndsr-impl.md) | the agl upscaler NDSR run natively |
-| 23 | [plans/pipelines-at-build-time.md](plans/pipelines-at-build-time.md), [plans/pipeline-prewarm.md](plans/pipeline-prewarm.md) | every render pipeline from the archive: vertex pulling, specialization, the runtime cache |
+| 20 | [design/ndve-native.md](design/ndve-native.md), [design/ndve-impl.md](design/ndve-impl.md) | the movie network NDVE run natively: what it is, the implementation and the kernel times |
+| 21 | [design/ndve-ane.md](design/ndve-ane.md) | NDVE on the Neural Engine: the model, decode-time feeding, picture matching |
+| 22 | [design/ndsr-native.md](design/ndsr-native.md), [design/ndsr-impl.md](design/ndsr-impl.md) | the agl upscaler NDSR run natively |
+| 23 | [design/pipelines-at-build-time.md](design/pipelines-at-build-time.md), [design/pipeline-prewarm.md](design/pipeline-prewarm.md) | every render pipeline from the archive: vertex pulling, specialization, the runtime cache |
 
 ## Data
 

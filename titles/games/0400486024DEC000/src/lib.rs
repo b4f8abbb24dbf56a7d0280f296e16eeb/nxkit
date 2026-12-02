@@ -17,7 +17,7 @@
 //! and `fps_max 120`.
 //!
 //! The upscaler choice has no answer yet, so the core default applies. The seed list for the prepare step is
-//! `pso_manifest.tsv` in the engine tree `dm/games/0400486024DEC000/`.
+//! `pso_manifest.tsv` in nxnative `dm/games/0400486024DEC000/`.
 
 use nxtitle::{
     BuildHooks, Evidence, Fact, GraphicsApi, Memory, Need, PaceProfile, Pacing, PresentInterval,
@@ -34,17 +34,17 @@ pub struct Oot;
 pub static OOT: Oot = Oot;
 
 const README: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0400486024DEC000/README.md at c8bfa161",
+    source: "nxnative dm/games/0400486024DEC000/README.md at c8bfa161",
     read: "2026-11-07",
 };
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0400486024DEC000/game.tsv at 37f076a52168dadc86c679f483ae2e58519b3f7b",
+    source: "nxnative dm/games/0400486024DEC000/game.tsv at 37f076a52168dadc86c679f483ae2e58519b3f7b",
     read: "2026-11-08",
 };
 
 const PATCHES_PY: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0400486024DEC000/patches.py at 37f076a52168dadc86c679f483ae2e58519b3f7b",
+    source: "nxnative dm/games/0400486024DEC000/patches.py at 37f076a52168dadc86c679f483ae2e58519b3f7b",
     read: "2026-11-08",
 };
 
@@ -260,11 +260,11 @@ impl RuntimeHooks for Oot {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -335,7 +335,7 @@ mod tests {
         assert!(text.contains("scope = \"0400486024DEC000\""));
         assert_eq!(text.matches("[[rule]]").count(), 1);
         assert_eq!(text.matches("kind = \"frame-step\"").count(), 1);
-        assert_eq!(text.matches("evidence = \"engine tree ").count(), 1);
+        assert_eq!(text.matches("evidence = \"nxnative ").count(), 1);
         assert!(text.contains("build = \"e0f3ccfaf50065ae4ea01eb5aeb13b1a\""));
     }
 

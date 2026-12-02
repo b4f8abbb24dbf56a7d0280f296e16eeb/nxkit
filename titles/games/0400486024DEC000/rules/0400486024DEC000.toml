@@ -1,4 +1,4 @@
-# nxb rewrite rules of The Legend of Zelda: Ocarina of Time (Switch 2). Private data: instruction words of game code.
+# nxb rewrite rules of The Legend of Zelda: Ocarina of Time (Switch 2). Short instruction words that locate and patch sites in the code. The game itself is not included.
 #
 # The frame ratio stub of `MATCH_FRAME_STEP` in patches.py, as steps for main build e0f3ccfaf50065ae4ea01eb5aeb13b1a
 # (v131072). The function is at main+0x6e6be0, the division `fdiv s8,s1,s0` at +0xe4 (main+0x6e6cc4). The stub
@@ -25,7 +25,7 @@ binding = "build"
 kind = "frame-step"
 build = "e0f3ccfaf50065ae4ea01eb5aeb13b1a"
 why = "frame ratio from the host's step"
-evidence = "engine tree dm/games/0400486024DEC000/patches.py at 37f076a52168dadc86c679f483ae2e58519b3f7b, read 2026-11-08"
+evidence = "nxnative dm/games/0400486024DEC000/patches.py at 37f076a52168dadc86c679f483ae2e58519b3f7b, read 2026-11-08"
 
 [[rule.step]]
 op = "label"

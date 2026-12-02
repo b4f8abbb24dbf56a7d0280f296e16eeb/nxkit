@@ -1,8 +1,8 @@
 //! The title module of SteamWorld Heist II for Nintendo Switch (`010089C01E9CA000`).
 //!
-//! The game is update 1.5.1 (v262144) on SDK 17.5.6, graphics NVN. The engine tree names its engine: Thunderful's own
+//! The game is update 1.5.1 (v262144) on SDK 17.5.6, graphics NVN. nxnative names its engine: Thunderful's own
 //! engine (SteamWorld). The engine family is `steamworld` (Image & Form's / Thunderful's SteamWorld engine). The
-//! modules are `main`, `subsdk0` and `sdk`. This module holds what the engine tree knows of the game.
+//! modules are `main`, `subsdk0` and `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v262144, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -28,7 +28,7 @@ pub struct Swheist2;
 pub static SWHEIST2: Swheist2 = Swheist2;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/010089C01E9CA000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
+    source: "nxnative dm/games/010089C01E9CA000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
     read: "2026-11-12",
 };
 
@@ -97,11 +97,11 @@ impl RuntimeHooks for Swheist2 {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0") + rules("subsdk1"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

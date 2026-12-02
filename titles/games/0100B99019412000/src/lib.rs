@@ -1,8 +1,8 @@
 //! The title module of Mario vs. Donkey Kong for Nintendo Switch (`0100B99019412000`).
 //!
-//! The game is update 1.0.1 (v65536) on SDK 15.3.0, graphics NVN. The engine tree names its engine: Nintendo (sead /
+//! The game is update 1.0.1 (v65536) on SDK 15.3.0, graphics NVN. nxnative names its engine: Nintendo (sead /
 //! agl / gsys). What every game of that engine shares is in the family `agl`. The modules are `main`, `subsdk0` and
-//! `sdk`. This module holds what the engine tree knows of the game.
+//! `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v65536, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -27,7 +27,7 @@ pub struct Mvdk;
 pub static MVDK: Mvdk = Mvdk;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0100B99019412000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
+    source: "nxnative dm/games/0100B99019412000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
     read: "2026-11-12",
 };
 
@@ -104,11 +104,11 @@ impl RuntimeHooks for Mvdk {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -122,7 +122,7 @@ impl Title for Mvdk {
         "Mario vs. Donkey Kong"
     }
 
-    /// The engine tree names the engine: Nintendo (sead / agl / gsys).
+    /// nxnative names the engine: Nintendo (sead / agl / gsys).
     fn engine(&self) -> &'static str {
         "agl"
     }
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0") + rules("subsdk1"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

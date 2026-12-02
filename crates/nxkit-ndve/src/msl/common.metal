@@ -1,4 +1,4 @@
-// nn::ndve's movie network (docs/plans/ndve-native.md) as Metal kernels for Apple GPUs.
+// nn::ndve's movie network (docs/design/ndve-native.md) as Metal kernels for Apple GPUs.
 //
 // Arithmetic (ndve-native.md sections 5 to 8): every HMMA.16816.F16 of the game is a K = 16 step whose result D is
 // rounded to f16 before the next step. Here a step is two simdgroup 8x8x8 products on an f32 accumulator, then the

@@ -1,4 +1,4 @@
-// agl's NDSR upscaler (docs/plans/ndsr-native.md) as a Metal kernel for Apple GPUs.
+// agl's NDSR upscaler (docs/design/ndsr-native.md) as a Metal kernel for Apple GPUs.
 //
 // The arithmetic pieces are those of nn::ndve's resampler (crates/nxkit-ndve/src/msl/common.metal, copied: a kernel
 // source is one text per crate): every HMMA.16816.F16 of the game is a K = 16 step whose result is rounded to f16 before

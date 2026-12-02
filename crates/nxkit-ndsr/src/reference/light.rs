@@ -1,4 +1,4 @@
-//! The vr_light network programs (`docs/plans/ndsr-native.md` section 15): a port of the Python model `refl.py`,
+//! The vr_light network programs (`docs/design/ndsr-native.md` section 15): a port of the Python model `refl.py`,
 //! step for step. The model equals a lane-exact emulation of the game's SASS on every output pixel of 12 threadgroups
 //! per program, for all 15 programs (V emulated).
 //!

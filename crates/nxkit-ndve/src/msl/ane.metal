@@ -1,6 +1,6 @@
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The Neural Engine path (docs/plans/ndve-ane.md). The model takes the picture as planar f16, which the host writes from
+// The Neural Engine path (docs/design/ndve-ane.md). The model takes the picture as planar f16, which the host writes from
 // the decoded picture, and gives `final` and `delta`; these two kernels are the GPU's share. The tensors are R16Float
 // textures over IOSurfaces: a tensor [1, C, H, W] is W wide and C * H rows high, plane c at rows c * H .. c * H + H - 1.
 // ---------------------------------------------------------------------------------------------------------------------

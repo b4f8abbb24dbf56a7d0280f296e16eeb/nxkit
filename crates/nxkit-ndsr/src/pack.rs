@@ -1,6 +1,6 @@
 //! The weights of the network in the layout the kernel reads.
 //!
-//! One layout serves every pack (`docs/plans/ndsr-native.md` section 8.3): the canonical one, which is agl_ndsr's and
+//! One layout serves every pack (`docs/design/ndsr-native.md` section 8.3): the canonical one, which is agl_ndsr's and
 //! `nn::ndve`'s resampler's. A layer is 1024 halves, `[W1_0, W1_1, W2_0, W2_1]` of 256 halves each, as 8x8 row-major
 //! tiles ready for `simdgroup_load` with a row stride of 8:
 //!

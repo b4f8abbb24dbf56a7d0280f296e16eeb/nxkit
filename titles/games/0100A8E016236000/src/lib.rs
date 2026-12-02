@@ -1,8 +1,8 @@
 //! The title module of Kirby's Dream Buffet for Nintendo Switch (`0100A8E016236000`).
 //!
-//! The game is update 1.0.0 (v0) on SDK 13.3.0, graphics NVN. The engine tree names its engine: HAL Laboratory's engine
+//! The game is update 1.0.0 (v0) on SDK 13.3.0, graphics NVN. nxnative names its engine: HAL Laboratory's engine
 //! (Basil, NintendoWare). The engine family is `hal` (HAL Laboratory's engine). The modules are `main`, `subsdk0` and
-//! `sdk`. This module holds what the engine tree knows of the game.
+//! `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v0, the shader
 //! split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is not a
@@ -29,7 +29,7 @@ pub struct Kirbydb;
 pub static KIRBYDB: Kirbydb = Kirbydb;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0100A8E016236000/game.tsv and the defaults of dm/games/game.py at 131bd013",
+    source: "nxnative dm/games/0100A8E016236000/game.tsv and the defaults of dm/games/game.py at 131bd013",
     read: "2026-11-22",
 };
 
@@ -97,11 +97,11 @@ impl RuntimeHooks for Kirbydb {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

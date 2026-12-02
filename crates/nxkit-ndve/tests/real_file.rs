@@ -1,4 +1,4 @@
-//! Checks the offsets and hashes of `docs/plans/ndve-native.md` against the real decompressed file.
+//! Checks the offsets and hashes of `docs/design/ndve-native.md` against the real decompressed file.
 //! Skipped unless `NXKIT_NDVE_DAT` names the file.
 
 use nxb_model::{sha256, to_hex};

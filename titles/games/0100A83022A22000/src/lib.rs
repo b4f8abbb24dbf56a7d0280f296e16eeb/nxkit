@@ -1,8 +1,8 @@
 //! The title module of Absolum for Nintendo Switch (`0100A83022A22000`).
 //!
-//! The game is update 1.1.2 (v458752) on SDK 18.3.2, graphics NVN. The engine tree names its engine: FNA / .NET
+//! The game is update 1.1.2 (v458752) on SDK 18.3.2, graphics NVN. nxnative names its engine: FNA / .NET
 //! NativeAOT (FNA3D's NVN driver). The engine family is `fna` (FNA). The modules are `main`, `subsdk2` and `sdk`. This
-//! module holds what the engine tree knows of the game.
+//! module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v458752, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -28,7 +28,7 @@ pub struct Absolum;
 pub static ABSOLUM: Absolum = Absolum;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0100A83022A22000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
+    source: "nxnative dm/games/0100A83022A22000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
     read: "2026-11-12",
 };
 
@@ -102,11 +102,11 @@ impl RuntimeHooks for Absolum {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0") + rules("subsdk1"), 0);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

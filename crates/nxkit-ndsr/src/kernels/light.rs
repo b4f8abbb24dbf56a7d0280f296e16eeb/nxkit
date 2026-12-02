@@ -1,4 +1,4 @@
-//! The plan of a vr_light network program (`docs/plans/ndsr-native.md` section 15): the packed weights and one dispatch
+//! The plan of a vr_light network program (`docs/design/ndsr-native.md` section 15): the packed weights and one dispatch
 //! of a kernel of `ndsr_light.metal`.
 //!
 //! There is one kernel per program of the pack: seven ratios (1.2, 4/3, 1.5, 12/7, 2, 2.4, 3), two programs each (A

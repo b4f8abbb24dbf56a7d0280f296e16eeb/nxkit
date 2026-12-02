@@ -261,7 +261,7 @@ Cost: a shard has the libraries of its batches again. The merged archive holds a
 
 ## The runtime pipeline cache
 
-The archive of the build holds one unspecialized pipeline for each shader pair. A pipeline of a draw is the pair with a colour state, so the host specializes or compiles it while the title plays. The host keeps what it made, so a later start does not make it again (plan: `docs/plans/pipeline-prewarm.md`). The build does not change and nothing is rebuilt after playing.
+The archive of the build holds one unspecialized pipeline for each shader pair. A pipeline of a draw is the pair with a colour state, so the host specializes or compiles it while the title plays. The host keeps what it made, so a later start does not make it again (plan: `docs/design/pipeline-prewarm.md`). The build does not change and nothing is rebuilt after playing.
 
 Where: `<root>/pipecache/`. `<root>` is the run folder when the host can write there, else `~/Library/Caches/nxkit/<title id>/` (`NXKIT_PIPELINE_CACHE_DIR` names another one). The archives are in `id-<identity>/`. The identity hashes the app build (`game.json`, `pipelines/index.nxpi`, the single archive's size and time, the time of `shaders/`), the key scheme (`KEY_SCHEME` in `nxkit-gpu/src/pipelines/keys.rs`), the macOS build and the GPU name. The host executable is not in it: a new host build with the same key scheme keeps the archives and the list. The scheme is raised when the key of a pipeline changes for the same description (the pinned tests in `keys/tests.rs` fail then). A folder of another identity is removed at the start, with its archives (they hold binaries of the old app build).
 

@@ -3,7 +3,7 @@
 //! It is slow on purpose and meant for tests and diagnostics: the Metal kernels are checked against it layer by layer.
 //! Every layer is a function of its own (input tensor, weights bytes, bias bytes, output tensor), and [`run_chain`]
 //! strings them together from NV12 planes to the RGBA8 output. The numbers of the arithmetic come from
-//! `docs/plans/ndve-native.md`. Sections are named where it matters.
+//! `docs/design/ndve-native.md`. Sections are named where it matters.
 //!
 //! # Tensors and weights
 //!

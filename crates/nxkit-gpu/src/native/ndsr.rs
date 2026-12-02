@@ -6,8 +6,8 @@
 //! each size gets its own plan in the cache of [`crate::native`] and a size that comes back costs nothing.
 //!
 //! The run is one dispatch, the network. The three SMAA dispatches before it stay the game's own. The capture
-//! (`NXKIT_DIAG=ndsr`) lists them so that `docs/plans/ndsr-native.md` section 10 can be filled from one log. The numbers
-//! come from `docs/plans/ndsr-native.md` sections 4, 6 and 7.9. A wrong guess makes the run fall back to the game's
+//! (`NXKIT_DIAG=ndsr`) lists them so that `docs/design/ndsr-native.md` section 10 can be filled from one log. The numbers
+//! come from `docs/design/ndsr-native.md` sections 4, 6 and 7.9. A wrong guess makes the run fall back to the game's
 //! dispatch (`ndsr.fallback`), never a wrong picture. `NXKIT_NDSR=0` turns the network off, `NXKIT_NDSR_COMPARE=1` runs
 //! both on a sampled frame and prints the largest difference per channel.
 

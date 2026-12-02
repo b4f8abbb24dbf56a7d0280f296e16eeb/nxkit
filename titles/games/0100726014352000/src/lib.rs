@@ -1,8 +1,8 @@
 //! The title module of Diablo II: Resurrected for Nintendo Switch (`0100726014352000`).
 //!
-//! The game is update 1.0.34.0 (v2228224) on SDK 11.4.3, graphics NVN. The engine tree names its engine: Blizzard's D2R
+//! The game is update 1.0.34.0 (v2228224) on SDK 11.4.3, graphics NVN. nxnative names its engine: Blizzard's D2R
 //! engine, FMOD. The engine family is `blizzard-d2r` (Blizzard's D2R engine). The modules are `main`, `subsdk0` and
-//! `sdk`. This module holds what the engine tree knows of the game.
+//! `sdk`. This module holds what nxnative knows of the game.
 //!
 //! The game builds without the engine ([`BuildHooks::standalone`]): the module holds the build IDs of v2228224, the
 //! shader split settings, the romfs marker and the run settings of the engine's `game.tsv`. The NVN function list is
@@ -28,7 +28,7 @@ pub struct D2r;
 pub static D2R: D2r = D2r;
 
 const GAME_TSV: Evidence = Evidence::Recorded {
-    source: "engine tree dm/games/0100726014352000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
+    source: "nxnative dm/games/0100726014352000/game.tsv and the defaults of dm/games/game.py at 034e91a8",
     read: "2026-11-12",
 };
 
@@ -99,11 +99,11 @@ impl RuntimeHooks for D2r {
     }
 }
 
-/// The graphics API of the game, as the games table of the engine tree names it.
+/// The graphics API of the game, as the games table of nxnative names it.
 const GRAPHICS: Fact<GraphicsApi> = Fact::new(
     GraphicsApi::Nvn,
     Evidence::Recorded {
-        source: "engine tree dm/games/README.md at 131bd013: the Graphics column of the games table",
+        source: "nxnative dm/games/README.md at 131bd013: the Graphics column of the games table",
         read: "2026-11-22",
     },
 );
@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(rules("main") + rules("subsdk0") + rules("subsdk1"), 1);
         assert!(t.frame.is_empty());
         assert_eq!(
-            text.matches("evidence = \"engine tree ").count(),
+            text.matches("evidence = \"nxnative ").count(),
             text.matches("[[rule]]").count()
         );
     }

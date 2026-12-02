@@ -3,7 +3,7 @@
 //! Switch 2 games that use the SDK's NDSR library (agl in Breath of the Wild's Switch 2 Edition, `nn::ndve`'s sibling)
 //! upscale the picture with a small neural network chosen by the dynamic resolution. This crate holds what it takes to
 //! run the same network with kernels written for Apple GPUs, and to check that a game runs exactly this network.
-//! Refer to `docs/plans/ndsr-native.md` for the network and `docs/plans/ndsr-impl.md` for the plan.
+//! Refer to `docs/design/ndsr-native.md` for the network and `docs/design/ndsr-impl.md` for the plan.
 //!
 //! The crate is pure Rust and uses only `std` (and `nxb-model` for SHA-256). It does no I/O and has no Metal code:
 //! `nxkit-gpu` finds the network with [`fingerprint`] and encodes the [`plan::Plan`] of [`kernels`].

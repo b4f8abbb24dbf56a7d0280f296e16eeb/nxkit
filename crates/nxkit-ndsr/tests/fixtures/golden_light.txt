@@ -1,4 +1,4 @@
-# golden values of refl.py (docs/plans/ndsr-native.md section 15) on the synthetic texture and blob; see reference/light.rs
+# golden values of refl.py (docs/design/ndsr-native.md section 15) on the synthetic texture and blob; see reference/light.rs
 case fa3033d05c0a41d6 0 0 100 70 130 92 5 2 3f800000 3f800000 00000000 00000000 40200000
 pixels 2048 44eaefa2943733745c06da4e8aca4bdd1bb4a4904e4f11e812601bad40a0569d
 grid 64 32 c5bde9a1937725e2013a67f5393051963926ca72a221658250f42d2dce97b637

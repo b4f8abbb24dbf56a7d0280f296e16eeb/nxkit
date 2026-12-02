@@ -47,7 +47,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## nxnative
 
 Parts of nxkit are ported or derived from nxnative (https://github.com/seedds/nxnative). nxnative is published under the MIT
-licence, Copyright (c) 2026 seedds. This is the full notice of the licence. It applies to all the parts listed below:
+licence, Copyright (c) 2026 seedds. This is the full notice of the licence. It applies to all the parts listed below.
+
+Source comments and title modules name the nxnative revision that a value comes from, for example "nxnative dm/tools/sdk_patches.py at 034e91a8". The hex number is a commit of the nxnative repository.
+
+The licence text:
 
 ```
 MIT License
