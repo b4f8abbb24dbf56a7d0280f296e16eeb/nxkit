@@ -19,6 +19,7 @@ pub mod aoc;
 pub mod bktr;
 pub mod cache;
 pub mod cli;
+pub mod compressed;
 pub mod error;
 pub mod facts;
 pub mod fileext;

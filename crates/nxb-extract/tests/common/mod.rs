@@ -178,8 +178,14 @@ pub fn pfs0_section(files: &[(String, Vec<u8>)]) -> Section {
     Section { bytes, fs }
 }
 
-/// A RomFS image with the given files directly under the root.
+/// A RomFS image with the given files directly under the root, its tables before the file data.
 fn romfs_image(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    romfs_image_with(files, false)
+}
+
+/// A RomFS image. With `tables_last` the file data starts at 0x200 and the tables come after it, as in the RomFS of a
+/// game.
+fn romfs_image_with(files: &[(&str, Vec<u8>)], tables_last: bool) -> Vec<u8> {
     const NONE: u32 = 0xFFFF_FFFF;
     let mut dirs = vec![0u8; 0x18];
     dirs[4..8].copy_from_slice(&NONE.to_le_bytes());
@@ -211,19 +217,32 @@ fn romfs_image(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let (dh, fh) = (0u32.to_le_bytes(), first.to_le_bytes());
     let mut v = vec![0u8; 0x50];
     v[0..8].copy_from_slice(&0x50u64.to_le_bytes());
-    let mut at = 0x50u64;
+    let base = if tables_last {
+        align(0x200 + data.len(), 0x10) as u64
+    } else {
+        0x50
+    };
+    let mut at = base;
     let mut body = Vec::new();
     let mut put = |v: &mut Vec<u8>, o: usize, t: &[u8]| {
         v[o..o + 8].copy_from_slice(&at.to_le_bytes());
         v[o + 8..o + 16].copy_from_slice(&(t.len() as u64).to_le_bytes());
         body.extend_from_slice(t);
         body.resize(align(body.len(), 4), 0);
-        at = 0x50 + body.len() as u64;
+        at = base + body.len() as u64;
     };
     put(&mut v, 0x8, &dh);
     put(&mut v, 0x18, &dirs);
     put(&mut v, 0x28, &fh);
     put(&mut v, 0x38, &ftab);
+    if tables_last {
+        v[0x48..0x50].copy_from_slice(&0x200u64.to_le_bytes());
+        v.resize(0x200, 0);
+        v.extend_from_slice(&data);
+        v.resize(base as usize, 0);
+        v.extend_from_slice(&body);
+        return v;
+    }
     let dat = align(at as usize, 0x10) as u64;
     v[0x48..0x50].copy_from_slice(&dat.to_le_bytes());
     v.extend_from_slice(&body);
@@ -234,7 +253,129 @@ fn romfs_image(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
 
 /// A RomFS section with an IVFC tree (two stored levels, block size 0x4000).
 pub fn romfs_section(files: &[(&str, Vec<u8>)]) -> Section {
-    let mut data = romfs_image(files);
+    ivfc_section(romfs_image(files))
+}
+
+/// One range of a compressed section: stored as it is, all zeros (nothing stored) or one LZ4 block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Stored {
+    Plain,
+    Zeros,
+    Lz4,
+}
+
+/// A RomFS section with a compression layer above its IVFC tree (FS header 0x178). The RomFS has its tables after the
+/// file data. `ranges` splits the RomFS into consecutive ranges `(virtual size, how it is stored)`, the last range
+/// takes the rest. The checked data level holds the stored ranges, then the compression table (a bucket tree with
+/// 0x18-byte entries). Returns the section and the RomFS image.
+pub fn compressed_romfs_section(
+    files: &[(&str, Vec<u8>)],
+    ranges: &[(usize, Stored)],
+) -> (Section, Vec<u8>) {
+    const NODE: usize = 0x4000;
+    let image = romfs_image_with(files, true);
+    let mut cuts = Vec::new();
+    let mut at = 0usize;
+    for (i, &(size, kind)) in ranges.iter().enumerate() {
+        let end = if i + 1 == ranges.len() {
+            image.len()
+        } else {
+            at + size
+        };
+        assert!(at < end && end <= image.len(), "fixture ranges");
+        cuts.push((at, end, kind));
+        at = end;
+    }
+    let mut stored = Vec::new();
+    let mut entries = Vec::new();
+    for &(start, end, kind) in &cuts {
+        let part = &image[start..end];
+        let phys = stored.len() as u64;
+        let (code, bytes) = match kind {
+            Stored::Plain => (0u8, part.to_vec()),
+            Stored::Zeros => {
+                assert!(part.iter().all(|&b| b == 0), "a zero range has data");
+                (1, Vec::new())
+            }
+            Stored::Lz4 => (3, lz4_block(part)),
+        };
+        let mut e = vec![0u8; 0x18];
+        e[0..8].copy_from_slice(&(start as u64).to_le_bytes());
+        e[8..16].copy_from_slice(&phys.to_le_bytes());
+        e[0x10] = code;
+        e[0x14..0x18].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+        entries.push(e);
+        stored.extend_from_slice(&bytes);
+    }
+    // the bucket tree: an offset node with one entry set, then the entry set
+    let mut table = vec![0u8; 2 * NODE];
+    table[4..8].copy_from_slice(&1u32.to_le_bytes());
+    table[8..16].copy_from_slice(&(image.len() as u64).to_le_bytes());
+    table[NODE + 4..NODE + 8].copy_from_slice(&(entries.len() as u32).to_le_bytes());
+    table[NODE + 8..NODE + 16].copy_from_slice(&(image.len() as u64).to_le_bytes());
+    for (i, e) in entries.iter().enumerate() {
+        let o = NODE + 16 + 0x18 * i;
+        table[o..o + 0x18].copy_from_slice(e);
+    }
+    let table_offset = align(stored.len(), 0x10);
+    stored.resize(table_offset, 0);
+    stored.extend_from_slice(&table);
+    let mut section = ivfc_section(stored);
+    let fs = &mut section.fs;
+    fs[0x178..0x180].copy_from_slice(&(table_offset as u64).to_le_bytes());
+    fs[0x180..0x188].copy_from_slice(&(table.len() as u64).to_le_bytes());
+    fs[0x188..0x18C].copy_from_slice(b"BKTR");
+    fs[0x18C..0x190].copy_from_slice(&1u32.to_le_bytes());
+    fs[0x190..0x194].copy_from_slice(&(entries.len() as u32).to_le_bytes());
+    (section, image)
+}
+
+/// An LZ4 block of `src`: runs of a repeated byte become matches at distance 1, the rest stays literal. The last 12
+/// bytes are literals, as the block format requires.
+pub fn lz4_block(src: &[u8]) -> Vec<u8> {
+    fn length(out: &mut Vec<u8>, mut n: usize) {
+        while n >= 255 {
+            out.push(255);
+            n -= 255;
+        }
+        out.push(n as u8);
+    }
+    fn sequence(out: &mut Vec<u8>, lit: &[u8], matched: Option<usize>) {
+        let ml = matched.map_or(0, |m| m - 4);
+        out.push(((lit.len().min(15) as u8) << 4) | ml.min(15) as u8);
+        if lit.len() >= 15 {
+            length(out, lit.len() - 15);
+        }
+        out.extend_from_slice(lit);
+        if matched.is_some() {
+            out.extend_from_slice(&1u16.to_le_bytes());
+            if ml >= 15 {
+                length(out, ml - 15);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let limit = src.len().saturating_sub(12);
+    let (mut lit, mut i) = (0usize, 1usize);
+    while i < limit {
+        let run = src[i..src.len() - 5]
+            .iter()
+            .take_while(|&&b| b == src[i - 1])
+            .count();
+        if run >= 4 {
+            sequence(&mut out, &src[lit..i], Some(run));
+            i += run;
+            lit = i;
+        } else {
+            i += 1;
+        }
+    }
+    sequence(&mut out, &src[lit..], None);
+    out
+}
+
+/// An IVFC section (two stored levels, block size 0x4000) over the data level `data`.
+pub fn ivfc_section(mut data: Vec<u8>) -> Section {
     data.resize(align(data.len(), 0x4000), 0);
     let hashes: Vec<u8> = data
         .chunks(0x4000)

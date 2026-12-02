@@ -325,9 +325,9 @@ pub fn extract(req: &Request) -> Result<Summary> {
         let mut names = Vec::new();
         if req.allow_damaged {
             // every data block is read once and checked, a file is damaged when a failed block overlaps it
-            fs.fs.scan()?;
+            fs.scan()?;
             for e in plan.entries.iter_mut().filter(|e| !e.dir) {
-                if fs.fs.damaged_in(e.src, e.b) {
+                if fs.damaged_in(e.src, e.b) {
                     e.damaged = true;
                     names.push(String::from_utf8_lossy(&e.path).into_owned());
                 }

@@ -10,7 +10,7 @@ use crate::error::{ExtractError, Result};
 use crate::ivfc::read_sha256_section;
 use crate::keys::KeySet;
 use crate::nca::{ContentType, Nca, read_pfs0, u32le, u64le};
-use crate::storage::{MemStorage, Storage};
+use crate::storage::MemStorage;
 use crate::version::plain_section;
 
 /// Content meta types used here.
@@ -62,7 +62,8 @@ pub fn metas(ks: &KeySet, ncas: &[Nca], cache: &Arc<BlockCache>) -> Result<Vec<C
     for n in ncas.iter().filter(|n| n.content_type == ContentType::Meta) {
         let (sec, fs) = plain_section(ks, n, 0, cache)?;
         let data = MemStorage(read_sha256_section(sec.as_ref(), &fs)?);
-        for e in read_pfs0(&data)? {
+        let data = crate::compressed::layer(Arc::new(data), &fs, cache)?;
+        for e in read_pfs0(data.as_ref())? {
             if e.name.ends_with(".cnmt") {
                 out.push(parse(&data.read_vec(e.offset, e.size as usize)?)?);
             }

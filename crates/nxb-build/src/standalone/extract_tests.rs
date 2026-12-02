@@ -514,3 +514,6 @@ mod encrypted_updates;
 
 #[path = "extract_tests/empty_romfs.rs"]
 mod empty_romfs;
+
+#[path = "extract_tests/compressed_romfs.rs"]
+mod compressed_romfs;

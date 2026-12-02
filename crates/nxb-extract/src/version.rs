@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::bktr::patched_section;
 use crate::cache::BlockCache;
+use crate::compressed::CompressedStorage;
 use crate::error::{ExtractError, Result};
 use crate::ivfc::{IvfcStorage, read_sha256_section};
 use crate::keys::KeySet;
@@ -14,12 +15,64 @@ use crate::storage::{Counter, CtrSection, MemStorage, Storage};
 
 /// The checked RomFS of one version with its tables.
 pub struct VersionFs {
+    /// The RomFS: the checked data level, read through the section's compression layer when it has one.
+    pub fs: Arc<dyn Storage>,
     /// The checked data level.
-    pub fs: Arc<IvfcStorage>,
+    pub checked: Arc<IvfcStorage>,
+    /// The compression layer between `fs` and `checked`, when the section has one.
+    pub compressed: Option<Arc<CompressedStorage>>,
     /// Every entry of its tables.
     pub entries: Vec<RomEntry>,
     /// For an update: the relocation view, to tell which reads come from the base.
     pub indirect: Option<Arc<crate::storage::IndirectStorage>>,
+}
+
+impl VersionFs {
+    /// The RomFS of the checked data level `checked` of a section with the header `fs`, and its tables.
+    fn open(
+        checked: Arc<IvfcStorage>,
+        fs: &crate::nca::FsHeader,
+        cache: &Arc<BlockCache>,
+        indirect: Option<Arc<crate::storage::IndirectStorage>>,
+    ) -> Result<VersionFs> {
+        let compressed = if crate::compressed::exists(fs) {
+            Some(Arc::new(CompressedStorage::open(
+                checked.clone(),
+                fs,
+                cache.clone(),
+            )?))
+        } else {
+            None
+        };
+        let view: Arc<dyn Storage> = match &compressed {
+            Some(c) => c.clone(),
+            None => checked.clone(),
+        };
+        let entries = read_tables(view.as_ref())?;
+        Ok(VersionFs {
+            fs: view,
+            checked,
+            compressed,
+            entries,
+            indirect,
+        })
+    }
+
+    /// Reads (and so checks) the whole data level of a lenient storage. Returns the number of damaged blocks.
+    pub fn scan(&self) -> Result<usize> {
+        self.checked.scan()
+    }
+
+    /// True when a damaged block (found by earlier reads) holds bytes of the RomFS range `[offset, offset + len)`.
+    pub fn damaged_in(&self, offset: u64, len: u64) -> bool {
+        match &self.compressed {
+            None => self.checked.damaged_in(offset, len),
+            Some(c) => c
+                .physical(offset, len)
+                .into_iter()
+                .any(|(o, l)| self.checked.damaged_in(o, l)),
+        }
+    }
 }
 
 /// A section decrypted with its plain counter (or not encrypted).
@@ -89,8 +142,11 @@ pub fn open_romfs_or_empty(
     }
     let update = update.filter(|u| u.sections[u.data_section()].is_some());
     if update.is_none() && base_data.is_none() {
+        let empty = Arc::new(IvfcStorage::empty());
         return Ok(VersionFs {
-            fs: Arc::new(IvfcStorage::empty()),
+            fs: empty.clone(),
+            checked: empty,
+            compressed: None,
             entries: Vec::new(),
             indirect: None,
         });
@@ -112,12 +168,7 @@ pub fn open_romfs_with(
                 ExtractError::Unsupported("program without a data section".into())
             })?;
             let ivfc = Arc::new(IvfcStorage::open_with(data, &fs, lenient)?);
-            let entries = read_tables(ivfc.as_ref())?;
-            Ok(VersionFs {
-                fs: ivfc,
-                entries,
-                indirect: None,
-            })
+            VersionFs::open(ivfc, &fs, cache, None)
         }
         Some(upd) => {
             let (raw, start, fs) = upd.section_view(ks, upd.data_section())?;
@@ -140,12 +191,7 @@ pub fn open_romfs_with(
             let ind = Arc::new(ind);
             let view: Arc<dyn Storage> = ind.clone();
             let ivfc = Arc::new(IvfcStorage::open_with(view, &fs, lenient)?);
-            let entries = read_tables(ivfc.as_ref())?;
-            Ok(VersionFs {
-                fs: ivfc,
-                entries,
-                indirect: Some(ind),
-            })
+            VersionFs::open(ivfc, &fs, cache, Some(ind))
         }
     }
 }
@@ -180,14 +226,14 @@ pub struct Control {
 
 /// Reads the control NCA's RomFS.
 pub fn read_control(ks: &KeySet, ctrl: &Nca, cache: &Arc<BlockCache>) -> Result<Control> {
-    let (data, fs) = plain_section(ks, ctrl, 0, cache)?;
-    let ivfc = IvfcStorage::open(data, &fs)?;
-    let entries = read_tables(&ivfc)?;
-    let nacp = read_file(&ivfc, &entries, "/control.nacp")?
+    let section = plain_section(ks, ctrl, 0, cache)?;
+    let romfs = open_romfs(ks, Some(section), None, cache)?;
+    let (fs, entries) = (romfs.fs.as_ref(), &romfs.entries);
+    let nacp = read_file(fs, entries, "/control.nacp")?
         .ok_or_else(|| ExtractError::format("no /control.nacp"))?;
     let mut icon = None;
     for lang in ICON_LANGS {
-        if let Some(v) = read_file(&ivfc, &entries, &format!("/icon_{lang}.dat"))? {
+        if let Some(v) = read_file(fs, entries, &format!("/icon_{lang}.dat"))? {
             icon = Some((lang, v));
             break;
         }
@@ -203,8 +249,8 @@ pub fn read_exefs(
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let (sec, fs) = plain_section(ks, prog, 0, cache)?;
     let data = read_sha256_section(sec.as_ref(), &fs)?;
-    let mem = MemStorage(data);
-    let list: Vec<PfsEntry> = read_pfs0(&mem)?;
+    let mem = crate::compressed::layer(Arc::new(MemStorage(data)), &fs, cache)?;
+    let list: Vec<PfsEntry> = read_pfs0(mem.as_ref())?;
     // names are checked before any is used as a file name (`ExeFS/<name>`)
     for e in &list {
         crate::safe_path::rel("ExeFS", &e.name, true)?;

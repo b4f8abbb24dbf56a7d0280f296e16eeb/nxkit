@@ -69,6 +69,9 @@ Without `--version`, it takes the newest update. When the package has no base ga
 - **XCI.** The stage reads the secure partition of the game card.
 - **NSZ and XCZ.** The stage decodes the NCZ block streams and the NCZ solid streams with the own zstd decoder.
   The decoder streams the data and has an output limit. The stage needs no external program.
+- **Compressed NCA sections.** A section can have a compression layer above its hash layer (FS header offset 0x178).
+  Its table maps each range of the RomFS or PFS0 to stored bytes, to zeros or to one LZ4 block in the checked data.
+  The stage reads the file system through this table (`nxb-extract`, `compressed.rs`).
 - **Merged packages.** A package can hold more than one game. `--app <id>` gives the application id in hexadecimal.
   The stage then uses only the contents of that application.
 

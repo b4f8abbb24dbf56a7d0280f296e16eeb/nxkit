@@ -7,7 +7,6 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::error::{ExtractError, Result};
-use crate::storage::Storage;
 use crate::version::VersionFs;
 
 /// Writes the manifest of `fs` into `out_dir`. Returns the summary line and the paths that failed their hash check.
