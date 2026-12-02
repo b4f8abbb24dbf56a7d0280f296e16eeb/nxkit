@@ -12,7 +12,7 @@ Claim marks, as in ndve-native.md:
 - **I** = inferred, not re-derived from the code.
 - **R** = only answerable at runtime (section 10).
 
-Scratch tools (not in the repo): `/private/tmp/claude-501/-Users-nzaljic-repos-me-nxkit-rt/2bd3ad49-183b-493a-8d88-aa4b15fad0cc/scratchpad/ndsr/`
+Scratch tools (not in the repository)
 (`sarc.py` extracts the packs, `pck.py` lists a pack, `ndsrlib.py` maps pack entries to shader keys, `table.py`
 prints the per-shader table of section 4, `lstn.py <key>` prints the SASS listing through the NDVE disassembler,
 `common.py` is a shim that lets the NDVE emulator `ndve/emu.py` load NDSR shaders). Added in this pass:

@@ -8,7 +8,7 @@ Claim marks:
 - **I** = inferred, not re-derived from the code.
 - **R** = only answerable at runtime (see section 10).
 
-Scratch tools (not in the repo): `/private/tmp/claude-501/-Users-nzaljic-repos-me-nxkit-rt/2bd3ad49-183b-493a-8d88-aa4b15fad0cc/scratchpad/ndve/` (`ndve.dat`, `emu.py`, `rep2.py`, `chains.py`, `lst.py`).
+Scratch tools (not in the repository) (`ndve.dat`, `emu.py`, `rep2.py`, `chains.py`, `lst.py`).
 
 ## 1. Summary
 

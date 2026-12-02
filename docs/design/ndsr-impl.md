@@ -39,7 +39,7 @@ Package 0 fixes `nxkit-ndsr/src/plan.rs`. A change needs the agreement of B and 
 - Create `crates/nxkit-ndsr` with `lib.rs`, `plan.rs` re-export, empty modules for A and B, `Cargo.toml`
   (`layer = "L1"`, depends on `nxb-model` for SHA-256), and add it to the workspace and to `nxkit-gpu`'s deps.
 
-### A0. Finish the recovery (scratch tools, then `docs/plans/ndsr-native.md` sections 7, 8, 13)
+### A0. Finish the recovery (scratch tools, then `docs/design/ndsr-native.md` sections 7, 8, 13)
 
 **Status: done for the vr and vr_light packs, structure only for agl_ndsr.** All 15 vr network programs are recovered
 bit for bit (ndsr-native.md section 7: a Python model, `scratchpad/ndsr/refvr.py`, equals the lane-exact emulation of
