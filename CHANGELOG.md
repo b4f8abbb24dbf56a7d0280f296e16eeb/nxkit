@@ -4,6 +4,10 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 
 ## Unreleased
 
+### Fixed
+
+- `nxkit-host` counts the BSS of far-layout startup modules toward the guest's used memory.
+
 ## 0.16.11 - 2026-11-30
 
 ### Added
