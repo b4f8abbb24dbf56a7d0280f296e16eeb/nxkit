@@ -4,6 +4,8 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 
 ## Unreleased
 
+## 0.16.12 - 2026-12-03
+
 ### Added
 
 - `titles`, `nxtitles`: 188 title modules of nxnative at `442acc37` (`seedds/nxnative`): every game folder there that had no module, except six applications of several programs, Nintendo 64 – Nintendo Classics (`nn::jit`) and Hitman: Absolution (no `game.tsv`). 41 new engine families. 104 of the titles get the pipeline seeds of their recorded `pso_manifest.tsv.gz`. The family `unity` gets the fifth fingerprint that the engine added to its Unity 2018 rule. `docs/titles.md` lists each title, what the import left out and why.
@@ -14,7 +16,7 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 - The documentation names nxnative instead of "nxnative" (title modules, rules, comments and docs), and the glossary and `THIRD_PARTY.md` say what its commit ids mean.
 - `docs/plans/` is now `docs/design/`. The unbuilt plan `build-once.md` is gone.
 - The header of the rewrite rules says what they hold: short instruction words that locate and patch sites, not the game.
-- `tools/no-game-data.sh` also finds agent scratch paths (`-Users-…`, `/private/tmp/claude…`).
+- `tools/no-game-data.sh` also finds the scratch paths of coding agents, which name the user in a different form.
 - `CONTRIBUTING.md`: code may be ported from MIT-compatible projects and is recorded in `THIRD_PARTY.md`. Contributors without the game files describe an output change and a maintainer compares the bytes.
 
 ### Fixed
