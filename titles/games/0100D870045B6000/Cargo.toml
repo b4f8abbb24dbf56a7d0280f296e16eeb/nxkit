@@ -1,0 +1,22 @@
+[package]
+name = "nxgame-nesnc"
+description = "The title module of Nintendo Entertainment System – Nintendo Classics for Nintendo Switch (0100D870045B6000)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.nxb]
+layer = "T"
+in_v = false
+
+[dependencies]
+nxtitle.workspace = true
+
+[dev-dependencies]
+nxb-profile.workspace = true
+nxb-rewrite.workspace = true
+
+[lints]
+workspace = true

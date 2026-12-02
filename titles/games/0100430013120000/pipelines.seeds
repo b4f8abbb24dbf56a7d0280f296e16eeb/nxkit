@@ -1,0 +1,4 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/0100430013120000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+R	d3ff93e32f2f20dc	5295c34e7179442e	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:1	0:24:0,1:24:0

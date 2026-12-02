@@ -1,0 +1,48 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/0100CD4012DCA000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+R	ed6a148ff8a04d3c	d98134c8b340abe7	1	0	Rg16Float:7:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	ed6a148ff8a04d3c	c83a1e9db346ef9a	1	0	Rgba32Float:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	ed6a148ff8a04d3c	acd18caa96d03443	1	0	Rgba8Unorm:3:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+C	a7e3d550777c6a4a
+C	afe3b29178c63f21
+R	ed6a148ff8a04d3c	ba6c978a1de15c01	1	0	Rgba8UnormSrgb:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	fa6c4b9b5c743e27	f1fe2377c71fdd19	1	0	Rgba8Unorm:8:-	-	-
+R	b3162e488a64a376	12f2151fe9afad04	1	0	Rg11B10Float:f:-	-	-
+R	cf1cec0fef13b79d	25d7fcd575b56cc6	1	0	Rg11B10Float:7:-	0:22:0:0	0:36:0
+R	ed6a148ff8a04d3c	0d4cf05b83ca273f	1	0	Rgba16Float:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	23cc425cbc9f2d26	f928b6762e4a90a2	1	0	Rgba8UnormSrgb:f:5.6.1.5.6.1	0:a:40:0,1:25:36:0,2:22:0:0,3:16:12:0	0:44:0
+R	ed6a148ff8a04d3c	acd18caa96d03443	1	0	Rgba16Float:f:1.2.1.6.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	23cc425cbc9f2d26	f928b6762e4a90a2	1	0	Rgba8UnormSrgb:f:2.5.1.1.2.1	0:a:40:0,1:25:36:0,2:22:0:0,3:16:12:0	0:44:0
+R	ed6a148ff8a04d3c	b7232491be7d0415	1	0	Rgba8UnormSrgb:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	ed6a148ff8a04d3c	4fe159f745b18963	1	0	R32Float:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	fe1b8aa587ee8a7c	3223bbb2a915343e	1	0	Rg32Float:3:-	-	-
+R	4e90d037464fda4a	6fc9f5fdcc5d4c6e	1	0	Rg32Float:1:2.2.4.2.2.4	-	-
+R	b5069b8d9c6f6978	6170c912410241e2	1	0	Rg11B10Float:f:2.2.1.2.2.1	0:25:16:0,1:22:0:0,2:a:12:0	0:20:0
+R	0a7ca651001b748f	edebc2c098e296b9	1	0	Rg11B10Float:f:2.5.1.2.5.1	0:16:0:0	0:8:0
+R	ad965267bf858646	c01820cf4ae0ef88	1	0	Rg11B10Float:f:2.6.1.2.6.1	-	-
+R	d8a2b8cf1fb00a39	51278479882e4791	1	0	Rg11B10Float:f:-	-	-
+R	c0ca3d95ffb59a87	9f7dfaf002a7a190	1	0	Rg11B10Float:f:-	-	-
+R	d8a2b8cf1fb00a39	68808b2f9ec5a625	1	0	Rg11B10Float:f:-	-	-
+R	ed6a148ff8a04d3c	2c5cb9ae0d1d3c9c	1	0	Rg11B10Float:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	ed6a148ff8a04d3c	8dfb8b7012f6328d	1	0	-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	336c55bad063f909	a3d748b5a10e80b2	1	0	Rgba8UnormSrgb:f:-,Rgba16Unorm:f:-,Rgba8Unorm:f:-,Rg11B10Float:f:-,Rgba8Unorm:0:-,Rg11B10Float:f:-	0:11:12:0,1:22:0:0,2:22:0:1	0:16:0,1:12:1
+R	b3162e488a64a376	9ab9ec6ced764d77	1	0	Rg11B10Float:f:-	-	-
+R	0a7ca651001b748f	e5cdd8fa425a984b	1	0	Rg11B10Float:f:-	0:16:0:0	0:8:0
+R	b1f4353da8feb272	3a7b1cdfe8f2f536	1	0	Rg11B10Float:7:-	0:22:0:0	0:36:0
+R	5128438b41cd02bd	c07433125776d4ec	1	0	R8Unorm:f:-	-	-
+R	ed6a148ff8a04d3c	2c5cb9ae0d1d3c9c	1	0	R8Unorm:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+C	87df7b0a03554a7a
+C	d74ae7c86b426782
+C	98f8d7fe6b66c319
+C	2328a10556d99e47
+C	4e2fcca5693cde43
+C	4675ea0dbfbc7bdc
+R	8c92d191bf19c9b8	0797260d31d5cb15	1	0	Rg11B10Float:f:-	-	-
+R	8c92d191bf19c9b8	42827b967decda25	1	0	Rgba8UnormSrgb:f:-	-	-
+C	46f34a434fd9af29
+R	ed6a148ff8a04d3c	2c5cb9ae0d1d3c9c	1	0	Rgba16Float:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	ed6a148ff8a04d3c	8d6ab154cec7f091	1	0	Rgba8Unorm:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	cfa997bd39db7a25	3640383ba7b39032	1	0	Rgba8UnormSrgb:f:5.2.1.5.2.1	0:a:40:0,1:25:36:0,2:22:0:0,3:16:12:0,4:16:20:0	0:44:0
+R	23cc425cbc9f2d26	f928b6762e4a90a2	1	0	Rgba8UnormSrgb:f:5.2.1.5.2.1	0:a:40:0,1:25:36:0,2:22:0:0,3:16:12:0	0:44:0
+R	6f444fbccdc31d3d	08e2df6bc2541d62	1	0	Rgba8UnormSrgb:f:5.2.1.5.2.1	0:a:40:0,1:25:36:0,2:22:0:0,3:16:12:0,4:16:20:0,5:16:28:0	0:44:0

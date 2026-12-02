@@ -4,6 +4,11 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 
 ## Unreleased
 
+### Added
+
+- `titles`, `nxtitles`: 188 title modules of the engine tree at `442acc37` (`seedds/nxnative`): every game folder there that had no module, except six applications of several programs, Nintendo 64 – Nintendo Classics (`nn::jit`) and Hitman: Absolution (no `game.tsv`). 41 new engine families. 104 of the titles get the pipeline seeds of their recorded `pso_manifest.tsv.gz`. The family `unity` gets the fifth fingerprint that the engine added to its Unity 2018 rule. `docs/titles.md` lists each title, what the import left out and why.
+- `tools/gen_title_registry.py` writes the title list of `nxtitles` in parts of at most 250 titles (`src/titles/list<n>.rs`), so that each file stays under the line limit of `xtask`.
+
 ### Fixed
 
 - `nxkit-host` counts the BSS of far-layout startup modules toward the guest's used memory.

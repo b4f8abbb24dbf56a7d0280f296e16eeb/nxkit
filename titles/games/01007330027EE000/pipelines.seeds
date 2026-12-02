@@ -1,0 +1,40 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/01007330027EE000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+D	zero
+R	c63e412b11846963	37e29b359e3d259a	1	0	Rgba8UnormSrgb:f:-	0:2e:0:0	0:16:0
+R	8662156c600a8568	3faa655dc7ce34c2	1	0	Rgba8UnormSrgb:f:-	0:2e:0:0,1:22:16:0	0:28:0
+R	c63e412b11846963	7b9d46cbd8cef33c	1	0	Rgba8UnormSrgb:0:-	0:2e:0:0	0:16:0
+R	c63e412b11846963	37e29b359e3d259a	1	0	Rgba8UnormSrgb:f:2.5.1.2.1.1	0:2e:0:0	0:16:0
+R	db87427e2cdc8289	b4a24e1678a31613	1	0	Rgba8UnormSrgb:f:-	0:2e:0:0	0:16:0
+R	db87427e2cdc8289	c1a4f05d2179d9d4	1	0	Rgba8UnormSrgb:f:-	0:2e:0:0	0:16:0
+R	c63e412b11846963	1fd0dc60abf6f51c	1	0	Rgba8UnormSrgb:f:-	0:2e:0:0	0:16:0
+R	27451c5f1a4f524e	6eb85bd6edebe59b	1	0	Rgba8UnormSrgb:7:5.6.1.2.1.1	0:2e:0:0	0:16:0
+R	c63e412b11846963	6978d0746726ec39	1	0	Rgba8Unorm:f:-	0:2e:0:0	0:16:0
+R	8135c133107accc5	78636fa89c6ed3e7	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	f95456112fd78417	da9bbf9145d13548	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0	0:24:0
+R	8135c133107accc5	3097d9e2d70131b4	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	8135c133107accc5	78ff4376426710e1	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	522ff699cbaf3525	3097d9e2d70131b4	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,2:16:16:0	0:24:0
+R	f95456112fd78417	3faa655dc7ce34c2	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0	0:24:0
+R	8135c133107accc5	1d97fadbda28c23a	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	522ff699cbaf3525	78636fa89c6ed3e7	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,2:16:16:0	0:24:0
+R	27451c5f1a4f524e	6c22d9c5abba0d73	1	0	Rgba8UnormSrgb:7:5.6.1.2.1.1	0:2e:0:0	0:16:0
+R	c63e412b11846963	82d34b6cd953dc29	1	0	Rgba8UnormSrgb:f:-	0:2e:0:0	0:16:0
+R	8135c133107accc5	bc32c2324a8a7660	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	8135c133107accc5	78636fa89c6ed3e7	1	0	Rgba8UnormSrgb:f:5.2.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	8135c133107accc5	3097d9e2d70131b4	1	0	Rgba8UnormSrgb:f:5.2.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	8135c133107accc5	f580e55ce1322f04	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	8cc25bfd814cc6da	0b003e097110a464	1	0	Rgba8UnormSrgb:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:15:16:0,3:14:20:0	0:32:0
+R	f95456112fd78417	3faa655dc7ce34c2	1	0	Rgba8UnormSrgb:f:97.98.1.2.1.1	0:22:0:0,1:25:12:0	0:24:0
+R	8135c133107accc5	78636fa89c6ed3e7	1	0	Rgba8UnormSrgb:f:97.98.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	c63e412b11846963	1a6ac8dab3077a71	1	0	Rgba8UnormSrgb:f:-	0:2e:0:0	0:16:0
+R	8cc25bfd814cc6da	e7fa99bfc907ee91	1	0	Rgba8UnormSrgb:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:15:16:0,3:14:20:0	0:32:0
+R	8135c133107accc5	d8b36ff3df3686cb	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	f95456112fd78417	072c2ea3c8c3ea96	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0	0:24:0
+R	8135c133107accc5	0f6b694fb03a27c2	1	0	Rgba8UnormSrgb:f:5.6.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	8135c133107accc5	1d97fadbda28c23a	1	0	Rgba8UnormSrgb:f:5.2.1.2.1.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	522ff699cbaf3525	78636fa89c6ed3e7	1	0	Rgba8UnormSrgb:f:5.2.1.2.1.1	0:22:0:0,2:16:16:0	0:24:0
+R	8cc25bfd814cc6da	3faa655dc7ce34c2	1	0	Rgba8UnormSrgb:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:15:16:0,3:14:20:0	0:32:0
+R	522ff699cbaf3525	3097d9e2d70131b4	1	0	Rgba8UnormSrgb:f:5.2.1.2.1.1	0:22:0:0,2:16:16:0	0:24:0
+R	27451c5f1a4f524e	64be4c008487f5b9	1	0	Rgba8UnormSrgb:7:5.6.1.2.1.1	0:2e:0:0	0:16:0

@@ -1,0 +1,22 @@
+[package]
+name = "nxgame-ryza2"
+description = "The title module of Atelier Ryza 2: Lost Legends & the Secret Fairy for Nintendo Switch (01009A9012022000)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.nxb]
+layer = "T"
+in_v = false
+
+[dependencies]
+nxtitle.workspace = true
+
+[dev-dependencies]
+nxb-profile.workspace = true
+nxb-rewrite.workspace = true
+
+[lints]
+workspace = true

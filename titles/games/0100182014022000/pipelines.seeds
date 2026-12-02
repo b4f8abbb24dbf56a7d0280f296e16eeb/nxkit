@@ -1,0 +1,33 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/0100182014022000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+D	zero
+C	30b461817bd1c4fb
+C	ea3a603dc69f5de8
+C	62bb175883578e26
+C	369c40001fb47410
+C	b48d5875b5aaefd2
+C	adf53078c62b55a4
+C	a9f67f7203d64446
+R	25dadade83d69970	9d49d911c195a00f	1	0	Rgba16Float:f:-,Rgba16Float:f:-,Rgba16Float:f:-,Rgba16Float:f:-	0:16:0:0,1:16:8:0	0:16:0
+C	3ebdd06b54d304c2
+R	23a0a69446d83017	28123db0109d7738	1	0	Rgba32Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	ff5150dbf17c9fd0	b3d1068101097b73	1	0	Rg11B10Float:f:-	0:2e:0:0	0:32:0
+R	940e667e3d1baa06	b939a3b8481119e1	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	940e667e3d1baa06	9525498ca053855b	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	940e667e3d1baa06	60c29912289c21be	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	7fb542135c989822	639d7d3e72a912de	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	7fb542135c989822	4237483f635110ea	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	7e0fa27f1c075e4b	55279d0322ceeed7	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	7e0fa27f1c075e4b	1545eb4e35404705	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	25dadade83d69970	e39411ab9e6bd417	1	0	Rgb10A2Unorm:f:-	0:16:0:0,1:16:8:0	0:16:0
+R	77e1f1e4d2bdb26d	d153bbcf62cce7bf	1	0	Bgra8Unorm:7:-	0:2e:0:0,1:16:16:0	0:32:0
+R	23a0a69446d83017	4337352269cca282	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+C	9da9797e9a8b4d57
+R	8abc861da5d8e6b8	67d4ea9038ddbe70	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	8b2e166be980e29c	cca9852707c8e1e8	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	8b2e166be980e29c	82b2cbee45cd1f37	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	fb686848f7579275	0e083d1c3c974302	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	fb686848f7579275	4bc030ebf09da84b	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	cc58e7e526b8cd43	960cf0eecd45e726	1	0	Rgba8Unorm:f:5.6.1.2.6.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0	0:40:0
+R	cc58e7e526b8cd43	a776b6a19657f517	1	0	Rgba8Unorm:f:5.6.1.2.6.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0	0:40:0

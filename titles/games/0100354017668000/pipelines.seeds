@@ -1,0 +1,22 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/0100354017668000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+D	zero
+R	1547ffb819757ec0	d3251e6395123efc	1	0	-	0:22:0:0,1:16:12:0	0:20:0
+R	56ce2aab1bb034b2	c87cebb53ff04df4	1	0	Rgba8UnormSrgb:f:-	0:22:0:0,1:16:12:0	0:20:0
+R	b571d3b4519a706d	2264c3fb3d508d54	1	0	Rgba8Unorm:f:-	0:22:0:0,1:16:12:0	0:20:0
+R	4c10b22fac10949b	97e420cf26b9ce4a	1	0	Rgba8UnormSrgb:f:-	0:22:0:0,1:16:12:0	0:20:0
+R	ed85bd8466e41e37	ec50d5de65e4b8e7	1	0	Rgba8UnormSrgb:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:2e:16:0	0:32:0
+R	d7c39d9fb196e1e5	44297ef8773c7669	1	0	Rgba8UnormSrgb:f:5.6.1.2.6.1	0:22:0:0,1:25:40:0,2:2e:44:0,3:2e:60:0,4:2e:60:0,5:2e:60:0	0:76:0
+R	42827f966dd27ba3	abbb6c774b572558	1	0	Rgba8UnormSrgb:f:5.6.1.2.6.1	0:22:0:0,1:25:40:0,2:2e:44:0,3:2e:60:0,4:2e:60:0,5:2e:60:0	0:76:0
+R	ed85bd8466e41e37	ec50d5de65e4b8e7	1	0	Rgba8UnormSrgb:f:2.6.1.2.6.1	0:22:0:0,1:25:40:0,2:2e:44:0	0:76:0
+R	9bf1dadb7985a09c	3d38346ac77e2148	1	0	Rgba8UnormSrgb:f:2.6.1.2.6.1	0:22:0:0,1:25:40:0,2:2e:44:0	0:76:0
+R	9bf1dadb7985a09c	3d38346ac77e2148	1	0	Rgba8UnormSrgb:0:2.6.1.2.6.1	0:22:0:0,1:25:40:0,2:2e:44:0	0:76:0
+R	37a3162c588fc9a1	9c606aacc03d8b63	1	0	Rgba8UnormSrgb:f:2.6.1.2.6.1	0:22:0:0,1:22:12:0,2:25:40:0,3:2e:44:0,4:2e:60:0	0:76:0
+R	f237eb25a9fd2061	10f46bc642c51653	1	0	Rgba8UnormSrgb:f:2.6.1.2.6.1	0:22:0:0,1:22:12:0,2:25:40:0,3:2e:44:0,4:2e:60:0	0:76:0
+R	38a8266115099652	8d49927033678d4e	1	0	Rgba8UnormSrgb:7:9.11.1.9.11.1	0:22:0:0,1:25:40:0,2:2e:44:0	0:76:0
+R	42827f966dd27ba3	abbb6c774b572558	1	0	Rgba8UnormSrgb:f:5.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0,3:16:16:0,4:16:16:0,5:16:16:0	0:24:0
+R	f237eb25a9fd2061	10f46bc642c51653	1	0	Rgba8UnormSrgb:f:2.6.1.2.6.1	0:22:0:0,1:22:12:0,2:25:40:0,3:16:44:0,4:16:52:0	0:60:0
+R	37a3162c588fc9a1	9c606aacc03d8b63	1	0	Rgba8UnormSrgb:f:2.6.1.2.6.1	0:22:0:0,1:22:12:0,2:25:40:0,3:16:44:0,4:16:52:0	0:60:0
+R	0d54f12af1ff9986	72e4af2ee928abbd	1	0	Rgba8UnormSrgb:f:5.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0,3:16:16:0,4:16:16:0,5:16:16:0	0:24:0
+R	fcfcdf455f214e62	ff6d9810f047267c	1	0	Rgba8UnormSrgb:0:2.1.1.2.1.1	0:22:0:0,1:16:0:1	0:12:0,1:8:0

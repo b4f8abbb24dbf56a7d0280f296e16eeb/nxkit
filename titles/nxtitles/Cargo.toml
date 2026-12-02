@@ -13,82 +13,142 @@ in_v = false
 
 [features]
 default = [
-    "engine-4a", "engine-agl", "engine-arcadix", "engine-atlus", "engine-baseengine", "engine-basso", "engine-bezel",
-    "engine-blizzard", "engine-blizzard-d2r", "engine-camelot", "engine-clover", "engine-criterion",
-    "engine-digital-eclipse", "engine-ea", "engine-falcom", "engine-firaxis", "engine-fna", "engine-fromsoftware",
-    "engine-frostbite", "engine-fusion", "engine-fuzz", "engine-gamefreak", "engine-gamemaker", "engine-gfd",
-    "engine-giants", "engine-grezzo", "engine-hagi", "engine-hal", "engine-heaps", "engine-hedgehog", "engine-idtech4",
-    "engine-inti", "engine-intsys", "engine-ktgl", "engine-larian", "engine-love", "engine-m2", "engine-mercurysteam",
-    "engine-monogame", "engine-monolith", "engine-mt-framework", "engine-mvgl", "engine-next-level", "engine-nicalis",
+    "engine-4a", "engine-4j", "engine-abare", "engine-agl", "engine-anvil", "engine-arcadix", "engine-aspyr",
+    "engine-atlus", "engine-bakesale", "engine-baseengine", "engine-basso", "engine-bezel", "engine-bl",
+    "engine-blizzard", "engine-blizzard-d2r", "engine-brace-yourself", "engine-camelot", "engine-capcom-dmc3",
+    "engine-carbon", "engine-cathode", "engine-clover", "engine-cornfox", "engine-creation", "engine-criterion",
+    "engine-cyberconnect2", "engine-digital-eclipse", "engine-dimps", "engine-drinkbox", "engine-ea", "engine-falcom",
+    "engine-fenrir", "engine-firaxis", "engine-fna", "engine-foundation", "engine-fromsoftware", "engine-frostbite",
+    "engine-fusion", "engine-fuzz", "engine-game-atelier", "engine-gamefreak", "engine-gamemaker", "engine-gb-online",
+    "engine-gba-emulator", "engine-gba-online", "engine-genesis-online", "engine-gfd", "engine-giants",
+    "engine-grezzo", "engine-hagi", "engine-hal", "engine-halley", "engine-heaps", "engine-hedgehog", "engine-idtech4",
+    "engine-idtech6", "engine-inti", "engine-intsys", "engine-kex", "engine-konjak", "engine-kt-engine", "engine-ktgl",
+    "engine-larian", "engine-level5", "engine-liquid", "engine-love", "engine-m2", "engine-m2engage",
+    "engine-marvelous", "engine-mercurysteam", "engine-monogame", "engine-monolith", "engine-mossmouth",
+    "engine-mt-framework", "engine-mvgl", "engine-nes-online", "engine-next-level", "engine-nicalis",
     "engine-nintendo-2d", "engine-nintendo-wii", "engine-onyx", "engine-phx", "engine-phyre", "engine-platinum",
-    "engine-rage", "engine-re-engine", "engine-redengine", "engine-renderdragon", "engine-retro", "engine-shinen",
-    "engine-snes-online", "engine-snowdrop", "engine-sora", "engine-source", "engine-square-enix", "engine-steamworld",
-    "engine-sumo", "engine-supergiant", "engine-team-bondi", "engine-telltale", "engine-the-forge", "engine-traveller",
-    "engine-trinity", "engine-typemoon", "engine-ubiart", "engine-unity", "engine-unreal", "engine-unreal3",
-    "engine-vanillaware", "engine-vrender", "engine-wube", "graphics-nvn", "graphics-opengl", "graphics-vulkan", "oot",
-    "botw", "acnh", "mtf", "smbw", "smo", "pkbd", "aaic", "mpr", "silksong", "snbz", "mk8d", "swheist", "ryza", "mp4",
-    "diablo3", "pkarceus", "ragingloop", "animalwell", "okami", "sm3dwbf", "nfshp", "ghosttrick", "hwaoc", "celeste",
-    "baba", "sshd", "cotl", "aw12", "mrsoh", "smbbr", "obradinn", "trvdx", "dbspz", "tgaac", "bastion", "fftic",
-    "dq3hd", "sentinels", "blasphemous2", "dqb2", "subnautica", "sentinelsjp", "bayo3", "dsr", "kirbyfl", "mt2",
-    "octo0", "hades", "unicornasia", "fe3h", "nier", "octo", "p5r", "yoshicw", "ffres", "oribf", "bba", "p4g",
-    "hollowknight", "srwy", "deadcells", "mrkb", "unicorn", "blasphemous", "smt5v", "ssbu", "zla", "dq11s", "mlbs",
-    "mps", "aisni", "d2r", "astral", "xc3", "bayo", "rdr", "bayo2", "peach", "portal", "kirbysa", "ballxpit", "ais",
-    "swheist2", "steinsgate", "seaofstars", "zeow", "sentinelsasia", "rpop", "pkshield", "oriwotw", "pkviolet",
-    "sonicss", "tsr", "swdig", "dread", "smpj", "davediver", "isaac", "toad", "dkcrhd", "hades2", "octo2", "pmok",
-    "pkscarlet", "cuphead", "feengage", "mcd2", "absolum", "dq7r", "portal2", "pksword", "batmanak", "hwde", "mhrise",
-    "pikmin4", "ffresasia", "nierasia", "mvdk", "cvbc", "smrpg", "ffx", "catherine", "dkctf", "rotk8", "fc27",
-    "swdig2", "tristrat", "ffcc", "silverpines", "dq12hd", "rhgroove", "tunic", "lm3", "parabox", "stardew", "xc2",
-    "sor4", "pmttyd", "rotk14", "totk", "pkza", "bmta", "xcde", "yoshimb", "splatraiders", "hwaoi", "dkbananza",
-    "kirbyar", "fefw", "nssr", "pkpokopia", "mkw", "pragmata", "starfox", "digimoncs", "fifa23", "welldweller",
-    "slaythespire", "dos2", "doom3", "mmlc", "factorio", "legosw", "civ6", "xcx", "bscotm2", "bscotm", "re1", "dbzk",
-    "tsukihime", "raymanl", "borderlands", "fateha", "cozyland", "trailssky2", "p5s", "lanoire", "p5t", "ff8",
-    "snesnc", "spfbw", "unmetal", "spsot", "smg", "witcher3", "kirbydb", "ff6", "ff5", "bsrotn", "civ7",
-    "chainedechoes", "mgsr", "whsurvivors", "twelvemin", "balatro", "fs26", "metro2033", "sammax3", "minecraft",
-    "rezero", "burnout", "ff12", "overcooked", "smg2", "smbw2", "orbitals", "fastfusion", "re4", "welcometour",
-    "sonicfd",
+    "engine-rage", "engine-re-engine", "engine-redengine", "engine-redengine4", "engine-rei", "engine-renderdragon",
+    "engine-retro", "engine-shinen", "engine-snes-online", "engine-snowdrop", "engine-sora", "engine-source",
+    "engine-square-enix", "engine-steamworld", "engine-sumo", "engine-super-evil", "engine-supergiant",
+    "engine-team-bondi", "engine-telltale", "engine-the-forge", "engine-tomcreate", "engine-traveller",
+    "engine-trinity", "engine-two-tribes", "engine-typemoon", "engine-ubiart", "engine-unity", "engine-unreal",
+    "engine-unreal3", "engine-vanillaware", "engine-visual-concepts", "engine-vrender", "engine-wayforward",
+    "engine-wube", "engine-yacht-club", "graphics-nvn", "graphics-opengl", "graphics-vulkan", "oot", "botw", "acnh",
+    "mtf", "smbw", "smo", "pkbd", "aaic", "mpr", "silksong", "snbz", "mk8d", "swheist", "ryza", "mp4", "diablo3",
+    "pkarceus", "ragingloop", "animalwell", "okami", "sm3dwbf", "nfshp", "ghosttrick", "hwaoc", "celeste", "baba",
+    "sshd", "cotl", "aw12", "mrsoh", "smbbr", "obradinn", "trvdx", "dbspz", "tgaac", "bastion", "fftic", "dq3hd",
+    "sentinels", "blasphemous2", "dqb2", "subnautica", "sentinelsjp", "bayo3", "dsr", "kirbyfl", "mt2", "octo0",
+    "hades", "unicornasia", "fe3h", "nier", "octo", "p5r", "yoshicw", "ffres", "oribf", "bba", "p4g", "hollowknight",
+    "srwy", "deadcells", "mrkb", "unicorn", "blasphemous", "smt5v", "ssbu", "zla", "dq11s", "mlbs", "mps", "aisni",
+    "d2r", "astral", "xc3", "bayo", "rdr", "bayo2", "peach", "portal", "kirbysa", "ballxpit", "ais", "swheist2",
+    "steinsgate", "seaofstars", "zeow", "sentinelsasia", "rpop", "pkshield", "oriwotw", "pkviolet", "sonicss", "tsr",
+    "swdig", "dread", "smpj", "davediver", "isaac", "toad", "dkcrhd", "hades2", "octo2", "pmok", "pkscarlet",
+    "cuphead", "feengage", "mcd2", "absolum", "dq7r", "portal2", "pksword", "batmanak", "hwde", "mhrise", "pikmin4",
+    "ffresasia", "nierasia", "mvdk", "cvbc", "smrpg", "ffx", "catherine", "dkctf", "rotk8", "fc27", "swdig2",
+    "tristrat", "ffcc", "silverpines", "dq12hd", "rhgroove", "tunic", "lm3", "parabox", "stardew", "xc2", "sor4",
+    "pmttyd", "rotk14", "totk", "pkza", "bmta", "xcde", "yoshimb", "splatraiders", "hwaoi", "dkbananza", "kirbyar",
+    "fefw", "nssr", "pkpokopia", "mkw", "pragmata", "starfox", "digimoncs", "fifa23", "welldweller", "slaythespire",
+    "dos2", "doom3", "mmlc", "factorio", "legosw", "civ6", "xcx", "bscotm2", "bscotm", "re1", "dbzk", "tsukihime",
+    "raymanl", "borderlands", "fateha", "cozyland", "trailssky2", "p5s", "lanoire", "p5t", "ff8", "snesnc", "spfbw",
+    "unmetal", "spsot", "smg", "witcher3", "kirbydb", "ff6", "ff5", "bsrotn", "civ7", "chainedechoes", "mgsr",
+    "whsurvivors", "twelvemin", "balatro", "fs26", "metro2033", "sammax3", "minecraft", "rezero", "burnout", "ff12",
+    "overcooked", "smg2", "smbw2", "orbitals", "fastfusion", "re4", "welcometour", "sonicfd", "gk2", "grime2", "pklgp",
+    "wrcgen", "axiomverge", "eternia", "pkfriends", "tombraiderde", "skyrim", "rezeroalt", "cadence", "minimotorways",
+    "wargroove", "sonicforces", "sonicforcesalt", "gbanc", "bcportal", "gtavc", "pklge", "pksp", "cas", "aajt",
+    "vocbeasts", "fatesn", "tr123", "stitch", "bioshock2", "smb35", "trailssky1", "starlink", "cfc", "shantaeadv",
+    "curious2", "pkleafgreen", "alttl", "smp", "pentiment", "edithfinch", "ac7cart", "rfgoa", "sokoban", "splatoon2",
+    "outerwilds", "batmanac", "narutos4", "vampcrawlers", "swbfcc", "unrailed", "shantaegbc", "greenhell", "rs2rots",
+    "wwmi", "shinobiaov", "clubhouse51", "shinchan", "fenyx", "sonicfrontiers", "ryza2dx", "yokaigakuen", "tomodachi",
+    "legohp", "pkfirered", "sdggcr", "wwgit", "shovelknight", "blueysnaps", "vc4", "tmntsf", "digimonts", "cytusa",
+    "drv3", "so2r", "gtasa", "rive", "narutos3", "mcse", "mcdungeons", "oceanhorn2", "bd2", "sonicrcw",
+    "paranormasight", "legomsh", "monsterboy", "overcooked2", "corekeeper", "vocisle", "usf2", "manualsamuel",
+    "mahoyo", "stray", "alieniso", "ngragebound", "mv2", "xenoverse2", "curious", "sifu", "dmc3", "aceangler",
+    "mclegends", "volcanoprincess", "oceanhorn", "guacamelee2", "spelunky2", "ac3r", "dr1", "boomerangfu",
+    "tickettoride", "dr2", "ykw4", "vampsurv", "bluey", "trailsreverie", "doom12", "wolf2", "needy", "nitw",
+    "ittakestwo", "cbub", "ryza3", "tsubasa2", "aokana", "ryza2", "overcookedse", "spongebobtott", "mv1", "dbfz",
+    "bioshock", "wargroove2", "kny2", "shantaerr", "shantaehgh", "frostpunk", "genesisnso", "skdig", "gk", "sbr2",
+    "iconoclasts", "opusmagnum", "nnk2", "twewy", "splatoon3", "vocmaiden", "gta3", "gbnc", "torna", "pwaat",
+    "avatarfg", "nba2k26", "enderlilies", "rotk14puk", "bayoorigins", "rs3", "loveall2", "narutoconn", "nss",
+    "bioshockinf", "nesnc", "sosgb", "cas2", "p3p", "tetriseffect", "drs", "rf3s", "wingspan", "tacticsogre", "ac7",
+    "witcher3wh", "ruina", "batmanaa", "thronebreaker", "codedelaroute", "mv3", "sosfomt", "blueyquest", "uw4", "mk11",
+    "grime", "megadrivec", "hogwarts", "espradepsi", "paranormasight2", "tetrisforever", "tmntsr", "xcx2", "kirbyfl2",
+    "cyberpunk", "xc2ns2", "xcde2",
 ]
 engine-4a = ["dep:nxengine-4a"]
+engine-4j = ["dep:nxengine-4j"]
+engine-abare = ["dep:nxengine-abare"]
 engine-agl = ["dep:nxengine-agl"]
+engine-anvil = ["dep:nxengine-anvil"]
 engine-arcadix = ["dep:nxengine-arcadix"]
+engine-aspyr = ["dep:nxengine-aspyr"]
 engine-atlus = ["dep:nxengine-atlus"]
+engine-bakesale = ["dep:nxengine-bakesale"]
 engine-baseengine = ["dep:nxengine-baseengine"]
 engine-basso = ["dep:nxengine-basso"]
 engine-bezel = ["dep:nxengine-bezel"]
+engine-bl = ["dep:nxengine-bl"]
 engine-blizzard = ["dep:nxengine-blizzard"]
 engine-blizzard-d2r = ["dep:nxengine-blizzard-d2r"]
+engine-brace-yourself = ["dep:nxengine-brace-yourself"]
 engine-camelot = ["dep:nxengine-camelot"]
+engine-capcom-dmc3 = ["dep:nxengine-capcom-dmc3"]
+engine-carbon = ["dep:nxengine-carbon"]
+engine-cathode = ["dep:nxengine-cathode"]
 engine-clover = ["dep:nxengine-clover"]
+engine-cornfox = ["dep:nxengine-cornfox"]
+engine-creation = ["dep:nxengine-creation"]
 engine-criterion = ["dep:nxengine-criterion"]
+engine-cyberconnect2 = ["dep:nxengine-cyberconnect2"]
 engine-digital-eclipse = ["dep:nxengine-digital-eclipse"]
+engine-dimps = ["dep:nxengine-dimps"]
+engine-drinkbox = ["dep:nxengine-drinkbox"]
 engine-ea = ["dep:nxengine-ea"]
 engine-falcom = ["dep:nxengine-falcom"]
+engine-fenrir = ["dep:nxengine-fenrir"]
 engine-firaxis = ["dep:nxengine-firaxis"]
 engine-fna = ["dep:nxengine-fna"]
+engine-foundation = ["dep:nxengine-foundation"]
 engine-fromsoftware = ["dep:nxengine-fromsoftware"]
 engine-frostbite = ["dep:nxengine-frostbite"]
 engine-fusion = ["dep:nxengine-fusion"]
 engine-fuzz = ["dep:nxengine-fuzz"]
+engine-game-atelier = ["dep:nxengine-game-atelier"]
 engine-gamefreak = ["dep:nxengine-gamefreak"]
 engine-gamemaker = ["dep:nxengine-gamemaker"]
+engine-gb-online = ["dep:nxengine-gb-online"]
+engine-gba-emulator = ["dep:nxengine-gba-emulator"]
+engine-gba-online = ["dep:nxengine-gba-online"]
+engine-genesis-online = ["dep:nxengine-genesis-online"]
 engine-gfd = ["dep:nxengine-gfd"]
 engine-giants = ["dep:nxengine-giants"]
 engine-grezzo = ["dep:nxengine-grezzo"]
 engine-hagi = ["dep:nxengine-hagi"]
 engine-hal = ["dep:nxengine-hal"]
+engine-halley = ["dep:nxengine-halley"]
 engine-heaps = ["dep:nxengine-heaps"]
 engine-hedgehog = ["dep:nxengine-hedgehog"]
 engine-idtech4 = ["dep:nxengine-idtech4"]
+engine-idtech6 = ["dep:nxengine-idtech6"]
 engine-inti = ["dep:nxengine-inti"]
 engine-intsys = ["dep:nxengine-intsys"]
+engine-kex = ["dep:nxengine-kex"]
+engine-konjak = ["dep:nxengine-konjak"]
+engine-kt-engine = ["dep:nxengine-kt-engine"]
 engine-ktgl = ["dep:nxengine-ktgl"]
 engine-larian = ["dep:nxengine-larian"]
+engine-level5 = ["dep:nxengine-level5"]
+engine-liquid = ["dep:nxengine-liquid"]
 engine-love = ["dep:nxengine-love"]
 engine-m2 = ["dep:nxengine-m2"]
+engine-m2engage = ["dep:nxengine-m2engage"]
+engine-marvelous = ["dep:nxengine-marvelous"]
 engine-mercurysteam = ["dep:nxengine-mercurysteam"]
 engine-monogame = ["dep:nxengine-monogame"]
 engine-monolith = ["dep:nxengine-monolith"]
+engine-mossmouth = ["dep:nxengine-mossmouth"]
 engine-mt-framework = ["dep:nxengine-mt-framework"]
 engine-mvgl = ["dep:nxengine-mvgl"]
+engine-nes-online = ["dep:nxengine-nes-online"]
 engine-next-level = ["dep:nxengine-next-level"]
 engine-nicalis = ["dep:nxengine-nicalis"]
 engine-nintendo-2d = ["dep:nxengine-nintendo-2d"]
@@ -100,6 +160,8 @@ engine-platinum = ["dep:nxengine-platinum"]
 engine-rage = ["dep:nxengine-rage"]
 engine-re-engine = ["dep:nxengine-re-engine"]
 engine-redengine = ["dep:nxengine-redengine"]
+engine-redengine4 = ["dep:nxengine-redengine4"]
+engine-rei = ["dep:nxengine-rei"]
 engine-renderdragon = ["dep:nxengine-renderdragon"]
 engine-retro = ["dep:nxengine-retro"]
 engine-shinen = ["dep:nxengine-shinen"]
@@ -110,20 +172,26 @@ engine-source = ["dep:nxengine-source"]
 engine-square-enix = ["dep:nxengine-square-enix"]
 engine-steamworld = ["dep:nxengine-steamworld"]
 engine-sumo = ["dep:nxengine-sumo"]
+engine-super-evil = ["dep:nxengine-super-evil"]
 engine-supergiant = ["dep:nxengine-supergiant"]
 engine-team-bondi = ["dep:nxengine-team-bondi"]
 engine-telltale = ["dep:nxengine-telltale"]
 engine-the-forge = ["dep:nxengine-the-forge"]
+engine-tomcreate = ["dep:nxengine-tomcreate"]
 engine-traveller = ["dep:nxengine-traveller"]
 engine-trinity = ["dep:nxengine-trinity"]
+engine-two-tribes = ["dep:nxengine-two-tribes"]
 engine-typemoon = ["dep:nxengine-typemoon"]
 engine-ubiart = ["dep:nxengine-ubiart"]
 engine-unity = ["dep:nxengine-unity"]
 engine-unreal = ["dep:nxengine-unreal"]
 engine-unreal3 = ["dep:nxengine-unreal3"]
 engine-vanillaware = ["dep:nxengine-vanillaware"]
+engine-visual-concepts = ["dep:nxengine-visual-concepts"]
 engine-vrender = ["dep:nxengine-vrender"]
+engine-wayforward = ["dep:nxengine-wayforward"]
 engine-wube = ["dep:nxengine-wube"]
+engine-yacht-club = ["dep:nxengine-yacht-club"]
 graphics-nvn = ["dep:nxgraphics-nvn"]
 graphics-opengl = ["dep:nxgraphics-opengl"]
 graphics-vulkan = ["dep:nxgraphics-vulkan"]
@@ -338,51 +406,272 @@ fastfusion = ["dep:nxgame-fastfusion"]
 re4 = ["dep:nxgame-re4"]
 welcometour = ["dep:nxgame-welcometour"]
 sonicfd = ["dep:nxgame-sonicfd"]
+gk2 = ["dep:nxgame-gk2"]
+grime2 = ["dep:nxgame-grime2"]
+pklgp = ["dep:nxgame-pklgp"]
+wrcgen = ["dep:nxgame-wrcgen"]
+axiomverge = ["dep:nxgame-axiomverge"]
+eternia = ["dep:nxgame-eternia"]
+pkfriends = ["dep:nxgame-pkfriends"]
+tombraiderde = ["dep:nxgame-tombraiderde"]
+skyrim = ["dep:nxgame-skyrim"]
+rezeroalt = ["dep:nxgame-rezeroalt"]
+cadence = ["dep:nxgame-cadence"]
+minimotorways = ["dep:nxgame-minimotorways"]
+wargroove = ["dep:nxgame-wargroove"]
+sonicforces = ["dep:nxgame-sonicforces"]
+sonicforcesalt = ["dep:nxgame-sonicforcesalt"]
+gbanc = ["dep:nxgame-gbanc"]
+bcportal = ["dep:nxgame-bcportal"]
+gtavc = ["dep:nxgame-gtavc"]
+pklge = ["dep:nxgame-pklge"]
+pksp = ["dep:nxgame-pksp"]
+cas = ["dep:nxgame-cas"]
+aajt = ["dep:nxgame-aajt"]
+vocbeasts = ["dep:nxgame-vocbeasts"]
+fatesn = ["dep:nxgame-fatesn"]
+tr123 = ["dep:nxgame-tr123"]
+stitch = ["dep:nxgame-stitch"]
+bioshock2 = ["dep:nxgame-bioshock2"]
+smb35 = ["dep:nxgame-smb35"]
+trailssky1 = ["dep:nxgame-trailssky1"]
+starlink = ["dep:nxgame-starlink"]
+cfc = ["dep:nxgame-cfc"]
+shantaeadv = ["dep:nxgame-shantaeadv"]
+curious2 = ["dep:nxgame-curious2"]
+pkleafgreen = ["dep:nxgame-pkleafgreen"]
+alttl = ["dep:nxgame-alttl"]
+smp = ["dep:nxgame-smp"]
+pentiment = ["dep:nxgame-pentiment"]
+edithfinch = ["dep:nxgame-edithfinch"]
+ac7cart = ["dep:nxgame-ac7cart"]
+rfgoa = ["dep:nxgame-rfgoa"]
+sokoban = ["dep:nxgame-sokoban"]
+splatoon2 = ["dep:nxgame-splatoon2"]
+outerwilds = ["dep:nxgame-outerwilds"]
+batmanac = ["dep:nxgame-batmanac"]
+narutos4 = ["dep:nxgame-narutos4"]
+vampcrawlers = ["dep:nxgame-vampcrawlers"]
+swbfcc = ["dep:nxgame-swbfcc"]
+unrailed = ["dep:nxgame-unrailed"]
+shantaegbc = ["dep:nxgame-shantaegbc"]
+greenhell = ["dep:nxgame-greenhell"]
+rs2rots = ["dep:nxgame-rs2rots"]
+wwmi = ["dep:nxgame-wwmi"]
+shinobiaov = ["dep:nxgame-shinobiaov"]
+clubhouse51 = ["dep:nxgame-clubhouse51"]
+shinchan = ["dep:nxgame-shinchan"]
+fenyx = ["dep:nxgame-fenyx"]
+sonicfrontiers = ["dep:nxgame-sonicfrontiers"]
+ryza2dx = ["dep:nxgame-ryza2dx"]
+yokaigakuen = ["dep:nxgame-yokaigakuen"]
+tomodachi = ["dep:nxgame-tomodachi"]
+legohp = ["dep:nxgame-legohp"]
+pkfirered = ["dep:nxgame-pkfirered"]
+sdggcr = ["dep:nxgame-sdggcr"]
+wwgit = ["dep:nxgame-wwgit"]
+shovelknight = ["dep:nxgame-shovelknight"]
+blueysnaps = ["dep:nxgame-blueysnaps"]
+vc4 = ["dep:nxgame-vc4"]
+tmntsf = ["dep:nxgame-tmntsf"]
+digimonts = ["dep:nxgame-digimonts"]
+cytusa = ["dep:nxgame-cytusa"]
+drv3 = ["dep:nxgame-drv3"]
+so2r = ["dep:nxgame-so2r"]
+gtasa = ["dep:nxgame-gtasa"]
+rive = ["dep:nxgame-rive"]
+narutos3 = ["dep:nxgame-narutos3"]
+mcse = ["dep:nxgame-mcse"]
+mcdungeons = ["dep:nxgame-mcdungeons"]
+oceanhorn2 = ["dep:nxgame-oceanhorn2"]
+bd2 = ["dep:nxgame-bd2"]
+sonicrcw = ["dep:nxgame-sonicrcw"]
+paranormasight = ["dep:nxgame-paranormasight"]
+legomsh = ["dep:nxgame-legomsh"]
+monsterboy = ["dep:nxgame-monsterboy"]
+overcooked2 = ["dep:nxgame-overcooked2"]
+corekeeper = ["dep:nxgame-corekeeper"]
+vocisle = ["dep:nxgame-vocisle"]
+usf2 = ["dep:nxgame-usf2"]
+manualsamuel = ["dep:nxgame-manualsamuel"]
+mahoyo = ["dep:nxgame-mahoyo"]
+stray = ["dep:nxgame-stray"]
+alieniso = ["dep:nxgame-alieniso"]
+ngragebound = ["dep:nxgame-ngragebound"]
+mv2 = ["dep:nxgame-mv2"]
+xenoverse2 = ["dep:nxgame-xenoverse2"]
+curious = ["dep:nxgame-curious"]
+sifu = ["dep:nxgame-sifu"]
+dmc3 = ["dep:nxgame-dmc3"]
+aceangler = ["dep:nxgame-aceangler"]
+mclegends = ["dep:nxgame-mclegends"]
+volcanoprincess = ["dep:nxgame-volcanoprincess"]
+oceanhorn = ["dep:nxgame-oceanhorn"]
+guacamelee2 = ["dep:nxgame-guacamelee2"]
+spelunky2 = ["dep:nxgame-spelunky2"]
+ac3r = ["dep:nxgame-ac3r"]
+dr1 = ["dep:nxgame-dr1"]
+boomerangfu = ["dep:nxgame-boomerangfu"]
+tickettoride = ["dep:nxgame-tickettoride"]
+dr2 = ["dep:nxgame-dr2"]
+ykw4 = ["dep:nxgame-ykw4"]
+vampsurv = ["dep:nxgame-vampsurv"]
+bluey = ["dep:nxgame-bluey"]
+trailsreverie = ["dep:nxgame-trailsreverie"]
+doom12 = ["dep:nxgame-doom12"]
+wolf2 = ["dep:nxgame-wolf2"]
+needy = ["dep:nxgame-needy"]
+nitw = ["dep:nxgame-nitw"]
+ittakestwo = ["dep:nxgame-ittakestwo"]
+cbub = ["dep:nxgame-cbub"]
+ryza3 = ["dep:nxgame-ryza3"]
+tsubasa2 = ["dep:nxgame-tsubasa2"]
+aokana = ["dep:nxgame-aokana"]
+ryza2 = ["dep:nxgame-ryza2"]
+overcookedse = ["dep:nxgame-overcookedse"]
+spongebobtott = ["dep:nxgame-spongebobtott"]
+mv1 = ["dep:nxgame-mv1"]
+dbfz = ["dep:nxgame-dbfz"]
+bioshock = ["dep:nxgame-bioshock"]
+wargroove2 = ["dep:nxgame-wargroove2"]
+kny2 = ["dep:nxgame-kny2"]
+shantaerr = ["dep:nxgame-shantaerr"]
+shantaehgh = ["dep:nxgame-shantaehgh"]
+frostpunk = ["dep:nxgame-frostpunk"]
+genesisnso = ["dep:nxgame-genesisnso"]
+skdig = ["dep:nxgame-skdig"]
+gk = ["dep:nxgame-gk"]
+sbr2 = ["dep:nxgame-sbr2"]
+iconoclasts = ["dep:nxgame-iconoclasts"]
+opusmagnum = ["dep:nxgame-opusmagnum"]
+nnk2 = ["dep:nxgame-nnk2"]
+twewy = ["dep:nxgame-twewy"]
+splatoon3 = ["dep:nxgame-splatoon3"]
+vocmaiden = ["dep:nxgame-vocmaiden"]
+gta3 = ["dep:nxgame-gta3"]
+gbnc = ["dep:nxgame-gbnc"]
+torna = ["dep:nxgame-torna"]
+pwaat = ["dep:nxgame-pwaat"]
+avatarfg = ["dep:nxgame-avatarfg"]
+nba2k26 = ["dep:nxgame-nba2k26"]
+enderlilies = ["dep:nxgame-enderlilies"]
+rotk14puk = ["dep:nxgame-rotk14puk"]
+bayoorigins = ["dep:nxgame-bayoorigins"]
+rs3 = ["dep:nxgame-rs3"]
+loveall2 = ["dep:nxgame-loveall2"]
+narutoconn = ["dep:nxgame-narutoconn"]
+nss = ["dep:nxgame-nss"]
+bioshockinf = ["dep:nxgame-bioshockinf"]
+nesnc = ["dep:nxgame-nesnc"]
+sosgb = ["dep:nxgame-sosgb"]
+cas2 = ["dep:nxgame-cas2"]
+p3p = ["dep:nxgame-p3p"]
+tetriseffect = ["dep:nxgame-tetriseffect"]
+drs = ["dep:nxgame-drs"]
+rf3s = ["dep:nxgame-rf3s"]
+wingspan = ["dep:nxgame-wingspan"]
+tacticsogre = ["dep:nxgame-tacticsogre"]
+ac7 = ["dep:nxgame-ac7"]
+witcher3wh = ["dep:nxgame-witcher3wh"]
+ruina = ["dep:nxgame-ruina"]
+batmanaa = ["dep:nxgame-batmanaa"]
+thronebreaker = ["dep:nxgame-thronebreaker"]
+codedelaroute = ["dep:nxgame-codedelaroute"]
+mv3 = ["dep:nxgame-mv3"]
+sosfomt = ["dep:nxgame-sosfomt"]
+blueyquest = ["dep:nxgame-blueyquest"]
+uw4 = ["dep:nxgame-uw4"]
+mk11 = ["dep:nxgame-mk11"]
+grime = ["dep:nxgame-grime"]
+megadrivec = ["dep:nxgame-megadrivec"]
+hogwarts = ["dep:nxgame-hogwarts"]
+espradepsi = ["dep:nxgame-espradepsi"]
+paranormasight2 = ["dep:nxgame-paranormasight2"]
+tetrisforever = ["dep:nxgame-tetrisforever"]
+tmntsr = ["dep:nxgame-tmntsr"]
+xcx2 = ["dep:nxgame-xcx2"]
+kirbyfl2 = ["dep:nxgame-kirbyfl2"]
+cyberpunk = ["dep:nxgame-cyberpunk"]
+xc2ns2 = ["dep:nxgame-xc2ns2"]
+xcde2 = ["dep:nxgame-xcde2"]
 
 [dependencies]
 nxtitle.workspace = true
 nxengine-4a = { workspace = true, optional = true }
+nxengine-4j = { workspace = true, optional = true }
+nxengine-abare = { workspace = true, optional = true }
 nxengine-agl = { workspace = true, optional = true }
+nxengine-anvil = { workspace = true, optional = true }
 nxengine-arcadix = { workspace = true, optional = true }
+nxengine-aspyr = { workspace = true, optional = true }
 nxengine-atlus = { workspace = true, optional = true }
+nxengine-bakesale = { workspace = true, optional = true }
 nxengine-baseengine = { workspace = true, optional = true }
 nxengine-basso = { workspace = true, optional = true }
 nxengine-bezel = { workspace = true, optional = true }
+nxengine-bl = { workspace = true, optional = true }
 nxengine-blizzard = { workspace = true, optional = true }
 nxengine-blizzard-d2r = { workspace = true, optional = true }
+nxengine-brace-yourself = { workspace = true, optional = true }
 nxengine-camelot = { workspace = true, optional = true }
+nxengine-capcom-dmc3 = { workspace = true, optional = true }
+nxengine-carbon = { workspace = true, optional = true }
+nxengine-cathode = { workspace = true, optional = true }
 nxengine-clover = { workspace = true, optional = true }
+nxengine-cornfox = { workspace = true, optional = true }
+nxengine-creation = { workspace = true, optional = true }
 nxengine-criterion = { workspace = true, optional = true }
+nxengine-cyberconnect2 = { workspace = true, optional = true }
 nxengine-digital-eclipse = { workspace = true, optional = true }
+nxengine-dimps = { workspace = true, optional = true }
+nxengine-drinkbox = { workspace = true, optional = true }
 nxengine-ea = { workspace = true, optional = true }
 nxengine-falcom = { workspace = true, optional = true }
+nxengine-fenrir = { workspace = true, optional = true }
 nxengine-firaxis = { workspace = true, optional = true }
 nxengine-fna = { workspace = true, optional = true }
+nxengine-foundation = { workspace = true, optional = true }
 nxengine-fromsoftware = { workspace = true, optional = true }
 nxengine-frostbite = { workspace = true, optional = true }
 nxengine-fusion = { workspace = true, optional = true }
 nxengine-fuzz = { workspace = true, optional = true }
+nxengine-game-atelier = { workspace = true, optional = true }
 nxengine-gamefreak = { workspace = true, optional = true }
 nxengine-gamemaker = { workspace = true, optional = true }
+nxengine-gb-online = { workspace = true, optional = true }
+nxengine-gba-emulator = { workspace = true, optional = true }
+nxengine-gba-online = { workspace = true, optional = true }
+nxengine-genesis-online = { workspace = true, optional = true }
 nxengine-gfd = { workspace = true, optional = true }
 nxengine-giants = { workspace = true, optional = true }
 nxengine-grezzo = { workspace = true, optional = true }
 nxengine-hagi = { workspace = true, optional = true }
 nxengine-hal = { workspace = true, optional = true }
+nxengine-halley = { workspace = true, optional = true }
 nxengine-heaps = { workspace = true, optional = true }
 nxengine-hedgehog = { workspace = true, optional = true }
 nxengine-idtech4 = { workspace = true, optional = true }
+nxengine-idtech6 = { workspace = true, optional = true }
 nxengine-inti = { workspace = true, optional = true }
 nxengine-intsys = { workspace = true, optional = true }
+nxengine-kex = { workspace = true, optional = true }
+nxengine-konjak = { workspace = true, optional = true }
+nxengine-kt-engine = { workspace = true, optional = true }
 nxengine-ktgl = { workspace = true, optional = true }
 nxengine-larian = { workspace = true, optional = true }
+nxengine-level5 = { workspace = true, optional = true }
+nxengine-liquid = { workspace = true, optional = true }
 nxengine-love = { workspace = true, optional = true }
 nxengine-m2 = { workspace = true, optional = true }
+nxengine-m2engage = { workspace = true, optional = true }
+nxengine-marvelous = { workspace = true, optional = true }
 nxengine-mercurysteam = { workspace = true, optional = true }
 nxengine-monogame = { workspace = true, optional = true }
 nxengine-monolith = { workspace = true, optional = true }
+nxengine-mossmouth = { workspace = true, optional = true }
 nxengine-mt-framework = { workspace = true, optional = true }
 nxengine-mvgl = { workspace = true, optional = true }
+nxengine-nes-online = { workspace = true, optional = true }
 nxengine-next-level = { workspace = true, optional = true }
 nxengine-nicalis = { workspace = true, optional = true }
 nxengine-nintendo-2d = { workspace = true, optional = true }
@@ -394,6 +683,8 @@ nxengine-platinum = { workspace = true, optional = true }
 nxengine-rage = { workspace = true, optional = true }
 nxengine-re-engine = { workspace = true, optional = true }
 nxengine-redengine = { workspace = true, optional = true }
+nxengine-redengine4 = { workspace = true, optional = true }
+nxengine-rei = { workspace = true, optional = true }
 nxengine-renderdragon = { workspace = true, optional = true }
 nxengine-retro = { workspace = true, optional = true }
 nxengine-shinen = { workspace = true, optional = true }
@@ -404,20 +695,26 @@ nxengine-source = { workspace = true, optional = true }
 nxengine-square-enix = { workspace = true, optional = true }
 nxengine-steamworld = { workspace = true, optional = true }
 nxengine-sumo = { workspace = true, optional = true }
+nxengine-super-evil = { workspace = true, optional = true }
 nxengine-supergiant = { workspace = true, optional = true }
 nxengine-team-bondi = { workspace = true, optional = true }
 nxengine-telltale = { workspace = true, optional = true }
 nxengine-the-forge = { workspace = true, optional = true }
+nxengine-tomcreate = { workspace = true, optional = true }
 nxengine-traveller = { workspace = true, optional = true }
 nxengine-trinity = { workspace = true, optional = true }
+nxengine-two-tribes = { workspace = true, optional = true }
 nxengine-typemoon = { workspace = true, optional = true }
 nxengine-ubiart = { workspace = true, optional = true }
 nxengine-unity = { workspace = true, optional = true }
 nxengine-unreal = { workspace = true, optional = true }
 nxengine-unreal3 = { workspace = true, optional = true }
 nxengine-vanillaware = { workspace = true, optional = true }
+nxengine-visual-concepts = { workspace = true, optional = true }
 nxengine-vrender = { workspace = true, optional = true }
+nxengine-wayforward = { workspace = true, optional = true }
 nxengine-wube = { workspace = true, optional = true }
+nxengine-yacht-club = { workspace = true, optional = true }
 nxgraphics-nvn = { workspace = true, optional = true }
 nxgraphics-opengl = { workspace = true, optional = true }
 nxgraphics-vulkan = { workspace = true, optional = true }
@@ -632,6 +929,194 @@ nxgame-fastfusion = { workspace = true, optional = true }
 nxgame-re4 = { workspace = true, optional = true }
 nxgame-welcometour = { workspace = true, optional = true }
 nxgame-sonicfd = { workspace = true, optional = true }
+nxgame-gk2 = { workspace = true, optional = true }
+nxgame-grime2 = { workspace = true, optional = true }
+nxgame-pklgp = { workspace = true, optional = true }
+nxgame-wrcgen = { workspace = true, optional = true }
+nxgame-axiomverge = { workspace = true, optional = true }
+nxgame-eternia = { workspace = true, optional = true }
+nxgame-pkfriends = { workspace = true, optional = true }
+nxgame-tombraiderde = { workspace = true, optional = true }
+nxgame-skyrim = { workspace = true, optional = true }
+nxgame-rezeroalt = { workspace = true, optional = true }
+nxgame-cadence = { workspace = true, optional = true }
+nxgame-minimotorways = { workspace = true, optional = true }
+nxgame-wargroove = { workspace = true, optional = true }
+nxgame-sonicforces = { workspace = true, optional = true }
+nxgame-sonicforcesalt = { workspace = true, optional = true }
+nxgame-gbanc = { workspace = true, optional = true }
+nxgame-bcportal = { workspace = true, optional = true }
+nxgame-gtavc = { workspace = true, optional = true }
+nxgame-pklge = { workspace = true, optional = true }
+nxgame-pksp = { workspace = true, optional = true }
+nxgame-cas = { workspace = true, optional = true }
+nxgame-aajt = { workspace = true, optional = true }
+nxgame-vocbeasts = { workspace = true, optional = true }
+nxgame-fatesn = { workspace = true, optional = true }
+nxgame-tr123 = { workspace = true, optional = true }
+nxgame-stitch = { workspace = true, optional = true }
+nxgame-bioshock2 = { workspace = true, optional = true }
+nxgame-smb35 = { workspace = true, optional = true }
+nxgame-trailssky1 = { workspace = true, optional = true }
+nxgame-starlink = { workspace = true, optional = true }
+nxgame-cfc = { workspace = true, optional = true }
+nxgame-shantaeadv = { workspace = true, optional = true }
+nxgame-curious2 = { workspace = true, optional = true }
+nxgame-pkleafgreen = { workspace = true, optional = true }
+nxgame-alttl = { workspace = true, optional = true }
+nxgame-smp = { workspace = true, optional = true }
+nxgame-pentiment = { workspace = true, optional = true }
+nxgame-edithfinch = { workspace = true, optional = true }
+nxgame-ac7cart = { workspace = true, optional = true }
+nxgame-rfgoa = { workspace = true, optional = true }
+nxgame-sokoban = { workspace = true, optional = true }
+nxgame-splatoon2 = { workspace = true, optional = true }
+nxgame-outerwilds = { workspace = true, optional = true }
+nxgame-batmanac = { workspace = true, optional = true }
+nxgame-narutos4 = { workspace = true, optional = true }
+nxgame-vampcrawlers = { workspace = true, optional = true }
+nxgame-swbfcc = { workspace = true, optional = true }
+nxgame-unrailed = { workspace = true, optional = true }
+nxgame-shantaegbc = { workspace = true, optional = true }
+nxgame-greenhell = { workspace = true, optional = true }
+nxgame-rs2rots = { workspace = true, optional = true }
+nxgame-wwmi = { workspace = true, optional = true }
+nxgame-shinobiaov = { workspace = true, optional = true }
+nxgame-clubhouse51 = { workspace = true, optional = true }
+nxgame-shinchan = { workspace = true, optional = true }
+nxgame-fenyx = { workspace = true, optional = true }
+nxgame-sonicfrontiers = { workspace = true, optional = true }
+nxgame-ryza2dx = { workspace = true, optional = true }
+nxgame-yokaigakuen = { workspace = true, optional = true }
+nxgame-tomodachi = { workspace = true, optional = true }
+nxgame-legohp = { workspace = true, optional = true }
+nxgame-pkfirered = { workspace = true, optional = true }
+nxgame-sdggcr = { workspace = true, optional = true }
+nxgame-wwgit = { workspace = true, optional = true }
+nxgame-shovelknight = { workspace = true, optional = true }
+nxgame-blueysnaps = { workspace = true, optional = true }
+nxgame-vc4 = { workspace = true, optional = true }
+nxgame-tmntsf = { workspace = true, optional = true }
+nxgame-digimonts = { workspace = true, optional = true }
+nxgame-cytusa = { workspace = true, optional = true }
+nxgame-drv3 = { workspace = true, optional = true }
+nxgame-so2r = { workspace = true, optional = true }
+nxgame-gtasa = { workspace = true, optional = true }
+nxgame-rive = { workspace = true, optional = true }
+nxgame-narutos3 = { workspace = true, optional = true }
+nxgame-mcse = { workspace = true, optional = true }
+nxgame-mcdungeons = { workspace = true, optional = true }
+nxgame-oceanhorn2 = { workspace = true, optional = true }
+nxgame-bd2 = { workspace = true, optional = true }
+nxgame-sonicrcw = { workspace = true, optional = true }
+nxgame-paranormasight = { workspace = true, optional = true }
+nxgame-legomsh = { workspace = true, optional = true }
+nxgame-monsterboy = { workspace = true, optional = true }
+nxgame-overcooked2 = { workspace = true, optional = true }
+nxgame-corekeeper = { workspace = true, optional = true }
+nxgame-vocisle = { workspace = true, optional = true }
+nxgame-usf2 = { workspace = true, optional = true }
+nxgame-manualsamuel = { workspace = true, optional = true }
+nxgame-mahoyo = { workspace = true, optional = true }
+nxgame-stray = { workspace = true, optional = true }
+nxgame-alieniso = { workspace = true, optional = true }
+nxgame-ngragebound = { workspace = true, optional = true }
+nxgame-mv2 = { workspace = true, optional = true }
+nxgame-xenoverse2 = { workspace = true, optional = true }
+nxgame-curious = { workspace = true, optional = true }
+nxgame-sifu = { workspace = true, optional = true }
+nxgame-dmc3 = { workspace = true, optional = true }
+nxgame-aceangler = { workspace = true, optional = true }
+nxgame-mclegends = { workspace = true, optional = true }
+nxgame-volcanoprincess = { workspace = true, optional = true }
+nxgame-oceanhorn = { workspace = true, optional = true }
+nxgame-guacamelee2 = { workspace = true, optional = true }
+nxgame-spelunky2 = { workspace = true, optional = true }
+nxgame-ac3r = { workspace = true, optional = true }
+nxgame-dr1 = { workspace = true, optional = true }
+nxgame-boomerangfu = { workspace = true, optional = true }
+nxgame-tickettoride = { workspace = true, optional = true }
+nxgame-dr2 = { workspace = true, optional = true }
+nxgame-ykw4 = { workspace = true, optional = true }
+nxgame-vampsurv = { workspace = true, optional = true }
+nxgame-bluey = { workspace = true, optional = true }
+nxgame-trailsreverie = { workspace = true, optional = true }
+nxgame-doom12 = { workspace = true, optional = true }
+nxgame-wolf2 = { workspace = true, optional = true }
+nxgame-needy = { workspace = true, optional = true }
+nxgame-nitw = { workspace = true, optional = true }
+nxgame-ittakestwo = { workspace = true, optional = true }
+nxgame-cbub = { workspace = true, optional = true }
+nxgame-ryza3 = { workspace = true, optional = true }
+nxgame-tsubasa2 = { workspace = true, optional = true }
+nxgame-aokana = { workspace = true, optional = true }
+nxgame-ryza2 = { workspace = true, optional = true }
+nxgame-overcookedse = { workspace = true, optional = true }
+nxgame-spongebobtott = { workspace = true, optional = true }
+nxgame-mv1 = { workspace = true, optional = true }
+nxgame-dbfz = { workspace = true, optional = true }
+nxgame-bioshock = { workspace = true, optional = true }
+nxgame-wargroove2 = { workspace = true, optional = true }
+nxgame-kny2 = { workspace = true, optional = true }
+nxgame-shantaerr = { workspace = true, optional = true }
+nxgame-shantaehgh = { workspace = true, optional = true }
+nxgame-frostpunk = { workspace = true, optional = true }
+nxgame-genesisnso = { workspace = true, optional = true }
+nxgame-skdig = { workspace = true, optional = true }
+nxgame-gk = { workspace = true, optional = true }
+nxgame-sbr2 = { workspace = true, optional = true }
+nxgame-iconoclasts = { workspace = true, optional = true }
+nxgame-opusmagnum = { workspace = true, optional = true }
+nxgame-nnk2 = { workspace = true, optional = true }
+nxgame-twewy = { workspace = true, optional = true }
+nxgame-splatoon3 = { workspace = true, optional = true }
+nxgame-vocmaiden = { workspace = true, optional = true }
+nxgame-gta3 = { workspace = true, optional = true }
+nxgame-gbnc = { workspace = true, optional = true }
+nxgame-torna = { workspace = true, optional = true }
+nxgame-pwaat = { workspace = true, optional = true }
+nxgame-avatarfg = { workspace = true, optional = true }
+nxgame-nba2k26 = { workspace = true, optional = true }
+nxgame-enderlilies = { workspace = true, optional = true }
+nxgame-rotk14puk = { workspace = true, optional = true }
+nxgame-bayoorigins = { workspace = true, optional = true }
+nxgame-rs3 = { workspace = true, optional = true }
+nxgame-loveall2 = { workspace = true, optional = true }
+nxgame-narutoconn = { workspace = true, optional = true }
+nxgame-nss = { workspace = true, optional = true }
+nxgame-bioshockinf = { workspace = true, optional = true }
+nxgame-nesnc = { workspace = true, optional = true }
+nxgame-sosgb = { workspace = true, optional = true }
+nxgame-cas2 = { workspace = true, optional = true }
+nxgame-p3p = { workspace = true, optional = true }
+nxgame-tetriseffect = { workspace = true, optional = true }
+nxgame-drs = { workspace = true, optional = true }
+nxgame-rf3s = { workspace = true, optional = true }
+nxgame-wingspan = { workspace = true, optional = true }
+nxgame-tacticsogre = { workspace = true, optional = true }
+nxgame-ac7 = { workspace = true, optional = true }
+nxgame-witcher3wh = { workspace = true, optional = true }
+nxgame-ruina = { workspace = true, optional = true }
+nxgame-batmanaa = { workspace = true, optional = true }
+nxgame-thronebreaker = { workspace = true, optional = true }
+nxgame-codedelaroute = { workspace = true, optional = true }
+nxgame-mv3 = { workspace = true, optional = true }
+nxgame-sosfomt = { workspace = true, optional = true }
+nxgame-blueyquest = { workspace = true, optional = true }
+nxgame-uw4 = { workspace = true, optional = true }
+nxgame-mk11 = { workspace = true, optional = true }
+nxgame-grime = { workspace = true, optional = true }
+nxgame-megadrivec = { workspace = true, optional = true }
+nxgame-hogwarts = { workspace = true, optional = true }
+nxgame-espradepsi = { workspace = true, optional = true }
+nxgame-paranormasight2 = { workspace = true, optional = true }
+nxgame-tetrisforever = { workspace = true, optional = true }
+nxgame-tmntsr = { workspace = true, optional = true }
+nxgame-xcx2 = { workspace = true, optional = true }
+nxgame-kirbyfl2 = { workspace = true, optional = true }
+nxgame-cyberpunk = { workspace = true, optional = true }
+nxgame-xc2ns2 = { workspace = true, optional = true }
+nxgame-xcde2 = { workspace = true, optional = true }
 
 [lints]
 workspace = true

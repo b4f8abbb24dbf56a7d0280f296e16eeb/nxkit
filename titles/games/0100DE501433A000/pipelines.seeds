@@ -1,0 +1,30 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/0100DE501433A000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+D	zero
+C	60098bddaabc082a
+C	713e65815e9359e8
+C	846ac53c2c8f7f65
+C	d50c4ec744149865
+R	06447bb4dc6d5798	7d1009bad530b4b4	1	0	R8Unorm:f:-	0:2e:0:0	0:16:0
+R	d6b8d37f4c6d67ab	6db8336fc33e4093	1	0	R8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	caf9d4f319ad8ebc	8843aa2c2a4f0548	1	0	Rg11B10Float:f:2.5.1.1.5.1	0:2e:0:0	0:32:0
+R	25dadade83d69970	9d49d911c195a00f	1	0	Rgba16Float:f:-,Rgba16Float:f:-,Rgba16Float:f:-,Rgba16Float:f:-	0:16:0:0,1:16:8:0	0:16:0
+R	caf9d4f319ad8ebc	b3d1068101097b73	1	0	Rg11B10Float:f:-	0:2e:0:0	0:32:0
+C	98a3e404bb3a625e
+R	d6b8d37f4c6d67ab	de2b3b31f15aa579	1	0	Rgba32Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	d6b8d37f4c6d67ab	4eceb5845ef46a9b	1	0	Rgba32Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	eeed2c79d5ef1c6f	0c5c099678b7be7f	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	67b2e31b83ab6375	3834f17f194c388b	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	67b2e31b83ab6375	bf4017d9bfd2e42b	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	37ad2695c59a9bef	ca19cc693cc82966	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	37ad2695c59a9bef	33ef3251dfab5211	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	25dadade83d69970	6fb93ca705fa82e4	1	0	Rgb10A2Unorm:f:-	0:16:0:0,1:16:8:0	0:16:0
+R	234cf7621bf601d7	f2c9bc61826e2144	1	0	Bgra8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	0afb3a60a44f7969	8aaa3117633a9419	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	f25b2b19a1c5295e	fe1caac4f53d3426	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	f25b2b19a1c5295e	4da8761106cf4140	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	f25b2b19a1c5295e	c080a9e01afff76e	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	5243c879a3f456b7	54f6914a86f5c075	1	0	Bgra8Unorm:f:-	0:25:0:0,1:16:0:1	0:4:1,1:8:0
+C	f1f86c176a7afe24
+R	842131765eff3c39	95eec47c3ccc7dbc	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0	0:40:0

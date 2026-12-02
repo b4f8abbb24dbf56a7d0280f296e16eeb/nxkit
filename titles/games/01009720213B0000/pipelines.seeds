@@ -1,0 +1,208 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/01009720213B0000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+D	zero
+C	0c192259984f0d37
+C	4b10f33ab40a6950
+C	5f4672a4c6968619
+C	bb2bb0136606dbd4
+C	5e723d76b92ed347
+R	9c0b15c45d01d22c	a448bbe1ffc65d82	1	0	Rg11B10Float:f:-	0:2e:0:0	0:32:0
+C	332ac20333cdb755
+C	3278c844d5b1ce59
+R	8e48a0f877cf4ae3	e3b79f6134c8d0e1	1	0	Rgb10A2Unorm:f:-	0:16:0:0,1:16:8:0	0:16:0
+R	52409ae22194bc1d	dbff282cda91c9fc	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	9c0b15c45d01d22c	5181346767000fd1	1	0	Rgba8Unorm:f:-	0:2e:0:0	0:32:0
+R	f06b1c4c2ec58345	99a6da827f97baed	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	093c8cc8f57cbe41	a4a0797ff8d3f2e9	1	0	Rgba8Unorm:f:5.6.1.2.6.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	093c8cc8f57cbe41	21d1359363b6b29f	1	0	Rgba8Unorm:f:5.6.1.2.6.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	ec6cb2409331b05c	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f2dac92ddb2935a8	d149868217650432	1	0	Rgba8Unorm:f:-	0:2e:0:0	0:32:0
+R	f06b1c4c2ec58345	ce0fd41aacc45a4d	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	cfb5d38b4d689b3c	1	0	Rgba8Unorm:f:2.2.1.2.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	55efff8871cc188b	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	093c8cc8f57cbe41	48e4a152d4bc7531	1	0	Rgba8Unorm:f:5.6.1.2.6.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	cc2900d68a8e81ab	1	0	Rgba8Unorm:f:2.2.1.2.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	419e2cd580bbfbf7	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	7c86f12c5808820c	3e1fcca5463be2c6	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0,5:14:40:0	0:44:0
+R	f06b1c4c2ec58345	2e4a9d25d26f4629	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	3f17e65fe29fa788	4a0f2a24ebb53640	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	dc03e1d31599af01	b8b4c2766e32a4a6	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	3f17e65fe29fa788	4b7ed2f3ce9ebdb1	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	544af35b99856391	5a7508df99d79426	1	0	Rg11B10Float:f:-	0:22:0:0	0:12:0
+R	509f288ca7f86bf5	-	1	0	-	0:22:0:0	0:12:0
+R	be9abd7c17b89a78	42614ee680b59be1	1	0	R8Uint:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	640012c5971085b9	-	1	0	-	0:22:0:0	0:12:0
+R	50b921dfe3ff96d2	-	1	0	Rg11B10Float:0:5.6.1.1.2.1,Bgra8Unorm:0:5.6.1.1.2.1,Bgra8UnormSrgb:0:5.6.1.1.2.1	0:2e:0:0	0:16:0
+R	50b921dfe3ff96d2	e5a4c3aeb71dad73	1	0	Rg11B10Float:0:1.2.1.1.2.1,Bgra8Unorm:0:1.2.1.1.2.1,Bgra8UnormSrgb:7:5.6.1.1.2.1	0:2e:0:0	0:16:0
+R	8e48a0f877cf4ae3	ea9f12c7f7b4f986	1	0	Rgba16Float:f:2.2.1.2.2.1,Rgba16Float:7:2.2.1.2.2.1	0:16:0:0,1:16:8:0	0:16:0
+R	ea859c15041cf1e1	3a1faa15d5abf4a0	1	0	Rg11B10Float:f:2.2.1.2.2.1	0:2e:0:0,1:16:16:0	0:32:0
+C	a89b8c1fcbe7c1e4
+C	78244e280d19ffcd
+R	758b20a004441129	845eeaf03530a3da	1	0	R8Unorm:f:-	0:2e:0:0	0:16:0
+R	be9abd7c17b89a78	cc32e98f7ab72173	1	0	R8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	9c0b15c45d01d22c	1bbaf91b6ab76061	1	0	Rg11B10Float:f:1.3.1.1.5.1	0:2e:0:0	0:32:0
+R	b359bd25f78c2330	1f72690bc1dbcba6	1	0	Rgba16Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	9c0b15c45d01d22c	7b0a0345cf99274e	1	0	Rgba16Float:f:-	0:2e:0:0	0:32:0
+R	9c0b15c45d01d22c	a92e2dd909839ac3	1	0	Rgba16Float:f:-	0:2e:0:0	0:32:0
+R	9c0b15c45d01d22c	8958b208636fcc30	1	0	Rgba16Float:f:1.7.1.1.2.1	0:2e:0:0	0:32:0
+R	9c0b15c45d01d22c	f916e15bd52cd38b	1	0	Rgba16Float:f:-	0:2e:0:0	0:32:0
+R	9c0b15c45d01d22c	db8a59fcbbad3793	1	0	Rgba16Float:f:-	0:2e:0:0	0:32:0
+R	9c0b15c45d01d22c	c4746ac33465fd63	1	0	Rgba16Float:f:-	0:2e:0:0	0:32:0
+R	9c0b15c45d01d22c	d0887dc375a4d878	1	0	Rgba16Float:f:-	0:2e:0:0	0:32:0
+C	b226ecf7b75cce44
+C	6f6943bb154cb915
+C	d35efbc23ed172f6
+C	1e8e497e9427311f
+C	dcd658069260d792
+C	24e4f72128e147bb
+C	b7859d5f7e8965db
+C	0b50d387c02b0860
+C	481c2ecec12394c6
+R	8e48a0f877cf4ae3	478d3add1d1cfdd8	1	0	Rgb10A2Unorm:f:-	0:16:0:0,1:16:8:0	0:16:0
+R	d5de75954e298fa7	d7fdaef087cbf775	1	0	Rgba8Unorm:f:-	0:2e:0:0	0:32:0
+R	1e317fec7bc806b1	d7973979782f7b49	1	0	Bgra8UnormSrgb:f:-	-	-
+R	f06b1c4c2ec58345	cb46c7fd33fef728	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	5838caa0e1bc90ad	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	05f55339fdb95c1a	1	0	Rgba8Unorm:f:2.2.1.2.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	acba59a45af1ebc5	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	1e317fec7bc806b1	89e989b80ba7b63d	1	0	Bgra8UnormSrgb:f:-	-	-
+R	f06b1c4c2ec58345	28de14fd6bf52c93	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+C	a77e746dd7d95419
+R	f06b1c4c2ec58345	f61ce1f59443f9ad	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	c7ea47e85ed784c8	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	98e9a021a0c8e3c3	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	30cfca8c63ebe62e	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	7c86f12c5808820c	20cbaab7e7a8242d	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0,5:14:40:0	0:44:0
+R	f06b1c4c2ec58345	b1636c274173c2d1	1	0	Rgba8Unorm:f:2.2.1.2.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	50975120b0040366	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	7c86f12c5808820c	e486eb7f1f78acd9	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0,5:14:40:0	0:44:0
+R	f06b1c4c2ec58345	0000943f77f91b16	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	3e85cfb00ec9d170	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	7c86f12c5808820c	bf44c92f6ce1408f	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0,5:14:40:0	0:44:0
+R	be9abd7c17b89a78	2aaf10f606aa4924	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	be9abd7c17b89a78	9ff2ff605875961e	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	f06b1c4c2ec58345	5d8c4489074db2fa	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	be9abd7c17b89a78	cc965a7d76152454	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	7c86f12c5808820c	b55cc371fff0047b	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0,5:14:40:0	0:44:0
+R	758b20a004441129	845eeaf03530a3da	1	0	Rgba16Float:f:-	0:2e:0:0	0:16:0
+R	8e48a0f877cf4ae3	beba0294b39f1052	1	0	Rgba16Float:f:-	0:16:0:0,1:16:8:0	0:16:0
+R	52409ae22194bc1d	a0e88099943d137a	1	0	Rgba16Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	9c0b15c45d01d22c	5181346767000fd1	1	0	Rgba16Float:f:-	0:2e:0:0	0:32:0
+R	f2dac92ddb2935a8	d149868217650432	1	0	Rgba16Float:f:-	0:2e:0:0	0:32:0
+R	1e1117a6f55741ac	4ab27a6e5879715e	1	0	Rgba16Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	5d8c65dfcd78b9a4	724edc562b0e088c	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	5d8c65dfcd78b9a4	724edc562b0e088c	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:11:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:4:0,4:16:0
+R	5d8c65dfcd78b9a4	724edc562b0e088c	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	5d8c65dfcd78b9a4	3f87fa14dd0c976f	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	245b436a4d06026a	3f28059c23709dba	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,3:4:0,4:8:0
+R	245b436a4d06026a	3f28059c23709dba	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,3:4:0,4:16:0
+R	5d8c65dfcd78b9a4	e673cd1fe4582b45	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	5d8c65dfcd78b9a4	1e3ac27ae7d73c78	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	5d8c65dfcd78b9a4	1e3ac27ae7d73c78	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	5d8c65dfcd78b9a4	3ac2d52ca7ecf724	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:11:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:4:0,4:8:0
+R	5d8c65dfcd78b9a4	9d84c0ab6d50d058	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	5d8c65dfcd78b9a4	12fc5eca3e19d9ea	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	5d8c65dfcd78b9a4	12fc5eca3e19d9ea	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	b79568c02db2d919	0e54b1ef009f52c2	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	b79568c02db2d919	0e54b1ef009f52c2	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	245b436a4d06026a	c6264467b506ac98	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,3:4:0,4:16:0
+R	245b436a4d06026a	c6264467b506ac98	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,3:4:0,4:8:0
+R	d6556daf5737f0b2	08e263d1dc6c9e16	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,14:27:0:4,15:25:4:4	0:12:0,4:8:0
+R	330e1a84ca23323c	d53d49c2d12166c6	1	0	-	0:22:0:0,3:27:0:4,4:25:8:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:4:4,15:25:12:4	0:12:0,2:12:0,3:4:0,4:16:0
+R	330e1a84ca23323c	d53d49c2d12166c6	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,2:12:0,3:4:0,4:8:0
+R	d3f75f47dacef679	0a3c65beeb55f491	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,2:12:0,3:4:0,4:8:0
+R	330e1a84ca23323c	6facdf72852f180b	1	0	-	0:22:0:0,3:27:0:4,4:25:8:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:4:4,15:25:12:4	0:12:0,2:12:0,3:4:0,4:16:0
+R	2d4beb31eddb0cfc	275af9464ee56555	1	0	-	0:22:0:0,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,2:12:0,4:16:0
+R	1978bf361dfbac28	a85ef5d832cfac25	1	0	-	0:22:0:0,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	1978bf361dfbac28	a85ef5d832cfac25	1	0	-	0:22:0:0,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	2d4beb31eddb0cfc	5b379af316d97ff6	1	0	-	0:22:0:0,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,2:12:0,4:16:0
+R	2d4beb31eddb0cfc	5b379af316d97ff6	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,2:12:0,4:8:0
+R	2d4beb31eddb0cfc	275af9464ee56555	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,2:12:0,4:8:0
+R	2d4beb31eddb0cfc	275af9464ee56555	1	0	-	0:22:0:0,3:27:0:4,4:25:8:4,5:11:0:2,14:27:4:4,15:25:12:4	0:12:0,2:4:0,4:16:0
+R	b0b4dc9d852f8c26	1bb14086aa0b2648	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,14:27:0:4,15:25:4:4	0:12:0,4:8:0
+R	2d4beb31eddb0cfc	3f88c06775b0a264	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,5:11:0:2,14:27:0:4,15:25:4:4	0:12:0,2:4:0,4:8:0
+R	1e1117a6f55741ac	9b0f3f1e0607ad72	1	0	Bgra8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	fdc0a90175905bb8	173e70e6e5f6d66a	1	0	Rgba16Float:f:5.6.1.1.6.1	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,3:4:0,4:8:0
+R	245b436a4d06026a	3f28059c23709dba	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,3:4:0,4:8:0
+R	5d8c65dfcd78b9a4	1e3ac27ae7d73c78	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	b79568c02db2d919	0e54b1ef009f52c2	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	f06b1c4c2ec58345	fc28d5bf03666ebe	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	e4c8bf8b675f76c6	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	7c86f12c5808820c	f917b8c43d93a86d	1	0	Rgba8Unorm:f:2.2.1.2.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0,5:14:40:0	0:44:0
+R	f06b1c4c2ec58345	b638b1c385e626d7	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	33af18c4f643372c	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	7c86f12c5808820c	7dfacf1bb5c9d744	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0,5:14:40:0	0:44:0
+R	f06b1c4c2ec58345	b0a9b52dcf6d5254	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	5d8c65dfcd78b9a4	724edc562b0e088c	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:11:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:4:0,4:8:0
+R	2d4beb31eddb0cfc	275af9464ee56555	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,5:11:0:2,14:27:0:4,15:25:4:4	0:12:0,2:4:0,4:8:0
+R	5d8c65dfcd78b9a4	9d84c0ab6d50d058	1	0	Rgba16Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+C	92b6a700df01a492
+C	fbec09374d2434e3
+R	3f17e65fe29fa788	05fee9e341e703f5	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	899eec860931c454	6478401ae063cdb9	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	899eec860931c454	cc399e2c712119d1	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	d5de75954e298fa7	210bb820c762fd5f	1	0	Rgba8Unorm:f:-	0:2e:0:0	0:32:0
+R	5d8c65dfcd78b9a4	724edc562b0e088c	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	5d8c65dfcd78b9a4	724edc562b0e088c	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:11:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:4:0,4:8:0
+R	5d8c65dfcd78b9a4	724edc562b0e088c	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	f1cb71e91a872e6d	832b1670053bf39d	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,3:4:0,4:8:0
+R	5d8c65dfcd78b9a4	3f87fa14dd0c976f	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	245b436a4d06026a	3f28059c23709dba	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,3:4:0,4:16:0
+R	5d8c65dfcd78b9a4	e673cd1fe4582b45	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	5d8c65dfcd78b9a4	1e3ac27ae7d73c78	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	5d8c65dfcd78b9a4	3ac2d52ca7ecf724	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:11:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:4:0,4:8:0
+R	5d8c65dfcd78b9a4	9d84c0ab6d50d058	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	5d8c65dfcd78b9a4	9d84c0ab6d50d058	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	5d8c65dfcd78b9a4	12fc5eca3e19d9ea	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	5d8c65dfcd78b9a4	12fc5eca3e19d9ea	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	b79568c02db2d919	0e54b1ef009f52c2	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	245b436a4d06026a	c6264467b506ac98	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,3:4:0,4:16:0
+R	245b436a4d06026a	c6264467b506ac98	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,3:4:0,4:8:0
+R	1da6195bda7768c3	2bcb6aba0eeb3667	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,2:12:0,3:4:0,4:8:0
+R	fdc0a90175905bb8	173e70e6e5f6d66a	1	0	Rg11B10Float:f:5.6.1.1.6.1	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,6:11:8:2,13:25:0:3,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,3:4:0,4:8:0
+R	5d8c65dfcd78b9a4	1e3ac27ae7d73c78	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:11:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:4:0,4:8:0
+R	9c0b15c45d01d22c	c0953fa846690be6	1	0	Rg11B10Float:f:-	0:2e:0:0	0:32:0
+C	3d462968e57e762a
+R	9c0b15c45d01d22c	690fcd6828578255	1	0	Rg11B10Float:f:-	0:2e:0:0	0:32:0
+C	b6ff528c40f044ce
+R	8a5a72e9aed941fd	e39c2b9eb9831a88	1	0	R16Float:f:-	0:2e:0:0	0:32:0
+C	eb94d112e1bb6c3e
+R	52409ae22194bc1d	e087ab8982d9c854	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	5d8c65dfcd78b9a4	0f778f84f8a4655d	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	d6556daf5737f0b2	a0dc04164f4fab74	1	0	-	0:22:0:0,3:27:0:4,4:25:4:4,14:27:0:4,15:25:4:4	0:12:0,4:8:0
+R	5d8c65dfcd78b9a4	ad0acec0243f0012	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	5d8c65dfcd78b9a4	3ac2d52ca7ecf724	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,4:16:0
+R	65ce58b9a91e7812	5c6481cc427596d3	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:29:0:2,13:25:0:3,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:12:0,3:4:0,4:16:0
+R	2d4beb31eddb0cfc	c8a68cbd75a09e18	1	0	-	0:22:0:0,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,2:12:0,4:16:0
+R	2d4beb31eddb0cfc	8b86075bd13778e3	1	0	-	0:22:0:0,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,2:12:0,4:16:0
+R	2d4beb31eddb0cfc	3f88c06775b0a264	1	0	-	0:22:0:0,3:27:0:4,4:25:8:4,5:29:0:2,14:27:4:4,15:25:12:4	0:12:0,2:12:0,4:16:0
+R	f06b1c4c2ec58345	27faad16e15e853e	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	3cf536b0d353503b	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	2bdc335759fb571a	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	f06b1c4c2ec58345	4a40ffaad9772e9e	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	899eec860931c454	30ee314b0e5e5a8a	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	d84bf2842c0c7746	2ae82d9a2aa982ca	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	3f17e65fe29fa788	7a05b0853d8e747d	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	899eec860931c454	9145c3c5807503ca	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	899eec860931c454	c25563170ca80f27	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	d235a8bc501b2df5	5f452125692fefba	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	a2d77b5de94a90b3	8cb5d56903c07b91	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	50b921dfe3ff96d2	d3e7d2307c654212	1	0	Rg11B10Float:7:5.2.1.1.2.1,Bgra8Unorm:0:1.2.1.1.2.1,Bgra8UnormSrgb:0:1.2.1.1.2.1	0:2e:0:0	0:16:0
+R	be01ffb485709b7f	94131994e798c889	1	0	Rg11B10Float:f:5.6.1.1.6.1	0:22:0:0	0:12:0
+R	899eec860931c454	c2f43163398ec43a	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	d84bf2842c0c7746	ccb5be48aa7cabfc	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	899eec860931c454	8f19e566e41a3d0f	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	899eec860931c454	3f87854a286c8370	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+R	899eec860931c454	86319667c065a866	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0	0:12:0
+C	9d6f8c09658b57b3
+C	7e3146de5169711a
+C	a128bf16ddf1cc18
+C	c70e44677c0e798a
+C	ab2a8b155dcefcbe
+C	3063e5a4ba9aafec
+C	ffd84b023e702a85
+R	7e43eba80c51f766	b1882875db160eb6	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:16:0:0	0:8:0
+R	d5de75954e298fa7	9f51c104a85c878f	1	0	Rg11B10Float:f:-	0:2e:0:0	0:32:0
+R	5d8c65dfcd78b9a4	7df654b34aa5e203	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:4:4,5:29:0:2,14:27:0:4,15:25:4:4	0:12:0,1:8:0,2:12:0,4:8:0
+R	5d8c65dfcd78b9a4	724edc562b0e088c	1	0	Rg11B10Float:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8UnormSrgb:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-,Bgra8Unorm:f:-	0:22:0:0,1:26:0:1,2:26:4:1,3:27:0:4,4:25:8:4,5:11:0:2,14:27:4:4,15:25:12:4	0:12:0,1:8:0,2:4:0,4:16:0
