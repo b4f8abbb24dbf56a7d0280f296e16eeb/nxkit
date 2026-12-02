@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes the registry of the title layer from the folders: the workspace dependencies of the family and title crates,
-the features and dependencies of nxtitles and the lists of its catalog() (src/families.rs, src/titles.rs).
+the features and dependencies of nxtitles and the lists of its catalog() (src/families.rs, src/titles.rs and its parts src/titles/list<n>.rs).
 
 usage: tools/gen_title_registry.py <nxkit>
 
@@ -90,6 +90,30 @@ pub(crate) fn all() -> Vec<&'static dyn {ty}> {{
 listfile('families.rs', 'The engine families, then the graphics families, each behind its feature.', 'Family',
          entries([r for r in fams if r[0].startswith('engine-')], lambda f: 'ENGINE') +
          entries([r for r in fams if r[0].startswith('graphics-')], lambda f: 'GRAPHICS'))
-listfile('titles.rs', 'The title modules, each behind its feature.', 'Title',
-         entries(tits, lambda f: f.upper().replace('-', '_')))
+# titles.rs: the lists in parts of at most PART titles (src/titles/list<n>.rs), so that each file stays under the line
+# limit of xtask. all() joins the parts in order.
+PART = 250
+src = root / 'titles' / 'nxtitles' / 'src'
+parts = [tits[i:i + PART] for i in range(0, len(tits), PART)]
+(src / 'titles').mkdir(exist_ok=True)
+for old in (src / 'titles').glob('list*.rs'):
+    old.unlink()
+for n, part in enumerate(parts):
+    listfile(f'titles/list{n}.rs', f'Part {n} of the title modules, each behind its feature.', 'Title',
+             entries(part, lambda f: f.upper().replace('-', '_')))
+joins = ''.join(f'    v.extend(list{n}::all());\n' for n in range(1, len(parts)))
+(src / 'titles.rs').write_text(f'''//! The title modules, each behind its feature, in parts of at most {PART} (`titles/list<n>.rs`).
+//!
+//! `tools/gen_title_registry.py` writes this file and the parts from the folders. Do not edit them.
+
+use nxtitle::Title;
+
+{''.join(f'mod list{n};\n' for n in range(len(parts)))}
+/// The title modules, each behind its feature.
+pub(crate) fn all() -> Vec<&'static dyn Title> {{
+    #[allow(unused_mut)]
+    let mut v = list0::all();
+{joins}    v
+}}
+''')
 print(len(engines), 'engines,', len(graphics), 'graphics,', len(tits), 'titles')

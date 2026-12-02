@@ -1,0 +1,18 @@
+[package]
+name = "nxengine-gba-emulator"
+description = "The engine family of games on Game Boy Advance emulator (Pokémon FireRed and LeafGreen)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.nxb]
+layer = "T"
+in_v = false
+
+[dependencies]
+nxtitle.workspace = true
+
+[lints]
+workspace = true

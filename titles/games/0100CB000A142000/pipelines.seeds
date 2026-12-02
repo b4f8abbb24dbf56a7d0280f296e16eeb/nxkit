@@ -1,0 +1,25 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/0100CB000A142000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+D	zero
+R	e4b55e4c08c07fee	e9ce5eb945bd1b4c	1	0	Rgba16Float:f:2.1.1.2.1.1	0:22:0:0	0:28:0
+R	c8103873a60dcc48	500464d5387b1f3b	2	0	Rgba16Float:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	a33b7935a15534bf	2240746aa60b8245	2	0	Rgba16Float:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	c5df7e10220fe006	888235fa55badc0a	1	0	Rgba8Unorm:f:2.1.1.2.1.1	0:22:0:0,1:16:12:0	0:20:0
+R	a33b7935a15534bf	2240746aa60b8245	1	0	Rgba8Unorm:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	f510d51d4c47b3ae	9395c86086be288f	2	0	Rgba16Float:0:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	4372870370532909	9be47bca4f3bc6c7	2	0	Rgba16Float:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	a4e09cdf62249859	6e36ff07c600330e	2	0	Rgba16Float:0:2.1.1.2.1.1	0:22:0:0,1:16:12:0	0:20:0
+R	c5df7e10220fe006	888235fa55badc0a	2	0	Rgba8Unorm:f:2.1.1.2.1.1	0:22:0:0,1:16:12:0	0:20:0
+R	0185d7448df38fa1	6a10a3bef7eed2c7	2	0	Rgba16Float:7:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	c8103873a60dcc48	500464d5387b1f3b	1	0	Rgba16Float:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	77cbbee89c3ffb40	30a5b4922bd83b9a	1	0	Rgba16Float:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	b743fdf355e8b361	3563f3fc74a6c75e	1	0	Rgba16Float:0:2.1.1.2.1.1	0:22:0:0,1:16:12:0	0:20:0
+R	c5df7e10220fe006	888235fa55badc0a	2	0	Rgba16Float:f:2.1.1.2.1.1	0:22:0:0,1:16:12:0	0:20:0
+R	f41797745c45a1a3	6693cbfa46fea9e5	2	0	Rgba16Float:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	f41797745c45a1a3	6693cbfa46fea9e5	1	0	Rgba16Float:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	a40ed47f222c9c00	cb318a6ec1041bb1	2	0	Rgba16Float:7:5.6.1.5.6.1	0:22:0:0,1:25:24:0,2:16:28:0	0:36:0
+R	7e042a062de63c47	d9134164bf4f5ddc	2	0	Rgba16Float:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	9957060e110d0fd4	c59f4acd6c3f9962	2	0	Rgba16Float:f:5.6.1.5.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	04a6abe9573502ce	3f2ba236c2807484	2	0	Rgba16Float:f:2.1.1.2.1.1	0:22:0:0,1:16:24:0	0:48:0
+R	b8844f87b7fcc1c4	7c6199803fc0cd36	2	0	Rgba16Float:f:5.6.1.5.6.1	0:22:0:0,1:22:12:0,2:25:12:1	0:40:0,1:16:0

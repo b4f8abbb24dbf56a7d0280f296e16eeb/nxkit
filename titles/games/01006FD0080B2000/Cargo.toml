@@ -1,0 +1,22 @@
+[package]
+name = "nxgame-overcooked2"
+description = "The title module of Overcooked! 2 for Nintendo Switch (01006FD0080B2000)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.nxb]
+layer = "T"
+in_v = false
+
+[dependencies]
+nxtitle.workspace = true
+
+[dev-dependencies]
+nxb-profile.workspace = true
+nxb-rewrite.workspace = true
+
+[lints]
+workspace = true

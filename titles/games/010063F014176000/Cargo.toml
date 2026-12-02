@@ -1,0 +1,22 @@
+[package]
+name = "nxgame-drv3"
+description = "The title module of Danganronpa V3: Killing Harmony Anniversary Edition for Nintendo Switch (010063F014176000)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.nxb]
+layer = "T"
+in_v = false
+
+[dependencies]
+nxtitle.workspace = true
+
+[dev-dependencies]
+nxb-profile.workspace = true
+nxb-rewrite.workspace = true
+
+[lints]
+workspace = true

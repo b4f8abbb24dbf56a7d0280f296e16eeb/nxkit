@@ -639,7 +639,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-4j"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-abare"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-agl"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-anvil"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -653,7 +674,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-aspyr"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-atlus"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-bakesale"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -681,6 +716,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-bl"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-blizzard"
 version = "0.16.11"
 dependencies = [
@@ -695,7 +737,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-brace-yourself"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-camelot"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-capcom-dmc3"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-carbon"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-cathode"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -709,6 +779,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-cornfox"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-creation"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-criterion"
 version = "0.16.11"
 dependencies = [
@@ -716,7 +800,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-cyberconnect2"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-digital-eclipse"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-dimps"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-drinkbox"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -737,6 +842,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-fenrir"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-firaxis"
 version = "0.16.11"
 dependencies = [
@@ -745,6 +857,13 @@ dependencies = [
 
 [[package]]
 name = "nxengine-fna"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-foundation"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -779,6 +898,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-game-atelier"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-gamefreak"
 version = "0.16.11"
 dependencies = [
@@ -787,6 +913,34 @@ dependencies = [
 
 [[package]]
 name = "nxengine-gamemaker"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-gb-online"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-gba-emulator"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-gba-online"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-genesis-online"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -828,6 +982,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-halley"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-heaps"
 version = "0.16.11"
 dependencies = [
@@ -849,6 +1010,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-idtech6"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-inti"
 version = "0.16.11"
 dependencies = [
@@ -857,6 +1025,27 @@ dependencies = [
 
 [[package]]
 name = "nxengine-intsys"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-kex"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-konjak"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-kt-engine"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -877,6 +1066,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-level5"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-liquid"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-love"
 version = "0.16.11"
 dependencies = [
@@ -885,6 +1088,20 @@ dependencies = [
 
 [[package]]
 name = "nxengine-m2"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-m2engage"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-marvelous"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -912,6 +1129,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-mossmouth"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-mt-framework"
 version = "0.16.11"
 dependencies = [
@@ -920,6 +1144,13 @@ dependencies = [
 
 [[package]]
 name = "nxengine-mvgl"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-nes-online"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -1003,6 +1234,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-redengine4"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-rei"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-renderdragon"
 version = "0.16.11"
 dependencies = [
@@ -1073,6 +1318,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-super-evil"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-supergiant"
 version = "0.16.11"
 dependencies = [
@@ -1101,6 +1353,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-tomcreate"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-traveller"
 version = "0.16.11"
 dependencies = [
@@ -1109,6 +1368,13 @@ dependencies = [
 
 [[package]]
 name = "nxengine-trinity"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-two-tribes"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -1159,6 +1425,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-visual-concepts"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-vrender"
 version = "0.16.11"
 dependencies = [
@@ -1166,7 +1439,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxengine-wayforward"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
 name = "nxengine-wube"
+version = "0.16.11"
+dependencies = [
+ "nxtitle",
+]
+
+[[package]]
+name = "nxengine-yacht-club"
 version = "0.16.11"
 dependencies = [
  "nxtitle",
@@ -1182,7 +1469,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-aajt"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-absolum"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ac3r"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ac7"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ac7cart"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-aceangler"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1218,7 +1550,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-alieniso"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-alttl"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-animalwell"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-aokana"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1236,7 +1595,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-avatarfg"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-aw12"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-axiomverge"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1281,6 +1658,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-batmanaa"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-batmanac"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-batmanak"
 version = "0.16.11"
 dependencies = [
@@ -1317,7 +1712,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-bayoorigins"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-bba"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-bcportal"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-bd2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-bioshock"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-bioshock2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-bioshockinf"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1344,7 +1793,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-bluey"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-blueyquest"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-blueysnaps"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-bmta"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-boomerangfu"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1406,6 +1891,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-cadence"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-cas"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-cas2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-catherine"
 version = "0.16.11"
 dependencies = [
@@ -1415,7 +1927,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-cbub"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-celeste"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-cfc"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1451,6 +1981,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-clubhouse51"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-codedelaroute"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-corekeeper"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-cotl"
 version = "0.16.11"
 dependencies = [
@@ -1478,7 +2035,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-curious"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-curious2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-cvbc"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-cyberpunk"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-cytusa"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1497,6 +2090,15 @@ dependencies = [
 
 [[package]]
 name = "nxgame-davediver"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-dbfz"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1550,6 +2152,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-digimonts"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-dkbananza"
 version = "0.16.11"
 dependencies = [
@@ -1569,6 +2180,24 @@ dependencies = [
 
 [[package]]
 name = "nxgame-dkctf"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-dmc3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-doom12"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1640,6 +2269,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-dr1"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-dr2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-dread"
 version = "0.16.11"
 dependencies = [
@@ -1649,7 +2296,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-drs"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-drv3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-dsr"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-edithfinch"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-enderlilies"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-espradepsi"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-eternia"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1677,6 +2378,15 @@ dependencies = [
 
 [[package]]
 name = "nxgame-fateha"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-fatesn"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1713,6 +2423,15 @@ dependencies = [
 
 [[package]]
 name = "nxgame-fefw"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-fenyx"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1811,6 +2530,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-frostpunk"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-fs26"
 version = "0.16.11"
 dependencies = [
@@ -1820,7 +2548,115 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-gbanc"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-gbnc"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-genesisnso"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-ghosttrick"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-gk"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-gk2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-greenhell"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-grime"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-grime2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-gta3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-gtasa"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-gtavc"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-guacamelee2"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1839,6 +2675,15 @@ dependencies = [
 
 [[package]]
 name = "nxgame-hades2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-hogwarts"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1883,7 +2728,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-iconoclasts"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-isaac"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ittakestwo"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1919,6 +2782,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-kirbyfl2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-kirbysa"
 version = "0.16.11"
 dependencies = [
@@ -1928,7 +2800,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-kny2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-lanoire"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-legohp"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-legomsh"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -1955,7 +2854,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-loveall2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-mahoyo"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-manualsamuel"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-mcd2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-mcdungeons"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-mclegends"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-mcse"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-megadrivec"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2000,6 +2962,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-minimotorways"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-mk11"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-mk8d"
 version = "0.16.11"
 dependencies = [
@@ -2028,6 +3008,15 @@ dependencies = [
 
 [[package]]
 name = "nxgame-mmlc"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-monsterboy"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2099,6 +3088,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-mv1"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-mv2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-mv3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-mvdk"
 version = "0.16.11"
 dependencies = [
@@ -2108,7 +3124,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-narutoconn"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-narutos3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-narutos4"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-nba2k26"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-needy"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-nesnc"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-nfshp"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ngragebound"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2135,6 +3214,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-nitw"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-nnk2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-nss"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-nssr"
 version = "0.16.11"
 dependencies = [
@@ -2145,6 +3251,24 @@ dependencies = [
 
 [[package]]
 name = "nxgame-obradinn"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-oceanhorn"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-oceanhorn2"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2199,6 +3323,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-opusmagnum"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-orbitals"
 version = "0.16.11"
 dependencies = [
@@ -2226,7 +3359,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-outerwilds"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-overcooked"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-overcooked2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-overcookedse"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-p3p"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2280,7 +3449,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-paranormasight"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-paranormasight2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-peach"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-pentiment"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2316,6 +3512,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-pkfirered"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-pkfriends"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-pkleafgreen"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-pklge"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-pklgp"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-pkpokopia"
 version = "0.16.11"
 dependencies = [
@@ -2335,6 +3576,15 @@ dependencies = [
 
 [[package]]
 name = "nxgame-pkshield"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-pksp"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2415,6 +3665,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-pwaat"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-ragingloop"
 version = "0.16.11"
 dependencies = [
@@ -2469,6 +3728,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-rezeroalt"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-rf3s"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-rfgoa"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-rhgroove"
 version = "0.16.11"
 dependencies = [
@@ -2478,7 +3764,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-rive"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-rotk14"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-rotk14puk"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2505,6 +3809,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-rs2rots"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-rs3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ruina"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-ryza"
 version = "0.16.11"
 dependencies = [
@@ -2514,7 +3845,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-ryza2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ryza2dx"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ryza3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-sammax3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sbr2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sdggcr"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2559,6 +3935,78 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-shantaeadv"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-shantaegbc"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-shantaehgh"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-shantaerr"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-shinchan"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-shinobiaov"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-shovelknight"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sifu"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-silksong"
 version = "0.16.11"
 dependencies = [
@@ -2577,6 +4025,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-skdig"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-skyrim"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-slaythespire"
 version = "0.16.11"
 dependencies = [
@@ -2587,6 +4053,15 @@ dependencies = [
 
 [[package]]
 name = "nxgame-sm3dwbf"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-smb35"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2648,6 +4123,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-smp"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-smpj"
 version = "0.16.11"
 dependencies = [
@@ -2693,7 +4177,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-so2r"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sokoban"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-sonicfd"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sonicforces"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sonicforcesalt"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sonicfrontiers"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sonicrcw"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2720,6 +4258,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-sosfomt"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-sosgb"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-spelunky2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-spfbw"
 version = "0.16.11"
 dependencies = [
@@ -2729,7 +4294,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-splatoon2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-splatoon3"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-splatraiders"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-spongebobtott"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2792,6 +4384,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-starlink"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-steinsgate"
 version = "0.16.11"
 dependencies = [
@@ -2801,7 +4402,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-stitch"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-stray"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-subnautica"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-swbfcc"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2846,7 +4474,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-tacticsogre"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-tetriseffect"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-tetrisforever"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-tgaac"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-thronebreaker"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-tickettoride"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-tmntsf"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-tmntsr"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2864,7 +4555,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-tombraiderde"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-tomodachi"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-torna"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-totk"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-tr123"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-trailsreverie"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-trailssky1"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2909,6 +4654,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-tsubasa2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-tsukihime"
 version = "0.16.11"
 dependencies = [
@@ -2928,6 +4682,15 @@ dependencies = [
 
 [[package]]
 name = "nxgame-twelvemin"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-twewy"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -2963,6 +4726,114 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-unrailed"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-usf2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-uw4"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-vampcrawlers"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-vampsurv"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-vc4"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-vocbeasts"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-vocisle"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-vocmaiden"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-volcanoprincess"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-wargroove"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-wargroove2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-welcometour"
 version = "0.16.11"
 dependencies = [
@@ -2990,6 +4861,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-wingspan"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-witcher3"
 version = "0.16.11"
 dependencies = [
@@ -2999,7 +4879,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-witcher3wh"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-wolf2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-wrcgen"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-wwgit"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-wwmi"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-xc2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-xc2ns2"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -3026,7 +4960,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxgame-xcde2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
 name = "nxgame-xcx"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-xcx2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-xenoverse2"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-ykw4"
+version = "0.16.11"
+dependencies = [
+ "nxb-profile",
+ "nxb-rewrite",
+ "nxtitle",
+]
+
+[[package]]
+name = "nxgame-yokaigakuen"
 version = "0.16.11"
 dependencies = [
  "nxb-profile",
@@ -3349,47 +5328,80 @@ name = "nxtitles"
 version = "0.16.11"
 dependencies = [
  "nxengine-4a",
+ "nxengine-4j",
+ "nxengine-abare",
  "nxengine-agl",
+ "nxengine-anvil",
  "nxengine-arcadix",
+ "nxengine-aspyr",
  "nxengine-atlus",
+ "nxengine-bakesale",
  "nxengine-baseengine",
  "nxengine-basso",
  "nxengine-bezel",
+ "nxengine-bl",
  "nxengine-blizzard",
  "nxengine-blizzard-d2r",
+ "nxengine-brace-yourself",
  "nxengine-camelot",
+ "nxengine-capcom-dmc3",
+ "nxengine-carbon",
+ "nxengine-cathode",
  "nxengine-clover",
+ "nxengine-cornfox",
+ "nxengine-creation",
  "nxengine-criterion",
+ "nxengine-cyberconnect2",
  "nxengine-digital-eclipse",
+ "nxengine-dimps",
+ "nxengine-drinkbox",
  "nxengine-ea",
  "nxengine-falcom",
+ "nxengine-fenrir",
  "nxengine-firaxis",
  "nxengine-fna",
+ "nxengine-foundation",
  "nxengine-fromsoftware",
  "nxengine-frostbite",
  "nxengine-fusion",
  "nxengine-fuzz",
+ "nxengine-game-atelier",
  "nxengine-gamefreak",
  "nxengine-gamemaker",
+ "nxengine-gb-online",
+ "nxengine-gba-emulator",
+ "nxengine-gba-online",
+ "nxengine-genesis-online",
  "nxengine-gfd",
  "nxengine-giants",
  "nxengine-grezzo",
  "nxengine-hagi",
  "nxengine-hal",
+ "nxengine-halley",
  "nxengine-heaps",
  "nxengine-hedgehog",
  "nxengine-idtech4",
+ "nxengine-idtech6",
  "nxengine-inti",
  "nxengine-intsys",
+ "nxengine-kex",
+ "nxengine-konjak",
+ "nxengine-kt-engine",
  "nxengine-ktgl",
  "nxengine-larian",
+ "nxengine-level5",
+ "nxengine-liquid",
  "nxengine-love",
  "nxengine-m2",
+ "nxengine-m2engage",
+ "nxengine-marvelous",
  "nxengine-mercurysteam",
  "nxengine-monogame",
  "nxengine-monolith",
+ "nxengine-mossmouth",
  "nxengine-mt-framework",
  "nxengine-mvgl",
+ "nxengine-nes-online",
  "nxengine-next-level",
  "nxengine-nicalis",
  "nxengine-nintendo-2d",
@@ -3401,6 +5413,8 @@ dependencies = [
  "nxengine-rage",
  "nxengine-re-engine",
  "nxengine-redengine",
+ "nxengine-redengine4",
+ "nxengine-rei",
  "nxengine-renderdragon",
  "nxengine-retro",
  "nxengine-shinen",
@@ -3411,65 +5425,109 @@ dependencies = [
  "nxengine-square-enix",
  "nxengine-steamworld",
  "nxengine-sumo",
+ "nxengine-super-evil",
  "nxengine-supergiant",
  "nxengine-team-bondi",
  "nxengine-telltale",
  "nxengine-the-forge",
+ "nxengine-tomcreate",
  "nxengine-traveller",
  "nxengine-trinity",
+ "nxengine-two-tribes",
  "nxengine-typemoon",
  "nxengine-ubiart",
  "nxengine-unity",
  "nxengine-unreal",
  "nxengine-unreal3",
  "nxengine-vanillaware",
+ "nxengine-visual-concepts",
  "nxengine-vrender",
+ "nxengine-wayforward",
  "nxengine-wube",
+ "nxengine-yacht-club",
  "nxgame-aaic",
+ "nxgame-aajt",
  "nxgame-absolum",
+ "nxgame-ac3r",
+ "nxgame-ac7",
+ "nxgame-ac7cart",
+ "nxgame-aceangler",
  "nxgame-acnh",
  "nxgame-ais",
  "nxgame-aisni",
+ "nxgame-alieniso",
+ "nxgame-alttl",
  "nxgame-animalwell",
+ "nxgame-aokana",
  "nxgame-astral",
+ "nxgame-avatarfg",
  "nxgame-aw12",
+ "nxgame-axiomverge",
  "nxgame-baba",
  "nxgame-balatro",
  "nxgame-ballxpit",
  "nxgame-bastion",
+ "nxgame-batmanaa",
+ "nxgame-batmanac",
  "nxgame-batmanak",
  "nxgame-bayo",
  "nxgame-bayo2",
  "nxgame-bayo3",
+ "nxgame-bayoorigins",
  "nxgame-bba",
+ "nxgame-bcportal",
+ "nxgame-bd2",
+ "nxgame-bioshock",
+ "nxgame-bioshock2",
+ "nxgame-bioshockinf",
  "nxgame-blasphemous",
  "nxgame-blasphemous2",
+ "nxgame-bluey",
+ "nxgame-blueyquest",
+ "nxgame-blueysnaps",
  "nxgame-bmta",
+ "nxgame-boomerangfu",
  "nxgame-borderlands",
  "nxgame-botw",
  "nxgame-bscotm",
  "nxgame-bscotm2",
  "nxgame-bsrotn",
  "nxgame-burnout",
+ "nxgame-cadence",
+ "nxgame-cas",
+ "nxgame-cas2",
  "nxgame-catherine",
+ "nxgame-cbub",
  "nxgame-celeste",
+ "nxgame-cfc",
  "nxgame-chainedechoes",
  "nxgame-civ6",
  "nxgame-civ7",
+ "nxgame-clubhouse51",
+ "nxgame-codedelaroute",
+ "nxgame-corekeeper",
  "nxgame-cotl",
  "nxgame-cozyland",
  "nxgame-cuphead",
+ "nxgame-curious",
+ "nxgame-curious2",
  "nxgame-cvbc",
+ "nxgame-cyberpunk",
+ "nxgame-cytusa",
  "nxgame-d2r",
  "nxgame-davediver",
+ "nxgame-dbfz",
  "nxgame-dbspz",
  "nxgame-dbzk",
  "nxgame-deadcells",
  "nxgame-diablo3",
  "nxgame-digimoncs",
+ "nxgame-digimonts",
  "nxgame-dkbananza",
  "nxgame-dkcrhd",
  "nxgame-dkctf",
+ "nxgame-dmc3",
+ "nxgame-doom12",
  "nxgame-doom3",
  "nxgame-dos2",
  "nxgame-dq11s",
@@ -3477,15 +5535,25 @@ dependencies = [
  "nxgame-dq3hd",
  "nxgame-dq7r",
  "nxgame-dqb2",
+ "nxgame-dr1",
+ "nxgame-dr2",
  "nxgame-dread",
+ "nxgame-drs",
+ "nxgame-drv3",
  "nxgame-dsr",
+ "nxgame-edithfinch",
+ "nxgame-enderlilies",
+ "nxgame-espradepsi",
+ "nxgame-eternia",
  "nxgame-factorio",
  "nxgame-fastfusion",
  "nxgame-fateha",
+ "nxgame-fatesn",
  "nxgame-fc27",
  "nxgame-fe3h",
  "nxgame-feengage",
  "nxgame-fefw",
+ "nxgame-fenyx",
  "nxgame-ff12",
  "nxgame-ff5",
  "nxgame-ff6",
@@ -3496,31 +5564,61 @@ dependencies = [
  "nxgame-fftic",
  "nxgame-ffx",
  "nxgame-fifa23",
+ "nxgame-frostpunk",
  "nxgame-fs26",
+ "nxgame-gbanc",
+ "nxgame-gbnc",
+ "nxgame-genesisnso",
  "nxgame-ghosttrick",
+ "nxgame-gk",
+ "nxgame-gk2",
+ "nxgame-greenhell",
+ "nxgame-grime",
+ "nxgame-grime2",
+ "nxgame-gta3",
+ "nxgame-gtasa",
+ "nxgame-gtavc",
+ "nxgame-guacamelee2",
  "nxgame-hades",
  "nxgame-hades2",
+ "nxgame-hogwarts",
  "nxgame-hollowknight",
  "nxgame-hwaoc",
  "nxgame-hwaoi",
  "nxgame-hwde",
+ "nxgame-iconoclasts",
  "nxgame-isaac",
+ "nxgame-ittakestwo",
  "nxgame-kirbyar",
  "nxgame-kirbydb",
  "nxgame-kirbyfl",
+ "nxgame-kirbyfl2",
  "nxgame-kirbysa",
+ "nxgame-kny2",
  "nxgame-lanoire",
+ "nxgame-legohp",
+ "nxgame-legomsh",
  "nxgame-legosw",
  "nxgame-lm3",
+ "nxgame-loveall2",
+ "nxgame-mahoyo",
+ "nxgame-manualsamuel",
  "nxgame-mcd2",
+ "nxgame-mcdungeons",
+ "nxgame-mclegends",
+ "nxgame-mcse",
+ "nxgame-megadrivec",
  "nxgame-metro2033",
  "nxgame-mgsr",
  "nxgame-mhrise",
  "nxgame-minecraft",
+ "nxgame-minimotorways",
+ "nxgame-mk11",
  "nxgame-mk8d",
  "nxgame-mkw",
  "nxgame-mlbs",
  "nxgame-mmlc",
+ "nxgame-monsterboy",
  "nxgame-mp4",
  "nxgame-mpr",
  "nxgame-mps",
@@ -3528,33 +5626,62 @@ dependencies = [
  "nxgame-mrsoh",
  "nxgame-mt2",
  "nxgame-mtf",
+ "nxgame-mv1",
+ "nxgame-mv2",
+ "nxgame-mv3",
  "nxgame-mvdk",
+ "nxgame-narutoconn",
+ "nxgame-narutos3",
+ "nxgame-narutos4",
+ "nxgame-nba2k26",
+ "nxgame-needy",
+ "nxgame-nesnc",
  "nxgame-nfshp",
+ "nxgame-ngragebound",
  "nxgame-nier",
  "nxgame-nierasia",
+ "nxgame-nitw",
+ "nxgame-nnk2",
+ "nxgame-nss",
  "nxgame-nssr",
  "nxgame-obradinn",
+ "nxgame-oceanhorn",
+ "nxgame-oceanhorn2",
  "nxgame-octo",
  "nxgame-octo0",
  "nxgame-octo2",
  "nxgame-okami",
  "nxgame-oot",
+ "nxgame-opusmagnum",
  "nxgame-orbitals",
  "nxgame-oribf",
  "nxgame-oriwotw",
+ "nxgame-outerwilds",
  "nxgame-overcooked",
+ "nxgame-overcooked2",
+ "nxgame-overcookedse",
+ "nxgame-p3p",
  "nxgame-p4g",
  "nxgame-p5r",
  "nxgame-p5s",
  "nxgame-p5t",
  "nxgame-parabox",
+ "nxgame-paranormasight",
+ "nxgame-paranormasight2",
  "nxgame-peach",
+ "nxgame-pentiment",
  "nxgame-pikmin4",
  "nxgame-pkarceus",
  "nxgame-pkbd",
+ "nxgame-pkfirered",
+ "nxgame-pkfriends",
+ "nxgame-pkleafgreen",
+ "nxgame-pklge",
+ "nxgame-pklgp",
  "nxgame-pkpokopia",
  "nxgame-pkscarlet",
  "nxgame-pkshield",
+ "nxgame-pksp",
  "nxgame-pksword",
  "nxgame-pkviolet",
  "nxgame-pkza",
@@ -3563,75 +5690,156 @@ dependencies = [
  "nxgame-portal",
  "nxgame-portal2",
  "nxgame-pragmata",
+ "nxgame-pwaat",
  "nxgame-ragingloop",
  "nxgame-raymanl",
  "nxgame-rdr",
  "nxgame-re1",
  "nxgame-re4",
  "nxgame-rezero",
+ "nxgame-rezeroalt",
+ "nxgame-rf3s",
+ "nxgame-rfgoa",
  "nxgame-rhgroove",
+ "nxgame-rive",
  "nxgame-rotk14",
+ "nxgame-rotk14puk",
  "nxgame-rotk8",
  "nxgame-rpop",
+ "nxgame-rs2rots",
+ "nxgame-rs3",
+ "nxgame-ruina",
  "nxgame-ryza",
+ "nxgame-ryza2",
+ "nxgame-ryza2dx",
+ "nxgame-ryza3",
  "nxgame-sammax3",
+ "nxgame-sbr2",
+ "nxgame-sdggcr",
  "nxgame-seaofstars",
  "nxgame-sentinels",
  "nxgame-sentinelsasia",
  "nxgame-sentinelsjp",
+ "nxgame-shantaeadv",
+ "nxgame-shantaegbc",
+ "nxgame-shantaehgh",
+ "nxgame-shantaerr",
+ "nxgame-shinchan",
+ "nxgame-shinobiaov",
+ "nxgame-shovelknight",
+ "nxgame-sifu",
  "nxgame-silksong",
  "nxgame-silverpines",
+ "nxgame-skdig",
+ "nxgame-skyrim",
  "nxgame-slaythespire",
  "nxgame-sm3dwbf",
+ "nxgame-smb35",
  "nxgame-smbbr",
  "nxgame-smbw",
  "nxgame-smbw2",
  "nxgame-smg",
  "nxgame-smg2",
  "nxgame-smo",
+ "nxgame-smp",
  "nxgame-smpj",
  "nxgame-smrpg",
  "nxgame-smt5v",
  "nxgame-snbz",
  "nxgame-snesnc",
+ "nxgame-so2r",
+ "nxgame-sokoban",
  "nxgame-sonicfd",
+ "nxgame-sonicforces",
+ "nxgame-sonicforcesalt",
+ "nxgame-sonicfrontiers",
+ "nxgame-sonicrcw",
  "nxgame-sonicss",
  "nxgame-sor4",
+ "nxgame-sosfomt",
+ "nxgame-sosgb",
+ "nxgame-spelunky2",
  "nxgame-spfbw",
+ "nxgame-splatoon2",
+ "nxgame-splatoon3",
  "nxgame-splatraiders",
+ "nxgame-spongebobtott",
  "nxgame-spsot",
  "nxgame-srwy",
  "nxgame-ssbu",
  "nxgame-sshd",
  "nxgame-stardew",
  "nxgame-starfox",
+ "nxgame-starlink",
  "nxgame-steinsgate",
+ "nxgame-stitch",
+ "nxgame-stray",
  "nxgame-subnautica",
+ "nxgame-swbfcc",
  "nxgame-swdig",
  "nxgame-swdig2",
  "nxgame-swheist",
  "nxgame-swheist2",
+ "nxgame-tacticsogre",
+ "nxgame-tetriseffect",
+ "nxgame-tetrisforever",
  "nxgame-tgaac",
+ "nxgame-thronebreaker",
+ "nxgame-tickettoride",
+ "nxgame-tmntsf",
+ "nxgame-tmntsr",
  "nxgame-toad",
+ "nxgame-tombraiderde",
+ "nxgame-tomodachi",
+ "nxgame-torna",
  "nxgame-totk",
+ "nxgame-tr123",
+ "nxgame-trailsreverie",
+ "nxgame-trailssky1",
  "nxgame-trailssky2",
  "nxgame-tristrat",
  "nxgame-trvdx",
  "nxgame-tsr",
+ "nxgame-tsubasa2",
  "nxgame-tsukihime",
  "nxgame-tunic",
  "nxgame-twelvemin",
+ "nxgame-twewy",
  "nxgame-unicorn",
  "nxgame-unicornasia",
  "nxgame-unmetal",
+ "nxgame-unrailed",
+ "nxgame-usf2",
+ "nxgame-uw4",
+ "nxgame-vampcrawlers",
+ "nxgame-vampsurv",
+ "nxgame-vc4",
+ "nxgame-vocbeasts",
+ "nxgame-vocisle",
+ "nxgame-vocmaiden",
+ "nxgame-volcanoprincess",
+ "nxgame-wargroove",
+ "nxgame-wargroove2",
  "nxgame-welcometour",
  "nxgame-welldweller",
  "nxgame-whsurvivors",
+ "nxgame-wingspan",
  "nxgame-witcher3",
+ "nxgame-witcher3wh",
+ "nxgame-wolf2",
+ "nxgame-wrcgen",
+ "nxgame-wwgit",
+ "nxgame-wwmi",
  "nxgame-xc2",
+ "nxgame-xc2ns2",
  "nxgame-xc3",
  "nxgame-xcde",
+ "nxgame-xcde2",
  "nxgame-xcx",
+ "nxgame-xcx2",
+ "nxgame-xenoverse2",
+ "nxgame-ykw4",
+ "nxgame-yokaigakuen",
  "nxgame-yoshicw",
  "nxgame-yoshimb",
  "nxgame-zeow",

@@ -1,0 +1,22 @@
+[package]
+name = "nxgame-bayoorigins"
+description = "The title module of Bayonetta Origins: Cereza and the Lost Demon for Nintendo Switch (0100CF5010FEC000)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.nxb]
+layer = "T"
+in_v = false
+
+[dependencies]
+nxtitle.workspace = true
+
+[dev-dependencies]
+nxb-profile.workspace = true
+nxb-rewrite.workspace = true
+
+[lints]
+workspace = true

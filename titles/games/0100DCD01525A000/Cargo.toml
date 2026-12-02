@@ -1,0 +1,22 @@
+[package]
+name = "nxgame-p3p"
+description = "The title module of Persona 3 Portable for Nintendo Switch (0100DCD01525A000)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.nxb]
+layer = "T"
+in_v = false
+
+[dependencies]
+nxtitle.workspace = true
+
+[dev-dependencies]
+nxb-profile.workspace = true
+nxb-rewrite.workspace = true
+
+[lints]
+workspace = true

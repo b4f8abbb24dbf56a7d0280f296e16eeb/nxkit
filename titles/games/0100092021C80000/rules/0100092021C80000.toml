@@ -1,0 +1,8 @@
+# nxb rewrite rules of Tomb Raider: Definitive Edition (Switch). Short instruction words that locate and patch sites in the code. The game itself is not included.
+#
+# Made from nxnative at 442acc37 (read 2026-12-02): the build row of v262144.
+
+scope = "0100092021C80000"
+
+[[build]]
+row = ["build", "v262144", "1.0.4", "main=97eb11e9b56a96e50221af535297f847", "subsdk1=df7a3960c74c3a4803f826c587153252"]

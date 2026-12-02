@@ -1,0 +1,11 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/0100FE701475A000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+R	e5142a7732461fdc	6911ae8a14e7429b	1	0	Rgba8Unorm:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	8594bb05128448a5	0ea4e754f5657970	1	0	Rgba8Unorm:f:-	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	de4e31f2f4bb1b25	b7a641e9914e2273	1	0	Rgba8Unorm:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	cbe47a55be092309	3ef999309b3ef2f7	1	0	Rgba8Unorm:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	a125598feeafe66f	d5bdd72eaee5e41b	1	0	Rgba8Unorm:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	5bdbc7bc31789a02	e92777006f176997	1	0	Rgba8Unorm:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	9f5ba30ea08ddb8c	c4e85df55635b52d	1	0	Rgba8Unorm:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0
+R	fc5700fc3e25a8c8	e2a6a7784f307add	1	0	Rgba8Unorm:f:2.6.1.2.6.1	0:22:0:0,1:25:12:0,2:16:16:0	0:24:0

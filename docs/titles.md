@@ -522,6 +522,274 @@ Notes: "frame step stub" means that `rules` leave a frame step stub out, "`fps_t
 | `0400D4201C6EA000` | Mario Tennis Fever | `mtf` | `camelot` | `nvn` | v327680 | 12 | own section above |
 | `0400E88025B1A000` | Star Fox | `starfox` | `vrender` | `nvn` | v131072 | 12 | - |
 
+### The third import (`442acc37`)
+
+nxnative at `442acc37` (read 2026-12-02) has 416 game folders, 205 without a module here. 188 of them got a
+module now, made with the same script as above. Before the import the script made the 56 modules of the second import
+again from `131bd013`, and the output was the same as the committed files, apart from four hand-written notes about
+Vulkan. The differences to the second import are:
+
+- The script reads `patches.py`, `sdk_patches.py` and `engine_patches.py` with Python's `ast` and runs none of their
+  code. It evaluates literals, names bound before, arithmetic, the helpers of `sdk_patches.py` (`node`, `align`, `vamm`,
+  `mov`, written again from their source) and helpers of a file whose body is one `return`.
+- A rule that a `patches.py` takes from `engine_patches.py` is a rule of the game (Pokémon: Let's Go, SONIC FORCES). A
+  function-matched rule with a `check` is left out: the check is code that tests the matched function beyond its
+  fingerprint, and the rule files have no form for it (the frame periods of Pokémon: Let's Go).
+- A rule marked `alias_only` stays in. The engine applies it in every build, and only its Mac loader puts the original
+  bytes back when the alias region is the Switch's 64 GB. `nxkit-host` runs with the alias region of the title.
+- The engine added a fifth fingerprint to the fourth function of the Unity 2018 rule. The family `unity` has it now.
+  Thronebreaker is a Unity 2018 game of this import.
+- 41 engine families are new. One family per engine, as above. A family is named after the developer where the games
+  table names no engine: `aspyr`, `brace-yourself`, `konjak`, `marvelous`, `two-tribes`, `visual-concepts` and
+  `yacht-club`. REDengine 4 is a family of its own (`redengine4`), as Diablo II: Resurrected's engine is beside Diablo
+  III's.
+- `pso_manifest.tsv` is `pso_manifest.tsv.gz` in nxnative now. `nxb-seeds import` reads it through `git show`, so
+  the seeds were imported from a scratch repository that holds the decompressed files, `shader_seen.tsv` and `game.tsv`
+  of the same commit. The first comment of each file names `442acc3773cc`. 104 titles have seeds. Three lists are larger
+  than the 1 MiB that the tree allows, and those titles have none.
+- A game whose graphics column names two APIs gets the API that presents: NVN for the two NARUTO games (their OpenGL ES
+  renderer has no layer here) and OpenGL for Shantae (NVN plays only its intro movie). Each module says so in a note.
+- Keys and files without a field are named in the module and not taken: `mem_alias_align` (Spelunky 2),
+  `kt_defaults.tsv` (WRC Generations) and `ue3_defaults.tsv` (Batman: Arkham Asylum). `gl_capture.tsv` (the GLSL stages
+  of OpenGL games for the engine's packer) is not taken either.
+
+| Title ID | Game | Feature | Engine | Graphics | Version | Rules | Notes |
+|---|---|---|---|---|---|---|---|
+| `0100005027A18000` | Graveyard Keeper 2 | `gk2` | `unity` | `nvn` | 1.0.5 (v327680) | 15 | - |
+| `010003402954C000` | GRIME II | `grime2` | `unity` | `nvn` | 1.3.19000 (v0) | 15 | code stubs |
+| `010003F003A34000` | Pokémon: Let's Go, Pikachu! | `pklgp` | `gamefreak` | `nvn` | 1.0.2 (v131072) | 15 | rule with a check left out |
+| `0100041018810000` | WRC Generations - The FIA WRC Official Game | `wrcgen` | `kt-engine` | `nvn` | 1.2.2 (v262144) | 15 | `kt_defaults.tsv` not stated |
+| `0100052004384000` | Axiom Verge | `axiomverge` | `monogame` | `nvn` | 1.0.3 (v131072) | 15 | - |
+| `010006E0230AC000` | Tales of Eternia Remastered | `eternia` | `unity` | `nvn` | 2.1.0 (v131072) | 15 | - |
+| `010008C01E742000` | Pokémon Friends | `pkfriends` | `unity` | `nvn` | 1.1.5 (v262144) | 15 | - |
+| `0100092021C80000` | Tomb Raider: Definitive Edition | `tombraiderde` | `foundation` | `nvn` | 1.0.4 (v262144) | 0 | NROs (unchecked) |
+| `01000A10041EA000` | The Elder Scrolls V: Skyrim | `skyrim` | `creation` | `nvn` | 1.1.404.0 (v393216) | 15 | code stubs |
+| `01000B20117B8000` | Re:ZERO -Starting Life in Another World- The Prophecy of the Throne | `rezeroalt` | `the-forge` | `vulkan` | 1.0.0 (v0) | 15 | Vulkan layer parts missing |
+| `01000B900D8B0000` | Cadence of Hyrule: Crypt of the NecroDancer featuring The Legend of Zelda | `cadence` | `brace-yourself` | `nvn` | 1.5.0 (v458752) | 15 | - |
+| `01000D3015088000` | Mini Motorways | `minimotorways` | `unity` | `nvn` | 1.22 (v1703936) | 15 | NROs (unchecked) |
+| `01000F0002BB6000` | Wargroove | `wargroove` | `halley` | `nvn` | 2.1.7 (v917504) | 16 | - |
+| `0100111004460000` | SONIC FORCES | `sonicforces` | `hedgehog` | `nvn` | 1.1.0 (v65536) | 16 | - |
+| `01001270012B6000` | SONIC FORCES | `sonicforcesalt` | `hedgehog` | `nvn` | 1.1.0 (v65536) | 16 | - |
+| `010012F017576000` | Game Boy Advance – Nintendo Classics | `gbanc` | `gba-online` | `nvn` | 3.2.0 (v983040) | 15 | - |
+| `010016E004796000` | Bridge Constructor Portal | `bcportal` | `unity` | `nvn` | 1.1 (v131072) | 15 | - |
+| `0100182014022000` | Grand Theft Auto: Vice City – The Definitive Edition | `gtavc` | `unreal` | `nvn` | 1.0.8 (v524288) | 15 | - |
+| `0100187003A36000` | Pokémon: Let's Go, Eevee! | `pklge` | `gamefreak` | `nvn` | 1.0.2 (v131072) | 15 | rule with a check left out |
+| `010018E011D92000` | Pokémon Shining Pearl | `pksp` | `unity` | `nvn` | 1.3.0 (v393216) | 15 | - |
+| `01001E0013208000` | Capcom Arcade Stadium | `cas` | `re-engine` | `nvn` | 1.0.9 (v589824) | 15 | - |
+| `010020D01B890000` | Apollo Justice: Ace Attorney Trilogy | `aajt` | `re-engine` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `010022D016030000` | Voice of Cards: The Beasts of Burden | `vocbeasts` | `unity` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `010023301E41C000` | Fate/stay night REMASTERED | `fatesn` | `fuzz` | `opengl` | 1.4.1 (v589824) | 15 | no OpenGL layer |
+| `010024601BB16000` | Tomb Raider I-III Remastered Starring Lara Croft | `tr123` | `aspyr` | `opengl` | 1.1.4 (v851968) | 15 | no OpenGL layer, NROs (unchecked) |
+| `010025801CEA8000` | stitch. | `stitch` | `unity` | `nvn` | 1.2 (v65536) | 15 | - |
+| `01002620102C6000` | BioShock 2 Remastered | `bioshock2` | `unreal3` | `nvn` | 1.0.2 (v65536) | 15 | - |
+| `0100277011F1A000` | Super Mario Bros. 35 | `smb35` | `bezel` | `nvn` | 1.0.2 (v131072) | 18 | - |
+| `01002C9022770000` | Trails in the Sky 1st Chapter | `trailssky1` | `falcom` | `nvn` | 1.0.6 (v327680) | 16 | - |
+| `01002CC003FE6000` | Starlink: Battle for Atlas | `starlink` | `snowdrop` | `nvn` | 1.0.6 (v393216) | 15 | - |
+| `01002DD016E50000` | CAPCOM FIGHTING COLLECTION | `cfc` | `mt-framework` | `nvn` | 1.0.5 (v327680) | 15 | - |
+| `010031101D400000` | Shantae Advance: Risky Revolution | `shantaeadv` | `unity` | `nvn` | 1.0.925387 (v131072) | 15 | - |
+| `010033500E0DC000` | Curious Expedition 2 | `curious2` | `unity` | `nvn` | 3.3.2 (v786432) | 15 | - |
+| `010034D02340E000` | Pokémon LeafGreen Version | `pkleafgreen` | `gba-emulator` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `0100354017668000` | A Little to the Left | `alttl` | `unity` | `nvn` | 3.6.0 (v1179648) | 15 | - |
+| `010036B0034E4000` | Super Mario Party | `smp` | `bezel` | `nvn` | 1.1.0 (v131072) | 15 | NROs (unchecked) |
+| `010036F01AE9E000` | Pentiment | `pentiment` | `unity` | `nvn` | 1.3.2 (v131072) | 15 | - |
+| `010038900DFE0000` | What Remains of Edith Finch | `edithfinch` | `unreal` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `010039301B7E0000` | ACE COMBAT7: SKIES UNKNOWN DELUXE EDITION | `ac7cart` | `unreal` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `01003AF0200B0000` | Rune Factory: Guardians of Azuma | `rfgoa` | `unreal` | `nvn` | 1.1.4 (v589824) | 15 | - |
+| `01003B4015BE4000` | The Sokoban | `sokoban` | `unity` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `01003BC0000A0000` | Splatoon 2 | `splatoon2` | `agl` | `nvn` | 5.5.2 (v3342336) | 15 | - |
+| `01003DC0144B6000` | Outer Wilds | `outerwilds` | `unity` | `nvn` | 1.1.15.1027 (v327680) | 15 | - |
+| `01003F00163CE000` | Batman: Arkham City | `batmanac` | `unreal3` | `nvn` | 1.0.2 (v131072) | 15 | - |
+| `01003F800CF5C000` | NARUTO SHIPPUDEN: ULTIMATE NINJA STORM 4 ROAD TO BORUTO | `narutos4` | `cyberconnect2` | `nvn` | 1.1.0 (v65536) | 15 | code stubs, OpenGL ES part |
+| `010040502453E000` | Vampire Crawlers | `vampcrawlers` | `unity` | `nvn` | v1.5.1 (v262144) | 15 | - |
+| `010040701B948000` | STAR WARS: Battlefront Classic Collection | `swbfcc` | `rei` | `vulkan` | 1.0.4 (v262144) | 15 | Vulkan shaders in UCFB archives (unchecked), NROs (unchecked) |
+| `010042C011476000` | Unrailed! | `unrailed` | `fna` | `opengl` | 1.0.12 (v655360) | 15 | no OpenGL layer |
+| `0100430013120000` | Shantae | `shantaegbc` | `carbon` | `opengl` | 1.0.1 (v65536) | 15 | no OpenGL layer |
+| `0100453012FEA000` | Green Hell | `greenhell` | `unity` | `nvn` | 1.0 (v0) | 15 | - |
+| `010045301B86C000` | Romancing SaGa 2: Revenge of the Seven | `rs2rots` | `unreal` | `nvn` | 1.1.0 (v196608) | 15 | - |
+| `010045B018EC2000` | WarioWare: Move It! | `wwmi` | `bezel` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `010046701B488000` | SHINOBI: Art of Vengeance | `shinobiaov` | `unity` | `nvn` | 1.21 (v262144) | 15 | - |
+| `010047700D540000` | Clubhouse Games: 51 Worldwide Classics | `clubhouse51` | `bezel` | `nvn` | 1.0.0 (v0) | 15 | NROs (unchecked) |
+| `010049901D704000` | Shin chan: Shiro and the Coal Town | `shinchan` | `unity` | `nvn` | 1.0.2 (v131072) | 15 | - |
+| `01004A600EC0A000` | Immortals Fenyx Rising | `fenyx` | `anvil` | `nvn` | 1.3.4 (v720896) | 15 | engine-wide stub left out |
+| `01004AD014BF0000` | Sonic Frontiers | `sonicfrontiers` | `hedgehog` | `nvn` | 1.4.1 (v458752) | 15 | - |
+| `01004D5023B32000` | Atelier Ryza 2: Lost Legends & the Secret Fairy DX | `ryza2dx` | `ktgl` | `nvn` | 1.1.0 (v65536) | 15 | - |
+| `010051D010FC2000` | Yo-kai Gakuen Y: Waiwai Gakuen Seikatsu | `yokaigakuen` | `level5` | `nvn` | 4.0.0 (v655360) | 15 | - |
+| `010051F0207B2000` | Tomodachi Life: Living the Dream | `tomodachi` | `agl` | `nvn` | 1.0.2 (v131072) | 15 | frame step stub, `fps_target` 0 |
+| `010052A00B5D2000` | LEGO Harry Potter Collection | `legohp` | `traveller` | `nvn` | 1.0.1 (v65536) | 15 | NROs (unchecked) |
+| `0100554023408000` | Pokémon FireRed Version | `pkfirered` | `gba-emulator` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `010055700CEA8000` | SD GUNDAM G GENERATION CROSS RAYS | `sdggcr` | `tomcreate` | `nvn` | 1.6.3 (v720896) | 15 | - |
+| `0100563010E0C000` | WarioWare: Get It Together! | `wwgit` | `bezel` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `010057D0021E8000` | Shovel Knight: Treasure Trove | `shovelknight` | `yacht-club` | `nvn` | 4.2 (v458752) | 15 | - |
+| `01005970258FE000` | Bluey's Happy Snaps | `blueysnaps` | `unreal` | `nvn` | 1.0.6 (v393216) | 15 | - |
+| `01005C600AC68000` | Valkyria Chronicles 4 | `vc4` | `fenrir` | `nvn` | 1.0.0 (v0) | 15 | frame step stub, `fps_target` 0 |
+| `01005CF01E784000` | Teenage Mutant Ninja Turtles: Splintered Fate | `tmntsf` | `super-evil` | `nvn` | 2.1.1 (v2228224) | 15 | - |
+| `010062E01FE0C000` | Digimon Story Time Stranger | `digimonts` | `mvgl` | `nvn` | 1.2.2 (v262144) | 17 | - |
+| `010063100B2C2000` | Cytus α | `cytusa` | `unity` | `nvn` | 1.0.6 (v393216) | 15 | - |
+| `010063F014176000` | Danganronpa V3: Killing Harmony Anniversary Edition | `drv3` | `unity` | `nvn` | 1.0.2 (v131072) | 15 | - |
+| `010065301A2E0000` | Star Ocean: The Second Story R | `so2r` | `unity` | `nvn` | 1.1.0 (v196608) | 15 | - |
+| `010065A014024000` | Grand Theft Auto: San Andreas – The Definitive Edition | `gtasa` | `unreal` | `nvn` | 1.0.8 (v524288) | 15 | - |
+| `010069C00401A000` | RIVE: Ultimate Edition | `rive` | `two-tribes` | `nvn` | 1.22 (v131072) | 15 | - |
+| `01006BB00800A000` | NARUTO SHIPPUDEN: Ultimate Ninja STORM 3 Full Burst | `narutos3` | `cyberconnect2` | `nvn` | 1.0.1 (v65536) | 16 | - |
+| `01006BD001E06000` | Minecraft: Nintendo Switch Edition | `mcse` | `4j` | `nvn` | 1.0.17 (v1114112) | 15 | - |
+| `01006C100EC08000` | Minecraft Dungeons | `mcdungeons` | `unreal` | `nvn` | 1.17.0.0 (v1769472) | 15 | - |
+| `01006CB010840000` | Oceanhorn 2: Knights of the Lost Realm | `oceanhorn2` | `unreal` | `nvn` | 1.1 (v65536) | 15 | - |
+| `01006DC010326000` | BRAVELY DEFAULT Ⅱ | `bd2` | `unreal` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `01006E001823C000` | Sonic Racing: CrossWorlds | `sonicrcw` | `unreal` | `nvn` | 1.41 (v589824) | 16 | - |
+| `01006E5019C5A000` | PARANORMASIGHT: The Seven Mysteries of Honjo | `paranormasight` | `unity` | `nvn` | 1.2 (v131072) | 15 | - |
+| `01006F600FFC8000` | LEGO MARVEL Super Heroes | `legomsh` | `traveller` | `nvn` | 1.0.1 (v65536) | 16 | - |
+| `01006F7001D10000` | Monster Boy and the Cursed Kingdom | `monsterboy` | `game-atelier` | `nvn` | 1.0.5 (v327680) | 15 | - |
+| `01006FD0080B2000` | Overcooked! 2 | `overcooked2` | `unity` | `nvn` | 1.0.19 (v1245184) | 15 | - |
+| `010070201D1BA000` | Core Keeper | `corekeeper` | `unity` | `nvn` | 1.3.0.5 (v2490368) | 15 | - |
+| `010071400F836000` | Voice of Cards: The Isle Dragon Roars | `vocisle` | `unity` | `nvn` | 1.0.3 (v196608) | 15 | - |
+| `01007330027EE000` | ULTRA STREET FIGHTER II: The Final Challengers | `usf2` | `mt-framework` | `nvn` | 1.1.1 (v131072) | 15 | - |
+| `0100748009A28000` | Manual Samuel | `manualsamuel` | `unity` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `0100751018DBA000` | WITCH ON THE HOLY NIGHT | `mahoyo` | `typemoon` | `nvn` | 1.0.3 (v196608) | 15 | - |
+| `010075101EF84000` | Stray | `stray` | `unreal` | `nvn` | 1.6.0 (v131072) | 15 | - |
+| `010075D00E8BA000` | Alien: Isolation | `alieniso` | `cathode` | `nvn` | 1.1.5_64113 (v327680) | 15 | - |
+| `0100781020710000` | NINJA GAIDEN: Ragebound | `ngragebound` | `unity` | `nvn` | 1.0.7 (v458752) | 15 | - |
+| `010078C021280000` | Monument Valley 2 | `mv2` | `unity` | `nvn` | 1.0.385 (v0) | 15 | - |
+| `010078D000F88000` | DRAGON BALL XENOVERSE 2 FOR NINTENDO SWITCH | `xenoverse2` | `dimps` | `nvn` | 1.26.01 (v2621440) | 18 | - |
+| `010079500E0DA000` | Curious Expedition | `curious` | `unity` | `nvn` | 1.0.4 (v262144) | 15 | - |
+| `01007B5017A12000` | Sifu | `sifu` | `unreal` | `nvn` | 0.1 (v393216) | 15 | - |
+| `01007B600D5BC000` | Devil May Cry 3 Special Edition | `dmc3` | `capcom-dmc3` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `01007C50132C8000` | Ace Angler: Fishing Spirits | `aceangler` | `unity` | `nvn` | 1.2.3 (v589824) | 15 | - |
+| `01007C6012CC8000` | Minecraft Legends | `mclegends` | `renderdragon` | `nvn` | 1.18.19068.0 (v720896) | 15 | - |
+| `01007CB025C58000` | Volcano Princess | `volcanoprincess` | `unity` | `nvn` | 1.0.2 (v131072) | 15 | - |
+| `01007D7001D0E000` | Oceanhorn | `oceanhorn` | `cornfox` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `01007E100456C000` | Guacamelee! 2 | `guacamelee2` | `drinkbox` | `nvn` | 1.0.4 (v262144) | 15 | - |
+| `01007EC013ABC000` | Spelunky 2 | `spelunky2` | `mossmouth` | `nvn` | 1.28.0 (v524288) | 15 | `mem_alias_align` not stated |
+| `01007F600B134000` | Assassin's Creed Ⅲ Remastered | `ac3r` | `anvil` | `nvn` | 1.0.0 (v0) | 15 | engine-wide stub left out, NROs (unchecked) |
+| `0100812014172000` | Danganronpa: Trigger Happy Havoc Anniversary Edition | `dr1` | `unity` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `010081A00EE62000` | Boomerang Fu | `boomerangfu` | `unity` | `nvn` | 1.3.7 (v1441792) | 15 | - |
+| `010081D01E246000` | Ticket To Ride | `tickettoride` | `unity` | `nvn` | 1.10.0 (v655360) | 15 | - |
+| `010083A014174000` | Danganronpa 2: Goodbye Despair Anniversary Edition | `dr2` | `unity` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `010086C00AF7C000` | Yo-kai Watch 4 PuraPura | `ykw4` | `level5` | `nvn` | 2.2.0 (v917504) | 15 | - |
+| `010089A0197E4000` | Vampire Survivors | `vampsurv` | `unity` | `nvn` | 1.14.111 (v1572864) | 15 | - |
+| `01008C2019598000` | Bluey: The Videogame | `bluey` | `unity` | `nvn` | 1.0.13 (v851968) | 15 | - |
+| `01008CB0156BC000` | The Legend of Heroes: Trails into Reverie | `trailsreverie` | `phyre` | `nvn` | 1.0.4 (v262144) | 16 | - |
+| `01008CB01E52E000` | DOOM + DOOM II | `doom12` | `kex` | `nvn` | 1.0.6 (v393216) | 15 | NROs (unchecked) |
+| `01009040091E0000` | Wolfenstein II: The New Colossus | `wolf2` | `idtech6` | `nvn` | 1.2 (v131072) | 15 | - |
+| `0100918018510000` | NEEDY STREAMER OVERLOAD | `needy` | `unity` | `nvn` | 1.4.0 (v393216) | 15 | - |
+| `0100921006A04000` | Night in the Woods | `nitw` | `unity` | `nvn` | 1.0.2 (v131072) | 15 | - |
+| `010092A0172E4000` | It Takes Two | `ittakestwo` | `unreal` | `nvn` | 1.0.3 (v196608) | 15 | - |
+| `010094E00B52E000` | CAPCOM BEAT 'EM UP BUNDLE | `cbub` | `mt-framework` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `010095E018944000` | Atelier Ryza 3: Alchemist of the End & the Secret Key | `ryza3` | `ktgl` | `nvn` | 1.6.0 (v524288) | 15 | - |
+| `01009720213B0000` | CAPTAIN TSUBASA 2: WORLD FIGHTERS | `tsubasa2` | `unreal` | `nvn` | 1.0.6 (v327680) | 15 | - |
+| `0100990011866000` | Aokana - Four Rhythms Across the Blue | `aokana` | `unity` | `nvn` | 1.01 (v65536) | 15 | - |
+| `01009A9012022000` | Atelier Ryza 2: Lost Legends & the Secret Fairy | `ryza2` | `ktgl` | `nvn` | 1.0.7 (v458752) | 15 | - |
+| `01009B900401E000` | Overcooked! Special Edition | `overcookedse` | `unity` | `nvn` | 1.1.1 (v262144) | 15 | - |
+| `0100A0902789A000` | SpongeBob SquarePants: Titans of the Tide | `spongebobtott` | `unreal` | `nvn` | 1.4.0 (v0) | 15 | - |
+| `0100A0D02127E000` | Monument Valley | `mv1` | `unity` | `nvn` | 1.0.643 (v0) | 15 | - |
+| `0100A250097F0000` | DRAGON BALL FighterZ | `dbfz` | `unreal` | `nvn` | 01.50 (v1703936) | 15 | - |
+| `0100AD10102B2000` | BioShock Remastered | `bioshock` | `unreal3` | `nvn` | 1.0.2 (v65536) | 15 | - |
+| `0100AD401A2F0000` | Wargroove 2 | `wargroove2` | `halley` | `nvn` | 1.2.12 (v983040) | 15 | - |
+| `0100AD80208A8000` | Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2 | `kny2` | `unreal` | `nvn` | 2.01 (v1114112) | 15 | seeds over 1 MiB |
+| `0100ADA012370000` | Shantae: Risky's Revenge - Director's Cut | `shantaerr` | `wayforward` | `nvn` | 1.01 (v65536) | 15 | - |
+| `0100AE0003424000` | Shantae: Half-Genie Hero | `shantaehgh` | `wayforward` | `nvn` | 1.05 (v327680) | 15 | - |
+| `0100B1C0249B4000` | Frostpunk | `frostpunk` | `liquid` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `0100B3C014BDA000` | SEGA Genesis – Nintendo Switch Online | `genesisnso` | `genesis-online` | `nvn` | 3.1.1 (v851968) | 15 | - |
+| `0100B62017E68000` | Shovel Knight Dig | `skdig` | `unity` | `nvn` | 2.0.3 (v458752) | 15 | - |
+| `0100B6800B5C8000` | Graveyard Keeper | `gk` | `unity` | `nvn` | 1.0.0.4633 (v393216) | 15 | - |
+| `0100B87017D94000` | SUPER BOMBERMAN R 2 | `sbr2` | `unity` | `nvn` | 1.3.1 (v327680) | 15 | - |
+| `0100BC60099FE000` | Iconoclasts | `iconoclasts` | `konjak` | `nvn` | 1.15p (v65536) | 15 | - |
+| `0100BE1025DA8000` | Opus Magnum: Complete Edition | `opusmagnum` | `unity` | `nvn` | 1.4.1 (v327680) | 15 | - |
+| `0100BE7013E06000` | Ni no Kuni II: Revenant Kingdom PRINCE’S EDITION | `nnk2` | `level5` | `nvn` | 1.10 (v65536) | 15 | - |
+| `0100C1500B82E000` | The World Ends with You -Final Remix- | `twewy` | `unity` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `0100C2500FC20000` | Splatoon 3 | `splatoon3` | `agl` | `nvn` | 12.0.0 (v2818048) | 15 | - |
+| `0100C39012E2A000` | Voice of Cards: The Forsaken Maiden | `vocmaiden` | `unity` | `nvn` | 1.0.3 (v196608) | 15 | - |
+| `0100C3C012718000` | Grand Theft Auto III – The Definitive Edition | `gta3` | `unreal` | `nvn` | 1.0.8 (v524288) | 15 | - |
+| `0100C62011050000` | Game Boy – Nintendo Classics | `gbnc` | `gb-online` | `nvn` | 3.1.0 (v1376256) | 15 | - |
+| `0100C9F009F7A000` | Xenoblade Chronicles 2: Torna - The Golden Country | `torna` | `monolith` | `nvn` | 2.0.1 (v262144) | 15 | code stubs |
+| `0100CB000A142000` | Phoenix Wright: Ace Attorney Trilogy | `pwaat` | `unity` | `nvn` | 1.1.0 (v196608) | 15 | - |
+| `0100CBB027BA4000` | Avatar Legends: The Fighting Game | `avatarfg` | `abare` | `nvn` | 1.0.5 (v327680) | 15 | NROs (unchecked) |
+| `0100CBF022E18000` | NBA 2K26 | `nba2k26` | `visual-concepts` | `nvn` | 1.10 (v655360) | 16 | - |
+| `0100CCF012E9A000` | ENDER LILIES: Quietus of the Knights | `enderlilies` | `unreal` | `nvn` | 1.1.5c (v458752) | 15 | - |
+| `0100CD4012DCA000` | ROMANCE OF THE THREE KINGDOMS XIV with Power-Up Kit (Asia) | `rotk14puk` | `ktgl` | `nvn` | 1.1.1 (v786432) | 15 | - |
+| `0100CF5010FEC000` | Bayonetta Origins: Cereza and the Lost Demon | `bayoorigins` | `platinum` | `nvn` | 1.0.0 (v0) | 16 | - |
+| `0100D0400D27A000` | Romancing SaGa 3 | `rs3` | `unity` | `nvn` | 1.0.2 (v131072) | 15 | code stubs |
+| `0100D2C024D06000` | Love Is All Around 2 | `loveall2` | `unity` | `nvn` | 1.16.0.223 (v131072) | 15 | - |
+| `0100D2D0190A4000` | NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS | `narutoconn` | `cyberconnect2` | `nvn` | 1.7.1 (v720896) | 15 | code stubs, OpenGL ES part |
+| `0100D2F00D5C0000` | Nintendo Switch Sports | `nss` | `agl` | `nvn` | 1.5.0 (v589824) | 16 | frame step stub, `fps_target` 0, code stubs |
+| `0100D560102C8000` | BioShock Infinite: The Complete Edition | `bioshockinf` | `unreal3` | `nvn` | 1.0.2 (v65536) | 15 | - |
+| `0100D870045B6000` | Nintendo Entertainment System – Nintendo Classics | `nesnc` | `nes-online` | `nvn` | 9.1.0 (v2621440) | 15 | - |
+| `0100DAE01E4C8000` | STORY OF SEASONS: Grand Bazaar | `sosgb` | `unity` | `nvn` | 1.5.0 (v655360) | 15 | - |
+| `0100DC60167B4000` | Capcom Arcade 2nd Stadium | `cas2` | `re-engine` | `nvn` | 1.0.5 (v327680) | 15 | - |
+| `0100DCD01525A000` | Persona 3 Portable | `p3p` | `atlus` | `nvn` | 1.0.2 (v131072) | 15 | - |
+| `0100DE501433A000` | Tetris Effect: Connected | `tetriseffect` | `unreal` | `nvn` | 1.0.0 (v0) | 15 | code stubs |
+| `0100DF3014170000` | Danganronpa S: Ultimate Summer Camp | `drs` | `unity` | `nvn` | 1.0.3 (v196608) | 15 | - |
+| `0100E000191B4000` | Rune Factory 3 Special | `rf3s` | `unity` | `nvn` | 1.0.4 (v131072) | 15 | NROs (unchecked) |
+| `0100E05011350000` | Wingspan | `wingspan` | `unity` | `nvn` | 1.7.723 (v4063232) | 15 | - |
+| `0100E12013C1A000` | Tactics Ogre: Reborn | `tacticsogre` | `bl` | `nvn` | 1.0.6 (v393216) | 15 | - |
+| `0100E3401D660000` | ACE COMBAT7: SKIES UNKNOWN DELUXE EDITION | `ac7` | `unreal` | `nvn` | 1.0.0 (v0) | 15 | - |
+| `0100E67012924000` | The Witcher 3: Wild Hunt | `witcher3wh` | `redengine` | `nvn` | 4.04b (v262144) | 18 | engine-wide rule as 3 byte cuts, engine-wide stub left out |
+| `0100E7A019246000` | Library Of Ruina | `ruina` | `unity` | `nvn` | 1.03 (v262144) | 15 | code stubs |
+| `0100E870163CA000` | Batman: Arkham Asylum | `batmanaa` | `unreal3` | `nvn` | 1.0.1 (v65536) | 15 | `ue3_defaults.tsv` not stated |
+| `0100E910103B4000` | Thronebreaker: The Witcher Tales | `thronebreaker` | `unity` | `nvn` | 1.0.2 (v131072) | 15 | - |
+| `0100EA300DE6E000` | Réussir : Code de la route | `codedelaroute` | `unity` | `nvn` | 1.0.1 (v65536) | 15 | - |
+| `0100EC70226F0000` | Monument Valley 3 | `mv3` | `unity` | `nvn` | 1.5.20461 (v393216) | 15 | - |
+| `0100ED400EEC2000` | STORY OF SEASONS: Friends of Mineral Town | `sosfomt` | `marvelous` | `nvn` | 1.0.5 (v327680) | 15 | - |
+| `0100EF802631A000` | Bluey's Quest For The Gold Pen | `blueyquest` | `unity` | `nvn` | 1.0.4 (v196608) | 15 | - |
+| `0100F0E0136BE000` | Uncharted Waters IV with Power-Up Kit HD Version | `uw4` | `ktgl` | `nvn` | 1.0.2 (v131072) | 15 | code stubs |
+| `0100F2200C984000` | Mortal Kombat 11 | `mk11` | `unreal3` | `nvn` | 1.0.26 (v1703936) | 15 | - |
+| `0100F300169B6000` | GRIME | `grime` | `unity` | `nvn` | 1.3.9 (v458752) | 15 | - |
+| `0100F7300B24E000` | Sega Mega Drive Classics | `megadrivec` | `unity` | `nvn` | 1.0.2 (v131072) | 15 | - |
+| `0100F7E00C70E000` | Hogwarts Legacy | `hogwarts` | `unreal` | `nvn` | 1.0.5 (v327680) | 15 | - |
+| `0100F9600E746000` | ESP Ra.De. Ψ | `espradepsi` | `m2engage` | `nvn` | 1.4.1 (v327680) | 15 | NROs (unchecked) |
+| `0100FA801DB0A000` | PARANORMASIGHT: The Mermaid's Curse | `paranormasight2` | `unity` | `nvn` | 1.1.1 (v131072) | 15 | - |
+| `0100FAA020246000` | Tetris Forever | `tetrisforever` | `bakesale` | `nvn` | 1.0.7 (v458752) | 15 | - |
+| `0100FE701475A000` | Teenage Mutant Ninja Turtles: Shredder's Revenge | `tmntsr` | `monogame` | `nvn` | 1.0.9 (v589824) | 16 | - |
+| `0400453019AA8001` | Xenoblade Chronicles X: Definitive Edition – Nintendo Switch 2 Edition | `xcx2` | `monolith` | `nvn` | 2.0.0 (v0) | 15 | - |
+| `04004D300C5AE001` | Kirby and the Forgotten Land – Nintendo Switch 2 Edition + Star-Crossed World | `kirbyfl2` | `hal` | `nvn` | 1.1.0 (v0) | 15 | seeds over 1 MiB |
+| `0400DDB020648000` | Cyberpunk 2077 | `cyberpunk` | `redengine4` | `nvn` | v262144 | 15 | code stubs |
+| `0400E95004038001` | Xenoblade Chronicles 2 – Nintendo Switch 2 Edition | `xc2ns2` | `monolith` | `nvn` | 3.0.1 (v0) | 16 | seeds over 1 MiB |
+| `0400FF500E34A001` | Xenoblade Chronicles: Definitive Edition – Nintendo Switch 2 Edition | `xcde2` | `monolith` | `nvn` | 2.0.0 (v0) | 15 | - |
+
+The new engine families:
+
+| Family | Name |
+|---|---|
+| `4j` | 4J Studios' engine |
+| `abare` | Abare Engine |
+| `anvil` | Ubisoft Anvil |
+| `aspyr` | Aspyr's engine (Tomb Raider I-III Remastered, not named) |
+| `bakesale` | Digital Eclipse's Bakesale Engine |
+| `bl` | Square Enix's bl engine (Tactics Ogre: Reborn) |
+| `brace-yourself` | Brace Yourself Games' engine (Cadence of Hyrule, not named) |
+| `capcom-dmc3` | Capcom's DMC3 engine |
+| `carbon` | Limited Run Games' Carbon Engine |
+| `cathode` | Creative Assembly's Cathode |
+| `cornfox` | Cornfox & Bros.' engine |
+| `creation` | Bethesda's Creation Engine |
+| `cyberconnect2` | CyberConnect2's engine |
+| `dimps` | Dimps' engine |
+| `drinkbox` | DrinkBox Studios' engine |
+| `fenrir` | Sega Fenrir |
+| `foundation` | Foundation Engine |
+| `game-atelier` | Game Atelier's engine |
+| `gb-online` | Nintendo's Game Boy emulator (Nintendo Classics) |
+| `gba-emulator` | Game Boy Advance emulator (Pokémon FireRed and LeafGreen) |
+| `gba-online` | Nintendo's Game Boy Advance emulator (Nintendo Classics) |
+| `genesis-online` | SEGA Genesis emulator (Nintendo Switch Online) |
+| `halley` | Halley |
+| `idtech6` | id Tech 6 |
+| `kex` | KEX Engine |
+| `konjak` | Joakim Sandberg's engine (Iconoclasts, not named) |
+| `kt-engine` | KT Racing's KT Engine |
+| `level5` | Level-5's engine |
+| `liquid` | 11 bit studios' Liquid Engine |
+| `m2engage` | M2's engine (m2engage) |
+| `marvelous` | Marvelous' engine (STORY OF SEASONS: Friends of Mineral Town, not named) |
+| `mossmouth` | Mossmouth's engine |
+| `nes-online` | Nintendo's NES emulator (Nintendo Classics) |
+| `redengine4` | CD PROJEKT RED's REDengine 4 |
+| `rei` | REI renderer |
+| `super-evil` | Super Evil Megacorp's engine |
+| `tomcreate` | TOM CREATE's engine |
+| `two-tribes` | Two Tribes' engine (RIVE, not named) |
+| `visual-concepts` | Visual Concepts' engine (NBA 2K26, not named) |
+| `wayforward` | WayForward's engine |
+| `yacht-club` | Yacht Club Games' engine (Shovel Knight, not named) |
+
 The folders without a module:
 
 - `010049900F546000` Super Mario 3D All-Stars: an application of several programs (a launcher, Super Mario 64, Super
@@ -532,3 +800,15 @@ The folders without a module:
 - `010049900F546002` Super Mario 3D All-Stars: Super Mario Sunshine: a program of Super Mario 3D All-Stars (program_of),
   not a game of its own.
 - `010037C022390000` Hitman: Absolution: the folder holds only `feral_defaults.tsv` for the packer, no `game.tsv`.
+- `0100C9A00ECE6000` Nintendo 64 – Nintendo Classics: the emulator loads `libHovercraftJITPlugin.nro` and opens a JIT
+  environment when a title starts. nxkit stops `nn::jit` (`CreateJitEnvironment`).
+- `01005EA01C0FC000` SONIC X SHADOW GENERATIONS and its program `01005EA01C0FC001` (Sonic Generations): an application
+  of two programs. nxb build makes one program.
+- `010099801C4FA000` METAL GEAR SOLID: Peace Walker - Master Collection Version and its program `010099801C4FA001` (the
+  game, Konami's PSP/HD engine): an application of two programs, a launcher and the game.
+- `0100C6F01C4F8000` METAL GEAR SOLID: Peace Walker - Master Collection Version (Japan) and its program
+  `0100C6F01C4F8001`: as the release above.
+- `0100C07018CA6000` Baten Kaitos I & II HD Remaster and its programs `0100C07018CA6001` (Baten Kaitos I) and
+  `0100C07018CA6002` (Baten Kaitos II): an application of three programs, a launcher and the two games.
+- `0100D0B00FB74000` XCOM 2 Collection and its programs `0100D0B00FB74001` (XCOM 2) and `0100D0B00FB74002` (War of the
+  Chosen): an application of three programs.

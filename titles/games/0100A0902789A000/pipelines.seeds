@@ -1,0 +1,33 @@
+nxkit-pipeline-seeds 1
+# Imported by nxb-seeds from the old engine at 442acc3773cc: dm/games/0100A0902789A000/pso_manifest.tsv.gz (decompressed), shader_seen.tsv and game.tsv.
+# Left out: 0 rows of merged passes, 0 with a target format the host has no name for, 0 that do not parse.
+R	0323b640ea6cd454	b6215d092dacaa34	1	0	Rgba8Unorm:f:5.6.1.2.6.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	0323b640ea6cd454	bcc01d585debcf13	1	0	Rgba8Unorm:f:-	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	91ab7932a07d9aaa	36781d101bc0b677	1	0	Bgra8Unorm:f:-	-	-
+C	f4742de5a82b54df
+C	56495c73002c95a8
+C	980e2eb9218a049b
+R	46f4b6069bf78834	9c2dea5c9af42880	1	0	Rgb10A2Unorm:f:-	0:2e:0:0	0:32:0
+C	f1e8ba7113339e15
+R	77bc855eff38b7d3	06f4ebbb89ee998b	1	0	Rg11B10Float:f:-,R16Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	f356d03f1d13c747	267f2e6a2c36db95	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	2fd90d022890ab42	827e8c93a655de00	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+C	812650f2ed1cba0d
+C	43a49be5ae4fc6f0
+C	6396c3a489ef3273
+R	6b2f86706f62d233	6ded2b1a16476248	1	0	Rg11B10Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+C	88e6361ef52f4f74
+R	6e9683d5d012ebac	12e9b5527b01e27e	1	0	Rgb10A2Unorm:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	315fd0e69cae491f	2cc5b98f847a0bc4	1	0	Rgba8Unorm:7:-	0:2e:0:0,1:16:16:0	0:32:0
+R	0323b640ea6cd454	750d1af9c9228616	1	0	Rgba8Unorm:f:5.6.1.2.6.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	facd460cd3f10620	ae911110214fa95e	1	0	Rgba8Unorm:f:5.6.1.8.2.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0
+R	80325485796f6108	ede23df4de1a9201	1	0	Rgb10A2Unorm:f:-	0:2e:0:0	0:16:0
+C	934bc331cf85a50e
+C	0cc5750460f13d10
+R	3d108afa1e093cd1	-	1	0	-	0:22:0:0	0:12:0
+R	11e10fe1cfe325a6	dd4042e4842550b8	1	0	Rgba16Float:f:-,Rgb10A2Unorm:f:-,Rgba8Unorm:f:-,Rgba8UnormSrgb:f:-	0:22:0:0,1:26:0:1,2:26:4:1,4:29:0:3	0:12:0,1:8:0,3:8:0
+R	639753006ef8d3dc	c06fefeb69becfa8	1	0	Rgba16Float:f:-,Rgb10A2Unorm:f:-,Rgba8Unorm:f:-,Rgba8UnormSrgb:f:-	0:22:0:0,1:26:0:1,2:26:4:1	0:12:0,1:8:0
+R	6e9683d5d012ebac	77c7a446a496d3f7	1	0	Rgba16Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	315fd0e69cae491f	3516d991ba43a01b	1	0	Rgba16Float:f:-	0:2e:0:0,1:16:16:0	0:32:0
+R	46f4b6069bf78834	a259339843187002	1	0	Rgb10A2Unorm:f:-	0:2e:0:0	0:32:0
+R	facd460cd3f10620	f6d34a68138a375c	1	0	Rgba8Unorm:f:2.6.1.2.6.1	0:2e:0:0,1:16:16:0,2:16:24:0,3:25:32:0,4:25:36:0	0:44:0

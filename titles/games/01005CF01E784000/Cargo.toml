@@ -1,0 +1,22 @@
+[package]
+name = "nxgame-tmntsf"
+description = "The title module of Teenage Mutant Ninja Turtles: Splintered Fate for Nintendo Switch (01005CF01E784000)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.nxb]
+layer = "T"
+in_v = false
+
+[dependencies]
+nxtitle.workspace = true
+
+[dev-dependencies]
+nxb-profile.workspace = true
+nxb-rewrite.workspace = true
+
+[lints]
+workspace = true
