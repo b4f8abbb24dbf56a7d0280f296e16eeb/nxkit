@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn lengths_count_utf16_units() {
-        assert_eq!(units("Zijad"), 5);
+        assert_eq!(units("Alice"), 5);
         assert_eq!(units("ü"), 1);
         // An emoji outside the basic plane takes two units.
         assert_eq!(units("a😀"), 3);
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(typed("", 'z', true, 10).as_deref(), Some("Z"));
         assert_eq!(typed("Z", 'i', false, 10).as_deref(), Some("Zi"));
         assert_eq!(typed("ABC", 'd', false, 3), None);
-        assert_eq!(deleted("Zijad"), "Zija");
+        assert_eq!(deleted("Alice"), "Alic");
         assert_eq!(deleted(""), "");
     }
 
@@ -292,8 +292,8 @@ mod tests {
         };
         assert_eq!(shown.header, "Name");
         assert!(take().is_none(), "the screen takes a request once");
-        answer(Some("Zijad".into()));
-        assert_eq!(asker.join().unwrap(), Ok(Some("Zijad".into())));
+        answer(Some("Alice".into()));
+        assert_eq!(asker.join().unwrap(), Ok(Some("Alice".into())));
         set_screen(false);
     }
 }

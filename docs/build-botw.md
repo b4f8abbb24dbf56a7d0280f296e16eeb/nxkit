@@ -2,7 +2,7 @@
 
 This page shows how to make the app of The Legend of Zelda: Breath of the Wild from your own game files. The build uses nxkit only. `nxb` builds only nxkit apps: a game needs a title module, and the app has `nxkit-host` as its program. There is no `--engine`.
 
-You need a Mac with Apple silicon, Xcode command line tools and Rust 1.99 or newer. You also need the game files and your `prod.keys` file. nxkit does not contain either of them.
+You need a Mac with Apple silicon, Xcode command line tools and Rust 1.99 or newer. You also need the game files and your `prod.keys` file. nxkit does not contain either of them. Dump both from your own console and from games that you own.
 
 ## What the build makes
 
@@ -22,10 +22,10 @@ The build needs three kinds of files. All of them are NSP files.
 The build finds each file by the title ID in its name and by the content of the file. Keep the tags in square brackets in the names. The text around the tags does not matter. These are the names of the files in `<games>/Zelda Breath of the Wild [01007EF00011E000]/`:
 
 ```text
-The Legend of Zelda Breath of the Wild [01007EF00011E000][v0] (13.48 GB).nsp
-The Legend of Zelda Breath of the Wild [01007EF00011E800][v1114112] (0.94 GB).nsp
-The Legend of Zelda Breath of the Wild [DLC The Master Trials] [01007EF00011F001][v196608] (1.30 GB).nsp
-The Legend of Zelda Breath of the Wild [DLC The Champions Ballad] [01007EF00011F002][v196608].nsp
+botw-base [01007EF00011E000][v0].nsp
+botw-update [01007EF00011E800][v1114112].nsp
+botw-dlc-1 [01007EF00011F001][v196608].nsp
+botw-dlc-2 [01007EF00011F002][v196608].nsp
 ```
 
 Put the files you want in one folder. The build reads every NSP in that folder. The title module of Breath of the Wild is made for the update `v1114112`. If the folder has another update, the build does not use it and says so. If the folder has no update `v1114112`, the build stops.

@@ -81,8 +81,8 @@ pub fn run(dir: &Path) -> Result<Vec<PathBuf>, String> {
         let labels = [t.cancel.as_str(), t.ok.as_str()];
         for (name, initial, focus, field) in [
             ("keyboard-empty", "", None, true),
-            ("keyboard-typed", "Zijad", None, true),
-            ("keyboard-pad-ok", "Zijad", Some(homeviews::KEY_OK), false),
+            ("keyboard-typed", "Alice", None, true),
+            ("keyboard-pad-ok", "Alice", Some(homeviews::KEY_OK), false),
         ] {
             let card = homeviews::keyboard(mtm, bounds, &request(initial, false));
             let n = crate::textinput::units(initial);
@@ -101,7 +101,7 @@ pub fn run(dir: &Path) -> Result<Vec<PathBuf>, String> {
         // With a controller: the on-screen keyboard, the focus on a letter with shift on, and on OK.
         for (name, initial, focus, shift) in [
             ("keyboard-pad-keys", "", (2, 4), true),
-            ("keyboard-pad-keys-ok", "Zijad", (5, 1), false),
+            ("keyboard-pad-keys-ok", "Alice", (5, 1), false),
         ] {
             let card = homeviews::keyboard(mtm, bounds, &request(initial, true));
             card.set_count(crate::textinput::units(initial), 10);

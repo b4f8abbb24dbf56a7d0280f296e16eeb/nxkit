@@ -10,7 +10,7 @@ This file is for people who change the code. Read it before you open a pull requ
 4. Do not commit game data, keys, shader sources or build outputs. `tools/no-game-data.sh` checks this.
 5. A new dependency needs an entry in `deps.toml`, in its own commit. The build crates use the standard library and `libz-sys`. The runtime crates also use the `objc2` family, `block2`, `rav1d` and `foldhash` (`deps.toml` lists each one).
 6. Write documentation in Simplified Technical English. Use short sentences and the active voice. Do not use semicolons.
-7. Do not copy code from other projects. Write from the public format description. See [THIRD_PARTY.md](THIRD_PARTY.md).
+7. Copy code only from projects with a licence that is compatible with MIT, and record each port in [THIRD_PARTY.md](THIRD_PARTY.md). Do not copy code from GPL projects. Otherwise write from the public format description.
 
 ## Code rules
 
@@ -21,7 +21,7 @@ This file is for people who change the code. Read it before you open a pull requ
 - A fact of a game, an engine or a graphics API goes into the title layer, not into the core. The table in
   [docs/titles.md](docs/titles.md#rules-for-a-module) gives the one place for each fact. After you add a family or a
   title module, run `python3 tools/gen_title_registry.py .`.
-- A change that alters output bytes must prove byte identity with the reference build. Show the comparison in the pull request.
+- A change that alters output bytes must say so in the pull request and give the reason. If you have the game files, show the byte comparison with the reference build. If you do not have them, describe the expected change. A maintainer then does the comparison with their own files.
 - Keep dependencies between layers legal. `cargo run -p xtask -- layers` checks them.
 
 ## Tests that need game files

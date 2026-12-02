@@ -31,7 +31,7 @@ scan() {
     | xargs -0 grep -InE -e "$pattern" /dev/null || true)
   if [ -n "$hits" ]; then printf '%s\n' "$hits" >&2; bad "found $label"; fi
 }
-scan '/Users/|/Volumes/' 'a private absolute path'
+scan '/Users/|/Volumes/|-Users-|/private/tmp/claude' 'a private absolute path'
 scan 'Co-Authored-By|Generated with' 'an attribution trailer'
 scan '(title|master)_?key[^[:alnum:]]*[=:][[:space:]]*[0-9a-fA-F]{32}' 'key material'
 scan '-----BEGIN [A-Z ]*PRIVATE KEY' 'a private key block'

@@ -7,7 +7,7 @@ nxkit runs Switch and Switch 2 games natively on the Mac. It is a Rust monorepo 
 - **The runtime.** The app runs the game code on the CPU as it is. The runtime gives the game what the console gives it:
   a Horizon kernel, the system services and an NVN graphics driver on Metal 4.
 
-Use nxkit only with games that you own. No game data, keys or shaders are in this repository.
+Use nxkit only with games that you own. Dump the games and the keys from your own console. No game data, keys or shaders are in this repository.
 
 ## Status
 
