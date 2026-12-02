@@ -74,7 +74,8 @@ pub struct Request {
     pub manifest: bool,
     /// Where to count the bytes written, for a progress display.
     pub progress: Option<Arc<Counter>>,
-    /// The generic path (`--auto-analyze`): a Program without a data section is an empty RomFS, not an error.
+    /// `nxb build` sets this to keep the base RomFS for a code-only update and use an empty RomFS
+    /// when no Program supplies a data section. `nxb extract` requires a data section by default.
     pub empty_romfs: bool,
 }
 

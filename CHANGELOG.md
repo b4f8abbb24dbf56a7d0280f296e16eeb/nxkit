@@ -7,6 +7,7 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 ### Fixed
 
 - `nxkit-host` counts the BSS of far-layout startup modules toward the guest's used memory.
+- `nxb-build`: keep the base RomFS for code-only Program updates and write an empty RomFS when neither the base nor its update has a data section.
 
 ## 0.16.11 - 2026-11-30
 
