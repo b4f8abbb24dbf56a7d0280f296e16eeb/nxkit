@@ -112,6 +112,37 @@ fn symbol_count(
     })
 }
 
+/// The relocation tables (`DT_JMPREL`, `DT_RELA`) as `(start, size in bytes)`.
+fn relocation_tables(
+    tags: &std::collections::BTreeMap<u64, usize>,
+) -> impl Iterator<Item = (usize, usize)> + '_ {
+    [(DT_JMPREL, DT_PLTRELSZ), (DT_RELA, DT_RELASZ)]
+        .into_iter()
+        .filter_map(|(rel, size)| Some((*tags.get(&rel)?, *tags.get(&size)?)))
+}
+
+/// The symbols of a module without `DT_SYMTAB`: none. A relocation that names a symbol cannot be resolved then, so it
+/// is an error rather than an import that is silently dropped.
+fn no_symbol_table(
+    image: &[u8],
+    tags: &std::collections::BTreeMap<u64, usize>,
+) -> Result<Symbols, String> {
+    for (start, len) in relocation_tables(tags) {
+        for i in 0..len / 24 {
+            let o = start + i * 24;
+            let info = u64at(image, o + 8)?;
+            if info & 0xffff_ffff != R_NONE && info >> 32 != 0 {
+                return Err(format!(
+                    "dynamic section: the relocation at {:#x} names symbol {}, but there is no DT_SYMTAB",
+                    u64at(image, o)?,
+                    info >> 32
+                ));
+            }
+        }
+    }
+    Ok(Symbols::default())
+}
+
 /// Reads the imports and exports of the module whose flat image is `image`.
 pub(crate) fn symbols(image: &[u8]) -> Result<Symbols, String> {
     let mod0 = u32at(image, 4)? as usize;
@@ -128,12 +159,13 @@ pub(crate) fn symbols(image: &[u8]) -> Result<Symbols, String> {
         tags.entry(tag)
             .or_insert(u64at(image, dynamic + i * 16 + 8)? as usize);
     }
-    let need = |t: u64, what: &str| {
-        tags.get(&t)
-            .copied()
-            .ok_or_else(|| format!("dynamic section: no {what}"))
+    // Horizon's loader reads the symbol table only to resolve a relocation that names a symbol. A module without
+    // `DT_SYMTAB` (no relocations, or only `R_AARCH64_RELATIVE`) has no imports and no exports.
+    let (symtab, strtab) = match (tags.get(&DT_SYMTAB), tags.get(&DT_STRTAB)) {
+        (Some(symtab), Some(strtab)) => (*symtab, *strtab),
+        (Some(_), None) => return Err("dynamic section: DT_SYMTAB without DT_STRTAB".into()),
+        (None, _) => return no_symbol_table(image, &tags),
     };
-    let (symtab, strtab) = (need(DT_SYMTAB, "DT_SYMTAB")?, need(DT_STRTAB, "DT_STRTAB")?);
     let count = symbol_count(
         image,
         tags.get(&DT_HASH).copied(),
@@ -171,10 +203,7 @@ pub(crate) fn symbols(image: &[u8]) -> Result<Symbols, String> {
             });
         }
     }
-    for (rel, size) in [(DT_JMPREL, DT_PLTRELSZ), (DT_RELA, DT_RELASZ)] {
-        let (Some(start), Some(len)) = (tags.get(&rel).copied(), tags.get(&size).copied()) else {
-            continue;
-        };
+    for (start, len) in relocation_tables(&tags) {
         for i in 0..len / 24 {
             let o = start + i * 24;
             let (slot, info, addend) = (
@@ -289,6 +318,44 @@ mod tests {
             }]
         );
         assert!(s.exports.is_empty());
+    }
+
+    /// A module whose dynamic section has only `DT_RELA` with one `R_AARCH64_RELATIVE` (1027) relocation, the shape of
+    /// a module linked without dynamic symbols.
+    fn module_without_symtab(sym: u64) -> Vec<u8> {
+        let mut d = vec![0u8; 0x400];
+        put32(&mut d, 4, 0x10);
+        d[0x10..0x14].copy_from_slice(b"MOD0");
+        put32(&mut d, 0x14, 0x30); // dynamic at 0x40
+        for (i, (t, v)) in [(DT_RELA, 0x1c0u64), (DT_RELASZ, 24)].iter().enumerate() {
+            put64(&mut d, 0x40 + i * 16, *t);
+            put64(&mut d, 0x40 + i * 16 + 8, *v);
+        }
+        put64(&mut d, 0x1c0, 0x300);
+        put64(&mut d, 0x1c8, (sym << 32) | 1027);
+        put64(&mut d, 0x1d0, 0x80);
+        d
+    }
+
+    #[test]
+    fn a_module_without_symtab_has_no_symbols() {
+        assert_eq!(
+            symbols(&module_without_symtab(0)).unwrap(),
+            Symbols::default()
+        );
+    }
+
+    #[test]
+    fn a_relocation_that_names_a_symbol_needs_symtab() {
+        let e = symbols(&module_without_symtab(1)).unwrap_err();
+        assert!(e.contains("no DT_SYMTAB"), "{e}");
+    }
+
+    #[test]
+    fn symtab_without_strtab_is_an_error() {
+        let mut d = module();
+        put64(&mut d, 0x40 + 16, DT_RELASZ); // replace DT_STRTAB
+        assert!(symbols(&d).unwrap_err().contains("DT_STRTAB"));
     }
 
     #[test]
