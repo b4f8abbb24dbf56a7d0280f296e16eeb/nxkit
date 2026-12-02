@@ -74,8 +74,15 @@ fn log_error_in_home(home: &std::path::Path, message: &str) {
 
 /// Ends the process with an error message. Used where the host cannot go on and cannot return an error (R15).
 pub fn fatal(message: &str) -> ! {
-    eprintln!("nxkit-host: fatal: {message}");
     log_error(message);
+    tool_fatal(message)
+}
+
+/// Ends a tool mode such as `oodle-serve` with an error message, as [`fatal`] does, but keeps it out of
+/// `last-error.log`. That file holds the errors of a game launch. `nxb build` starts the tool mode and reads its stderr,
+/// so its exit (for example a game without an Oodle decoder) is an answer to `nxb`, not a launch error of the game.
+pub fn tool_fatal(message: &str) -> ! {
+    eprintln!("nxkit-host: fatal: {message}");
     std::process::exit(2);
 }
 

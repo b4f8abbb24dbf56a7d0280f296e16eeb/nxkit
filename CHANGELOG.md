@@ -11,6 +11,7 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 - `nxb-build`: keep the base RomFS for code-only Program updates and write an empty RomFS when neither the base nor its update has a data section.
 - `nxb-extract`: read NCA sections that have a compression layer (FS header 0x178) through its table, so the extract no longer stops with `read of N bytes at X past the end` for such games (#100, #113, #115, #124).
 - `nxb-build`: read a module whose dynamic section has no `DT_SYMTAB` as one without imports and exports, as Horizon's loader does, and refuse it only when a relocation names a symbol (#127).
+- `nxkit-host oodle-serve` no longer writes its exit (for example "no streaming decoder to find") to the `last-error.log` of a game launch, and `nxb-split` reports a stream that needs Oodle in a game without a decoder as not supported, with the first bytes of the stream, not as a damaged stream (#129, #130).
 
 ## 0.16.11 - 2026-11-30
 

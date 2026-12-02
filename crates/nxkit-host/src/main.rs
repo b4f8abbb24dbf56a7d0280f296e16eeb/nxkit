@@ -121,7 +121,10 @@ fn main() {
                 1
             });
         }
-        ["oodle-serve", root] => nxkit_host::oodle::serve(&PathBuf::from(*root)),
+        ["oodle-serve", root] => match nxkit_host::oodle::serve(&PathBuf::from(*root)) {
+            Ok(()) => std::process::exit(0),
+            Err(e) => nxkit_host::stop::tool_fatal(&e.to_string()),
+        },
         ["home-preview", dir] => match nxkit_host::sys::homepreview::run(&PathBuf::from(*dir)) {
             Ok(files) => {
                 for f in files {

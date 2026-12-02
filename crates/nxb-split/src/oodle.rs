@@ -74,6 +74,10 @@ fn failed(comp: &[u8], n: usize, said: &str) -> SplitError {
     ))
 }
 
+/// What `nxkit-host oodle-serve` writes when the game's modules hold no `OodleLZ_Decompress` that it finds. The host
+/// then exits before it reads a stream: the answer is about the game, not about the stream.
+const NO_DECODER: &str = "no streaming decoder to find";
+
 /// `oodle`: the decoded stream. `what` names the data when no decoder is installed.
 pub fn decode(comp: &[u8], n: usize, what: &str) -> Result<Vec<u8>, SplitError> {
     let Some(d) = current() else {
@@ -84,7 +88,22 @@ pub fn decode(comp: &[u8], n: usize, what: &str) -> Result<Vec<u8>, SplitError> 
     match d.ask(comp, n) {
         Answer::Bytes(b) => Ok(b),
         Answer::Refused => Err(failed(comp, n, &d.said())),
+        Answer::Gone(s) if s.contains(NO_DECODER) => Err(SplitError::Unsupported(format!(
+            "{what}: the stream needs the game's own decoder, and the Mac host finds no OodleLZ_Decompress in the game's modules (a {} → {n} byte stream that starts with {})",
+            comp.len(),
+            head_hex(comp)
+        ))),
         Answer::Gone(s) => Err(failed(comp, n, &s)),
+    }
+}
+
+/// The first bytes of a stream in hex, so that a report names the format of the stream.
+fn head_hex(comp: &[u8]) -> String {
+    let h: Vec<String> = comp.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    if h.is_empty() {
+        "nothing".into()
+    } else {
+        h.join(" ")
     }
 }
 
@@ -97,7 +116,7 @@ pub fn supposed(comp: &[u8], n: usize) -> Result<Option<Vec<u8>>, SplitError> {
     match d.ask(comp, n) {
         Answer::Bytes(b) => Ok(Some(b)),
         Answer::Refused => Ok(None),
-        Answer::Gone(s) if s.contains("no streaming decoder to find") => Ok(None),
+        Answer::Gone(s) if s.contains(NO_DECODER) => Ok(None),
         Answer::Gone(s) => Err(failed(comp, n, &s)),
     }
 }
@@ -134,6 +153,13 @@ mod tests {
         assert!(matches!(decode(&[0], 3, "x"), Err(SplitError::Red(m)) if m.ends_with("said")));
         assert_eq!(supposed(&[0], 3), Ok(None));
         assert_eq!(supposed(&[1], 3), Ok(None));
+        // a game without a decoder is not a damaged stream: not supported, with the head of the stream
+        let r = decode(&[1, 0xab], 3, "x");
+        assert!(
+            matches!(&r, Err(SplitError::Unsupported(m)) if m.starts_with("x: ") && m.ends_with("starts with 01 ab)")),
+            "{r:?}"
+        );
+        assert!(matches!(decode(&[2], 3, "x"), Err(SplitError::Red(m)) if m.ends_with("crash")));
         assert!(matches!(supposed(&[2], 3), Err(SplitError::Red(m)) if m.ends_with("crash")));
         set_decoder(None);
         assert!(!installed());
