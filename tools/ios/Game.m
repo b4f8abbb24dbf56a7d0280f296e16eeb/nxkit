@@ -14,6 +14,7 @@ extern bool nxkit_start(NxkitPrepared *prepared, void *layer, uint32_t maximum_f
                         LaunchError on_error, SceneAudio audio);
 extern void nxkit_set_audio_active(bool active);
 extern void nxkit_set_active(bool active);
+extern bool nxkit_maps_gameplay_key(NSUInteger usage);
 
 @interface GameView : UIView
 @end
@@ -75,6 +76,7 @@ static void sceneAudio(bool active) {
 - (void)showLaunchError:(NSString *)reason {
     if (self.started) nxkit_set_active(false);
     self.started = NO;
+    [self.view.window.rootViewController resignFirstResponder];
     UITextView *text = [[UITextView alloc] initWithFrame:CGRectZero];
     text.backgroundColor = UIColor.systemBackgroundColor;
     text.textColor = UIColor.labelColor;
@@ -134,7 +136,69 @@ static void sceneAudio(bool active) {
         self.started = nxkit_start(prepared, (__bridge void *)self.view.layer,
                                    (uint32_t)scene.screen.maximumFramesPerSecond, launchError, sceneAudio);
     }
-    if (self.started) nxkit_set_active(true);
+    if (self.started) {
+        nxkit_set_active(true);
+        [self.view.window.rootViewController becomeFirstResponder];
+    }
+}
+@end
+
+// GCKeyboard supplies gameplay state. Consume its mapped key presses here so they don't fall
+// through UIKit as unhandled keys. Keep the original route until release or cancellation.
+@interface GameViewController : UIViewController
+@end
+
+@implementation GameViewController {
+    NSMapTable<UIPress *, NSNumber *> *_handled;
+}
+
+- (BOOL)canBecomeFirstResponder {
+    GameApp *app = (GameApp *)UIApplication.sharedApplication.delegate;
+    return app.started && app.activeScene && self.viewIfLoaded == app.view &&
+           self.viewIfLoaded.window.windowScene == app.activeScene;
+}
+
+- (NSSet<UIPress *> *)unhandledPresses:(NSSet<UIPress *> *)presses {
+    NSMutableSet *remaining = [presses mutableCopy];
+    for (UIPress *press in presses) {
+        NSNumber *handled = [_handled objectForKey:press];
+        if (handled == nil && press.phase == UIPressPhaseBegan && press.key &&
+            self.isFirstResponder && self.canBecomeFirstResponder) {
+            UIKey *key = press.key;
+            // Caps Lock state and keypad origin do not turn a plain key into a shortcut.
+            UIKeyModifierFlags plain = UIKeyModifierAlphaShift | UIKeyModifierNumericPad;
+            BOOL modifier = key.keyCode == UIKeyboardHIDUsageKeyboardCapsLock ||
+                (key.keyCode >= UIKeyboardHIDUsageKeyboardLeftControl &&
+                 key.keyCode <= UIKeyboardHIDUsageKeyboardRightGUI);
+            handled = @(!modifier && !(key.modifierFlags & ~plain) && nxkit_maps_gameplay_key(key.keyCode));
+            if (_handled == nil) _handled = [NSMapTable weakToStrongObjectsMapTable];
+            [_handled setObject:handled forKey:press];
+        }
+        if (handled.boolValue) [remaining removeObject:press];
+        if (press.phase == UIPressPhaseEnded || press.phase == UIPressPhaseCancelled)
+            [_handled removeObjectForKey:press];
+    }
+    return remaining;
+}
+
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    NSSet *rest = [self unhandledPresses:presses];
+    if (rest.count) [super pressesBegan:rest withEvent:event];
+}
+
+- (void)pressesChanged:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    NSSet *rest = [self unhandledPresses:presses];
+    if (rest.count) [super pressesChanged:rest withEvent:event];
+}
+
+- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    NSSet *rest = [self unhandledPresses:presses];
+    if (rest.count) [super pressesEnded:rest withEvent:event];
+}
+
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    NSSet *rest = [self unhandledPresses:presses];
+    if (rest.count) [super pressesCancelled:rest withEvent:event];
 }
 @end
 
@@ -152,7 +216,7 @@ static void sceneAudio(bool active) {
         app.view = [[GameView alloc] initWithFrame:self.window.bounds];
         app.view.userInteractionEnabled = NO;
     }
-    UIViewController *controller = [[UIViewController alloc] init];
+    UIViewController *controller = [[GameViewController alloc] init];
     controller.view = app.launchError ? (UIView *)app.launchError : app.view;
     self.window.rootViewController = controller;
     [self.window makeKeyAndVisible];

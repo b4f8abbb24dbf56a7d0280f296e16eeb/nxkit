@@ -17,6 +17,6 @@ work=$(mktemp -d "$(dirname "$out")/.nxkit-link.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 xcrun --sdk iphoneos clang -target arm64-apple-ios26.0 -isysroot "$sdk" -fobjc-arc -O2 \
-    "$src/Game.m" "$host" "$@" -framework UIKit -framework QuartzCore -framework Foundation -framework AVFAudio \
+    "$src/Game.m" "$host" "$@" -framework UIKit -framework CoreGraphics -framework QuartzCore -framework Foundation -framework AVFAudio \
     -Wl,-no_adhoc_codesign -o "$work/nxkit-host"
 ln "$work/nxkit-host" "$out"

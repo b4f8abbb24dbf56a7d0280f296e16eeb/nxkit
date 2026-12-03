@@ -81,6 +81,26 @@ if ! command -v xcrun >/dev/null; then
     test ! -e missing.ipa
 fi
 
+# Record the production clang arguments without building an executable.
+mkdir link-tools
+cat > link-tools/xcrun <<'SH'
+#!/bin/sh
+set -eu
+test "$1" = --sdk && test "$2" = iphoneos || exit 1
+case "$3" in
+    --show-sdk-path) printf '%s\n' "$PWD/sdk" ;;
+    clang) shift 3; printf '%s\n' "$@" > link-args; exit 23 ;;
+    *) exit 1 ;;
+esac
+SH
+chmod +x link-tools/xcrun
+touch link-input.a
+status=0
+PATH="$PWD/link-tools:$PATH" sh "$src/link-host.sh" link-input.a link-output || status=$?
+test "$status" = 23
+awk 'prev == "-framework" && $0 == "CoreGraphics" { found = 1 } { prev = $0 } END { exit !found }' link-args
+test ! -e link-output
+
 # Run the wrapper beside a fixture packager, with a fixture nxb on PATH.
 mkdir wrapper
 cp "$src/build-game-ipa.sh" wrapper/

@@ -13,6 +13,7 @@ use crate::{HostError, Result, loader, run, seams, stop, thread};
 
 struct Scene {
     audio: sys::SceneAudio,
+    gameplay_keys: Vec<u8>,
     ctx: Context,
     link: DisplayLink,
     _presenter: Presenter,
@@ -59,6 +60,7 @@ fn start(
     game.ctx
         .set_foreground(true)
         .map_err(|e| HostError::App(e.to_string()))?;
+    let gameplay_keys = nxkit_svc_input::gameplay_keys();
     thread::start_main_reporting(game.boot, game.layout.main_stack.end(), move |message| {
         stop::request(message);
         sys::report(on_error, message);
@@ -66,6 +68,7 @@ fn start(
     SCENE.with_borrow_mut(|scene| {
         *scene = Some(Scene {
             audio,
+            gameplay_keys,
             ctx: game.ctx,
             link,
             _presenter: presenter,
@@ -212,6 +215,19 @@ mod sys {
             return false;
         }
         true
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn nxkit_maps_gameplay_key(usage: usize) -> bool {
+        let Ok(key) = u8::try_from(usage) else {
+            return false;
+        };
+        !super::stop::requested()
+            && super::SCENE.with_borrow(|scene| {
+                scene
+                    .as_ref()
+                    .is_some_and(|s| s.gameplay_keys.contains(&key))
+            })
     }
 
     #[unsafe(no_mangle)]
