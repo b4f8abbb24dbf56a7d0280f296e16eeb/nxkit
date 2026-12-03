@@ -6,7 +6,7 @@ All notable changes are in this file. The format follows Keep a Changelog. Versi
 
 ### Added
 
-- `tools/ios/build-ipa.sh` packages one prepared NVN game as an unsigned iOS IPA with hardware keyboard and game controller input.
+- Build an unsigned iOS IPA from one NVN game's files with `tools/ios/build-game-ipa.sh`, or package a prepared Mac app with `tools/ios/build-ipa.sh`. Gameplay uses a hardware keyboard or game controller.
 
 ## 0.16.12 - 2026-12-03
 

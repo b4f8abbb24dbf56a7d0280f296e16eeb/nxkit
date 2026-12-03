@@ -49,7 +49,9 @@ pub(crate) extern "C" fn guest_exit(code: u32) {
     park_forever();
 }
 
-/// Parks a guest thread after it exits. UIKit's main thread must remain available for scene events.
+/// Parks the calling thread until the process ends. On macOS the window closes after a stop request, with a
+/// watchdog as a fallback. On iOS the guest thread stays parked while UIKit runs. Calling this on the UIKit
+/// main thread aborts the process.
 pub fn park_forever() -> ! {
     #[cfg(target_os = "ios")]
     if objc2::MainThreadMarker::new().is_some() {

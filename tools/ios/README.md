@@ -8,7 +8,7 @@ On a Mac, select Xcode with the iPhoneOS 26 SDK or later and the Metal toolchain
 rustup target add aarch64-apple-ios
 ```
 
-From the repository root, give the wrapper a new IPA path followed by the usual `nxb build` inputs and options. It sets the temporary app output (`-o`) and removes the app after packaging. Add `--auto-analyze` for a game without a title module.
+From the repository root, give the wrapper a new IPA path followed by the usual `nxb build` inputs and options. The wrapper runs `nxb` from `PATH`, sets the temporary app output (`-o`), and removes the app after packaging. Add `--auto-analyze` for a game without a title module.
 
 ```sh
 sh tools/ios/build-game-ipa.sh "$PWD/Game.ipa" "<game folder>" -k "<prod.keys>"
