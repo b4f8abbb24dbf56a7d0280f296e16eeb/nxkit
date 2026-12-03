@@ -70,7 +70,12 @@ impl TargetConv {
     }
 
     /// The library cache key before any optional frontend or test fields.
-    pub fn library_key(&self, compiler: &str, salt: &str, source: &[u8]) -> nxb_model::ContentKeyBuilder {
+    pub fn library_key(
+        &self,
+        compiler: &str,
+        salt: &str,
+        source: &[u8],
+    ) -> nxb_model::ContentKeyBuilder {
         nxb_model::ContentKey::builder("nxb.metallib.v2")
             .field_str("record", &self.record())
             .field_str("compiler", compiler)

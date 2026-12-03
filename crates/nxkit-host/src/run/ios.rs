@@ -28,7 +28,9 @@ fn prepare(root: &Path, home: PathBuf) -> Result<run::Prepared> {
     settings.host.save = None;
     settings.host.pause_unfocused = true;
     settings.gpu.gpu_buffer_pools = true;
-    settings.install().map_err(|e| HostError::Settings(e.to_string()))?;
+    settings
+        .install()
+        .map_err(|e| HostError::Settings(e.to_string()))?;
     run::prepare(root, &settings)
 }
 
@@ -40,12 +42,24 @@ fn start(mtm: MainThreadMarker, layer: sys::Layer, game: run::Prepared, hz: u32)
         max_fps: hz,
         adaptive: false,
     });
-    let link = DisplayLink::new(mtm, &presenter, FrameInterval::from_hz(plan.link_hz), Arc::new(SceneTicks(game.hooks)));
-    game.ctx.set_foreground(true).map_err(|e| HostError::App(e.to_string()))?;
+    let link = DisplayLink::new(
+        mtm,
+        &presenter,
+        FrameInterval::from_hz(plan.link_hz),
+        Arc::new(SceneTicks(game.hooks)),
+    );
+    game.ctx
+        .set_foreground(true)
+        .map_err(|e| HostError::App(e.to_string()))?;
     thread::start_main(game.boot, game.layout.main_stack.end())?;
-    SCENE.with_borrow_mut(|scene| *scene = Some(Scene {
-        ctx: game.ctx, link, _presenter: presenter, _game: game.loaded,
-    }));
+    SCENE.with_borrow_mut(|scene| {
+        *scene = Some(Scene {
+            ctx: game.ctx,
+            link,
+            _presenter: presenter,
+            _game: game.loaded,
+        })
+    });
     Ok(())
 }
 
@@ -63,16 +77,26 @@ impl FrameHooks for SceneTicks {
 }
 
 fn set_active(active: bool) {
-    if MainThreadMarker::new().is_none() { return; }
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
     SCENE.with_borrow(|scene| {
         let Some(scene) = scene.as_ref() else { return };
         let active = active && !stop::requested();
-        if !active { scene.link.set_paused(true); }
-        if let Err(e) = scene.ctx.set_foreground(active) { eprintln!("nxkit-host: {e}"); }
-        if let Err(e) = nxkit_svc_audio::set_foreground(active) { eprintln!("nxkit-audio: {e}"); }
+        if !active {
+            scene.link.set_paused(true);
+        }
+        if let Err(e) = scene.ctx.set_foreground(active) {
+            eprintln!("nxkit-host: {e}");
+        }
+        if let Err(e) = nxkit_svc_audio::set_foreground(active) {
+            eprintln!("nxkit-audio: {e}");
+        }
         nxkit_svc_input::set_blocked(!active);
         seams::focus_changed(active);
-        if active { scene.link.set_paused(false); }
+        if active {
+            scene.link.set_paused(false);
+        }
     });
 }
 
@@ -103,14 +127,18 @@ mod sys {
     unsafe extern "C" fn nxkit_prepare(bundle: *const c_char, home: *const c_char) -> *mut c_void {
         let result = (|| {
             if bundle.is_null() || home.is_null() || MainThreadMarker::new().is_some() {
-                return Err(HostError::App("game preparation requires paths and a worker thread".into()));
+                return Err(HostError::App(
+                    "game preparation requires paths and a worker thread".into(),
+                ));
             }
             // SAFETY: Game.m owns both NSStrings for the duration of this call on its worker.
             let (root, home) = unsafe { (CStr::from_ptr(bundle), CStr::from_ptr(home)) };
             let root = Path::new(OsStr::from_bytes(root.to_bytes()));
             let home = PathBuf::from(OsStr::from_bytes(home.to_bytes()));
             if !root.is_absolute() || !home.is_absolute() {
-                return Err(HostError::App("expected absolute bundle and sandbox paths".into()));
+                return Err(HostError::App(
+                    "expected absolute bundle and sandbox paths".into(),
+                ));
             }
             super::prepare(root, home)
         })();
@@ -126,11 +154,14 @@ mod sys {
     #[unsafe(no_mangle)]
     unsafe extern "C" fn nxkit_start(prepared: *mut c_void, layer: *mut c_void, hz: u32) -> bool {
         let result = (|| {
-            let prepared = NonNull::new(prepared).ok_or_else(|| HostError::App("missing game".into()))?;
+            let prepared =
+                NonNull::new(prepared).ok_or_else(|| HostError::App("missing game".into()))?;
             // SAFETY: Game.m hands the unique result of nxkit_prepare back exactly once.
             let game = unsafe { Box::from_raw(prepared.cast::<crate::run::Prepared>().as_ptr()) };
-            let mtm = MainThreadMarker::new().ok_or_else(|| HostError::App("UIKit main thread required".into()))?;
-            let layer = NonNull::new(layer).ok_or_else(|| HostError::App("missing Metal layer".into()))?;
+            let mtm = MainThreadMarker::new()
+                .ok_or_else(|| HostError::App("UIKit main thread required".into()))?;
+            let layer =
+                NonNull::new(layer).ok_or_else(|| HostError::App("missing Metal layer".into()))?;
             if hz == 0 {
                 return Err(HostError::App("missing screen rate".into()));
             }

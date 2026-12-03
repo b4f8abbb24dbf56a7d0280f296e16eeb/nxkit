@@ -60,7 +60,10 @@ impl Context {
     #[cfg(target_os = "ios")]
     pub fn for_pending_scene() -> Result<Self> {
         let ctx = Self::system_default()?;
-        *ctx.inner.foreground.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = false;
+        *ctx.inner
+            .foreground
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
         Ok(ctx)
     }
 
@@ -94,8 +97,14 @@ impl Context {
     /// Serializes queue commits with the UIKit transition to the background.
     #[cfg(target_os = "ios")]
     pub(crate) fn begin_submission(&self) -> std::sync::MutexGuard<'_, bool> {
-        let active = self.inner.foreground.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.inner.resumed.wait_while(active, |active| !*active)
+        let active = self
+            .inner
+            .foreground
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.inner
+            .resumed
+            .wait_while(active, |active| !*active)
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
@@ -104,7 +113,11 @@ impl Context {
     pub fn set_foreground(&self, active: bool) -> Result<()> {
         use objc2_metal::MTLSharedEvent;
 
-        let mut foreground = self.inner.foreground.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut foreground = self
+            .inner
+            .foreground
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *foreground == active {
             return Ok(());
         }
@@ -113,11 +126,17 @@ impl Context {
             self.inner.resumed.notify_all();
             return Ok(());
         }
-        let fence = self.device().newSharedEvent().ok_or(MetalError::Invalid("no background fence"))?;
-        self.queue().signalEvent_value(ProtocolObject::from_ref(&*fence), 1);
+        let fence = self
+            .device()
+            .newSharedEvent()
+            .ok_or(MetalError::Invalid("no background fence"))?;
+        self.queue()
+            .signalEvent_value(ProtocolObject::from_ref(&*fence), 1);
         drop(foreground);
         if !fence.waitUntilSignaledValue_timeoutMS(1, 1000) {
-            return Err(MetalError::Invalid("the GPU did not finish before backgrounding"));
+            return Err(MetalError::Invalid(
+                "the GPU did not finish before backgrounding",
+            ));
         }
         Ok(())
     }

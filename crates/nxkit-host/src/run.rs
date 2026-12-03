@@ -27,10 +27,10 @@ use crate::error::{HostError, Result};
 use crate::graphics::Graphics;
 use crate::manifest::Game;
 #[cfg(target_os = "macos")]
+use crate::stop;
+#[cfg(target_os = "macos")]
 use crate::sys::appkit::{self, AppEvents, MouseEvent, MouseMode, WindowConfig};
 use crate::{loader, place, seams, sys, thread};
-#[cfg(target_os = "macos")]
-use crate::stop;
 
 /// What the command line asks for.
 #[cfg(target_os = "macos")]
@@ -141,7 +141,14 @@ pub fn run(opts: &Options) -> Result<()> {
     sys::crashsig::install(env);
     // From here the log goes through a pipe, so a slow disk under stderr never holds a game thread (`logpipe`).
     sys::logpipe::install();
-    let Prepared { loaded, boot, ctx, hooks, refresh, layout } = prepare(&opts.root, &run)?;
+    let Prepared {
+        loaded,
+        boot,
+        ctx,
+        hooks,
+        refresh,
+        layout,
+    } = prepare(&opts.root, &run)?;
     // Over a launcher the window shows with the first picture that is not black. An NVN game's presents tell it.
     let probed = env.overlay && matches!(loaded.game.graphics, Graphics::Nvn);
     if probed {
@@ -206,10 +213,14 @@ pub(crate) fn prepare(root: &std::path::Path, run: &RunSettings) -> Result<Prepa
     #[cfg(target_os = "ios")]
     {
         if game.dylib != std::path::Path::new("../Frameworks/NxGame.framework/NxGame") {
-            return Err(HostError::Manifest("expected the bundled NxGame framework".into()));
+            return Err(HostError::Manifest(
+                "expected the bundled NxGame framework".into(),
+            ));
         }
         if !matches!(game.graphics, Graphics::Nvn) {
-            return Err(HostError::Manifest("the iOS host requires an NVN game".into()));
+            return Err(HostError::Manifest(
+                "the iOS host requires an NVN game".into(),
+            ));
         }
     }
     if let Some(line) = &game.generic {
@@ -291,19 +302,24 @@ pub(crate) fn prepare(root: &std::path::Path, run: &RunSettings) -> Result<Prepa
 
     // Only the layer of the game's graphics API is made (R64).
     let hooks = match loaded.game.graphics {
-        Graphics::Nvn => seams::frame_hooks(
-            &ctx,
-            &guest_buffer,
-            root,
-            &settings,
-            run,
-            &screen,
-            &refresh,
-        )?,
+        Graphics::Nvn => {
+            seams::frame_hooks(&ctx, &guest_buffer, root, &settings, run, &screen, &refresh)?
+        }
         #[cfg(target_os = "ios")]
-        Graphics::Vulkan => return Err(HostError::Manifest("the iOS host requires an NVN game".into())),
+        Graphics::Vulkan => {
+            return Err(HostError::Manifest(
+                "the iOS host requires an NVN game".into(),
+            ));
+        }
         #[cfg(target_os = "macos")]
         Graphics::Vulkan => seams::vulkan_frame_hooks(&ctx, root, &settings, run, &refresh)?,
     };
-    Ok(Prepared { loaded, boot, ctx, hooks, refresh, layout })
+    Ok(Prepared {
+        loaded,
+        boot,
+        ctx,
+        hooks,
+        refresh,
+        layout,
+    })
 }

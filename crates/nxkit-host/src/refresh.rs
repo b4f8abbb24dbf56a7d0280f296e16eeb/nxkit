@@ -232,7 +232,11 @@ fn refresh_of(facts: &ScreenFacts) -> (f64, &'static str) {
         if facts.adaptive {
             "adaptive, highest rate"
         } else {
-            if cfg!(target_os = "ios") { "UIScreen" } else { "NSScreen" }
+            if cfg!(target_os = "ios") {
+                "UIScreen"
+            } else {
+                "NSScreen"
+            }
         },
     )
 }

@@ -11,9 +11,9 @@ pub mod appkit;
 pub mod crashsig;
 mod dylib;
 #[cfg(target_os = "macos")]
-mod filemap;
-#[cfg(target_os = "macos")]
 pub mod exitflush;
+#[cfg(target_os = "macos")]
+mod filemap;
 #[cfg(target_os = "macos")]
 mod font;
 #[cfg(target_os = "macos")]
@@ -172,7 +172,10 @@ impl Reservation {
     /// Views the verified guest segments and zero-fill tail of the live device framework.
     #[cfg(target_os = "ios")]
     pub(crate) fn dyld_view(layout: &Layout) -> Self {
-        Self { base: layout.all.start, len: layout.all.len }
+        Self {
+            base: layout.all.start,
+            len: layout.all.len,
+        }
     }
 
     /// The first address.

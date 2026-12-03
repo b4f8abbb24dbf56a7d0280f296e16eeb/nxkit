@@ -18,7 +18,10 @@ fn produce(run: &Path, work: &Path, out: &Path) -> Result<()> {
     for module in &game.modules {
         let expected = format!("modules/{}.bin", module.name);
         if module.name.is_empty()
-            || !module.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            || !module
+                .name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
             || module.image != Path::new(&expected)
         {
             return Err(format!("unexpected nxb module image for {}", module.name).into());

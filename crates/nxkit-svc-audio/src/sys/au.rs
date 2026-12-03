@@ -38,13 +38,13 @@ mod imp {
     use super::{Fill, MAX_FRAMES, format};
     #[cfg(not(target_os = "ios"))]
     use crate::sys::spatial::{self, Spatial};
+    #[cfg(not(target_os = "ios"))]
+    use objc2_audio_toolbox::AudioUnitRender;
     use objc2_audio_toolbox::{
         AudioComponentDescription, AudioComponentFindNext, AudioComponentInstance,
         AudioComponentInstanceNew, AudioOutputUnitStart, AudioUnitGetProperty, AudioUnitInitialize,
         AudioUnitSetProperty,
     };
-    #[cfg(not(target_os = "ios"))]
-    use objc2_audio_toolbox::AudioUnitRender;
     #[cfg(not(target_os = "ios"))]
     use objc2_core_audio::{AudioObjectGetPropertyData, AudioObjectPropertyAddress};
     use objc2_core_audio_types::{AudioBufferList, AudioStreamBasicDescription};
@@ -534,7 +534,11 @@ mod imp {
             },
             None => fill,
         };
-        (downmix(fill), None, "5.1 mixed down to stereo (the device has no spatial audio)")
+        (
+            downmix(fill),
+            None,
+            "5.1 mixed down to stereo (the device has no spatial audio)",
+        )
     }
 
     fn downmix(mut fill: Fill) -> Fill {

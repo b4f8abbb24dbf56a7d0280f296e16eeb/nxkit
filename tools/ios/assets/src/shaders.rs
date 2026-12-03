@@ -19,7 +19,8 @@ fn functions(bytes: &[u8], device: bool) -> Result<BTreeSet<String>> {
     let lib = air_lib::parse(bytes)?;
     let header = lib.header;
     let expected = if device { (1, 0x82) } else { (0x8001, 0x81) };
-    if (header.platform, header.os) != expected || header.lib_type != 0
+    if (header.platform, header.os) != expected
+        || header.lib_type != 0
         || device && header.os_version > (26, 0)
     {
         return Err("unexpected Metal platform, library type or deployment target".into());
@@ -40,7 +41,10 @@ fn reflection(src: &Path, target: TargetConv, compiler: &str) -> Result<String> 
         return Err(format!("invalid shader reflection {}", src.display()).into());
     }
     v.set("chain_metal", Value::str(target.record()));
-    v.set("chain_compiler", Value::str(target.compiler_stamp(compiler)));
+    v.set(
+        "chain_compiler",
+        Value::str(target.compiler_stamp(compiler)),
+    );
     Ok(nxb_pyjson::dumps_indent(&v, 1))
 }
 
@@ -55,12 +59,18 @@ impl Plan {
         };
         for entry in fs::read_dir(&dir)? {
             let path = entry?.path();
-            let stem = path.file_stem().and_then(|s| s.to_str()).ok_or("invalid shader filename")?;
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or("invalid shader filename")?;
             match path.extension().and_then(|s| s.to_str()) {
                 Some("metallib") => {
-                    p.libs.insert(stem.to_owned(), functions(&fs::read(&path)?, false)?);
+                    p.libs
+                        .insert(stem.to_owned(), functions(&fs::read(&path)?, false)?);
                 }
-                Some("metal") => { p.sources.insert(stem.to_string(), path); }
+                Some("metal") => {
+                    p.sources.insert(stem.to_string(), path);
+                }
                 Some("json" | "tsv" | "txt") => p.tables.push(path),
                 _ => return Err(format!("unrecognized shader output {}", path.display()).into()),
             }
@@ -69,8 +79,14 @@ impl Plan {
         if kept.is_dir() {
             for e in fs::read_dir(kept)? {
                 let path = e?.path();
-                let stem = path.file_stem().and_then(|s| s.to_str()).ok_or("invalid MSL filename")?.to_owned();
-                if path.extension().is_none_or(|x| x != "metal") || p.sources.insert(stem.to_owned(), path).is_some() {
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or("invalid MSL filename")?
+                    .to_owned();
+                if path.extension().is_none_or(|x| x != "metal")
+                    || p.sources.insert(stem.to_owned(), path).is_some()
+                {
                     return Err(format!("ambiguous retained source for {stem}").into());
                 }
             }
@@ -81,15 +97,21 @@ impl Plan {
         if dir.join("_b_build.json").is_file() {
             let report = nxb_pyjson::parse(&fs::read_to_string(dir.join("_b_build.json"))?)?;
             for row in report.as_list().ok_or("invalid shader build report")? {
-                let key = row.get("key").and_then(Value::as_str).ok_or("missing shader key")?;
-                if row.get("st").and_then(Value::as_str) != Some("ok") || !p.libs.contains_key(&format!("{key}_b")) {
+                let key = row
+                    .get("key")
+                    .and_then(Value::as_str)
+                    .ok_or("missing shader key")?;
+                if row.get("st").and_then(Value::as_str) != Some("ok")
+                    || !p.libs.contains_key(&format!("{key}_b"))
+                {
                     return Err(format!("incomplete nxb shader {key}").into());
                 }
             }
         }
         for stem in p.libs.keys() {
             let (key, suffix) = stem.rsplit_once('_').ok_or("invalid shader library name")?;
-            if !suffix.starts_with('b') || !p.libs.contains_key(&format!("{key}_b"))
+            if !suffix.starts_with('b')
+                || !p.libs.contains_key(&format!("{key}_b"))
                 || !dir.join(format!("{key}_b.json")).is_file()
             {
                 return Err(format!("missing base library or reflection for {stem}").into());
@@ -97,19 +119,26 @@ impl Plan {
             if !p.sources.contains_key(stem)
                 && !(suffix == "bx" && p.sources.contains_key(&format!("{key}_b")))
             {
-                return Err(format!("missing {stem}.metal; prepare this game with NXB_KEEP_MSL=1").into());
+                return Err(
+                    format!("missing {stem}.metal; prepare this game with NXB_KEEP_MSL=1").into(),
+                );
             }
         }
         for stem in p.libs.keys().filter(|s| s.ends_with("_b")) {
             let r = nxb_pyjson::parse(&fs::read_to_string(dir.join(format!("{stem}.json")))?)?;
-            let entry = r.get("entry").and_then(Value::as_str).ok_or("missing reflected entry")?;
+            let entry = r
+                .get("entry")
+                .and_then(Value::as_str)
+                .ok_or("missing reflected entry")?;
             if !p.libs[stem].contains(entry) {
                 return Err(format!("{stem} is missing its reflected entry {entry}").into());
             }
             let mut names = BTreeSet::new();
             for field in ["alpha", "logic"] {
                 if let Some(group) = r.get(field) {
-                    let entries = group.get("entries").and_then(Value::as_list)
+                    let entries = group
+                        .get("entries")
+                        .and_then(Value::as_list)
                         .ok_or_else(|| format!("invalid {field} reflection for {stem}"))?;
                     for name in entries {
                         names.insert(name.as_str().ok_or("invalid reflected entry")?.to_owned());
@@ -163,8 +192,13 @@ impl Plan {
         let tools = MetalTools::for_target(&resolver, target.target, work.to_owned(), reg.clone())?;
         let (version, build) = resolver.sdk_version(target.target, &reg)?;
         let compiler = tools.compiler_id(&version, &build)?;
-        let pch = tools.build_pch(&target.pch_flags(), target.compile_flags,
-            &nxb_shader::pch::header(), nxb_shader::pch::PROBE, work)?;
+        let pch = tools.build_pch(
+            &target.pch_flags(),
+            target.compile_flags,
+            &nxb_shader::pch::header(),
+            nxb_shader::pch::PROBE,
+            work,
+        )?;
         fs::create_dir(out)?;
         for (stem, src) in &self.sources {
             let text = fs::read(src)?;
@@ -173,7 +207,9 @@ impl Plan {
             let bytes = if cache.is_file() {
                 fs::read(cache)?
             } else {
-                let air = tools.compile(target.compile_flags, pch.as_deref(), &text, Io::Pipes)?.0;
+                let air = tools
+                    .compile(target.compile_flags, pch.as_deref(), &text, Io::Pipes)?
+                    .0;
                 let bytes = tools.link(&air, Io::Pipes)?.0;
                 fs::write(&cache, &bytes)?;
                 bytes
@@ -181,7 +217,10 @@ impl Plan {
             self.write_unit(out, stem, &bytes)?;
         }
         for path in &self.tables {
-            let stem = path.file_stem().and_then(|s| s.to_str()).ok_or("invalid metadata filename")?;
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or("invalid metadata filename")?;
             let dst = out.join(path.file_name().ok_or("invalid metadata filename")?);
             if path.extension().is_some_and(|x| x == "json") && !stem.starts_with('_') {
                 if !self.libs.contains_key(stem) {
@@ -210,8 +249,15 @@ mod tests {
             os: if device { 0x82 } else { 0x81 },
             os_version: (18, 0),
         };
-        let functions = names.iter().map(|n| Function::new(n, 1, [2, 7, 3, 2], vec![0; 16])).collect();
-        air_lib::write(&Library { header, functions, extension: vec![] })
+        let functions = names
+            .iter()
+            .map(|n| Function::new(n, 1, [2, 7, 3, 2], vec![0; 16]))
+            .collect();
+        air_lib::write(&Library {
+            header,
+            functions,
+            extension: vec![],
+        })
     }
 
     #[test]
@@ -231,24 +277,49 @@ mod tests {
         let src = b"fixture MSL";
         fs::write(input.join("test_b.metal"), src)?;
         fs::write(input.join("test_b.metallib"), fixture(false, &["main"]))?;
-        fs::write(input.join("test_bx.metallib"), fixture(false, &["alpha", "logic"]))?;
+        fs::write(
+            input.join("test_bx.metallib"),
+            fixture(false, &["alpha", "logic"]),
+        )?;
         let json = input.join("test_b.json");
-        fs::write(&json, r#"{"stage":"ps","entry":"main","alpha":{"entries":["alpha"]},"logic":{"entries":["logic"]},"chain_metal":"old","chain_compiler":"old"}"#)?;
+        fs::write(
+            &json,
+            r#"{"stage":"ps","entry":"main","alpha":{"entries":["alpha"]},"logic":{"entries":["logic"]},"chain_metal":"old","chain_compiler":"old"}"#,
+        )?;
         let p = Plan::read(root)?;
         let device = fixture(true, &["main", "alpha", "logic"]);
         p.write_unit(&output, "test_b", &device)?;
         for s in ["test_b", "test_bx"] {
-            assert_eq!(functions(&fs::read(output.join(format!("{s}.metallib")))?, true)?, p.libs[s]);
+            assert_eq!(
+                functions(&fs::read(output.join(format!("{s}.metallib")))?, true)?,
+                p.libs[s]
+            );
         }
-        assert!(p.write_unit(&output, "test_b", &fixture(false, &["main", "alpha", "logic"])).is_err());
-        assert!(p.write_unit(&output, "test_b", &fixture(true, &["main", "alpha"])).is_err());
+        assert!(
+            p.write_unit(
+                &output,
+                "test_b",
+                &fixture(false, &["main", "alpha", "logic"])
+            )
+            .is_err()
+        );
+        assert!(
+            p.write_unit(&output, "test_b", &fixture(true, &["main", "alpha"]))
+                .is_err()
+        );
         let compiler = "fixture compiler";
         let refl = nxb_pyjson::parse(&reflection(&json, IOS, compiler)?)?;
         assert_eq!(refl.get("stage"), Some(&Value::str("ps")));
         assert_eq!(refl.get("chain_metal"), Some(&Value::str(IOS.record())));
-        assert_eq!(refl.get("chain_compiler"), Some(&Value::str(IOS.compiler_stamp(compiler))));
+        assert_eq!(
+            refl.get("chain_compiler"),
+            Some(&Value::str(IOS.compiler_stamp(compiler)))
+        );
         assert_ne!(MAC.compiler_stamp(compiler), IOS.compiler_stamp(compiler));
-        assert_ne!(MAC.library_key(compiler, "", src).finish(), IOS.library_key(compiler, "", src).finish());
+        assert_ne!(
+            MAC.library_key(compiler, "", src).finish(),
+            IOS.library_key(compiler, "", src).finish()
+        );
         let correct = fs::read_to_string(&json)?;
         fs::write(&json, correct.replace("\"logic\"]", "\"other\"]"))?;
         assert!(Plan::read(root).is_err());

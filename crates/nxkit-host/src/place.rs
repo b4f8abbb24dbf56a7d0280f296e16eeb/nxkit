@@ -158,15 +158,13 @@ fn attempt(game: &Game, dylib: &Dylib) -> Result<std::result::Result<Mapped, Str
 
 #[cfg(target_os = "macos")]
 fn dyld_reservation(
-    moved: &Game, segs: &[MachSegment], slide: i64,
+    moved: &Game,
+    segs: &[MachSegment],
+    slide: i64,
 ) -> Result<std::result::Result<(Layout, Reservation), String>> {
     let floor = segs
         .iter()
-        .map(|s| {
-            s.vmaddr
-                .wrapping_add_signed(slide)
-                .wrapping_add(s.vmsize)
-        })
+        .map(|s| s.vmaddr.wrapping_add_signed(slide).wrapping_add(s.vmsize))
         .max()
         .unwrap_or(0);
     let layout = layout::plan(moved, floor)?;
@@ -192,19 +190,33 @@ fn dyld_reservation(
 
 #[cfg(target_os = "ios")]
 fn dyld_reservation(
-    moved: &Game, segs: &[MachSegment], slide: i64,
+    moved: &Game,
+    segs: &[MachSegment],
+    slide: i64,
 ) -> Result<std::result::Result<(Layout, Reservation), String>> {
     let mut heaps = segs.iter().filter(|segment| segment.name == "__NX_HEAP");
-    let heap = heaps.next().ok_or_else(|| HostError::Memory("missing __NX_HEAP".into()))?;
-    let start = heap.vmaddr.checked_add_signed(slide)
+    let heap = heaps
+        .next()
+        .ok_or_else(|| HostError::Memory("missing __NX_HEAP".into()))?;
+    let start = heap
+        .vmaddr
+        .checked_add_signed(slide)
         .ok_or_else(|| HostError::Memory("invalid __NX_HEAP slide".into()))?;
-    let end = start.checked_add(heap.vmsize)
+    let end = start
+        .checked_add(heap.vmsize)
         .ok_or_else(|| HostError::Memory("invalid __NX_HEAP size".into()))?;
     let layout = layout::plan(moved, start)?;
-    if heaps.next().is_some() || heap.filesize != 0 || heap.initprot != (macho::PROT_READ | macho::PROT_WRITE)
-        || layout.tls.start != start || layout.all.end() > end || !layout.fits_address_space()
+    if heaps.next().is_some()
+        || heap.filesize != 0
+        || heap.initprot != (macho::PROT_READ | macho::PROT_WRITE)
+        || layout.tls.start != start
+        || layout.all.end() > end
+        || !layout.fits_address_space()
     {
-        return Err(HostError::Memory("the device framework needs a writable zero-fill __NX_HEAP covering the guest layout".into()));
+        return Err(HostError::Memory(
+            "the device framework needs a writable zero-fill __NX_HEAP covering the guest layout"
+                .into(),
+        ));
     }
     let res = Reservation::dyld_view(&layout);
     fill_gaps(&res, segs, slide, layout.all.start, start)?;
