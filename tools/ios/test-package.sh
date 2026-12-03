@@ -63,7 +63,7 @@ rm device/shaders/entry.metallib
 if sh "$src/stage-game.sh" "$run" device incomplete 2>/dev/null; then exit 1; fi
 touch "$mac/Contents/Info.plist"
 if "$src/package.sh" "$mac" missing.a device missing.ipa > log 2>&1; then exit 1; fi
-grep -q 'missing iPhoneOS host archive' log
+grep -q 'missing iOS device host archive' log
 test ! -e missing.ipa
 if ! command -v xcrun >/dev/null; then
     if sh "$src/build-assets.sh" "$mac" produced >log 2>&1; then exit 1; fi
@@ -80,3 +80,48 @@ if ! command -v xcrun >/dev/null; then
     test ! -e standalone-host
     test ! -e missing.ipa
 fi
+
+# Run the wrapper beside a fixture packager, with a fixture nxb on PATH.
+mkdir wrapper
+cp "$src/build-game-ipa.sh" wrapper/
+cat > wrapper/nxb <<'SH'
+#!/bin/sh
+set -eu
+test "$NXB_KEEP_MSL" = 1
+test "$#" -eq 7
+test "$1" = build
+test "$2" = -o
+test "$4" = 'game folder'
+test "$5" = -k
+test "$6" = 'key file'
+test "$7" = --auto-analyze
+test "${3##*/}" = 'Output Game.app'
+printf '%s\n' "$3" > app-path
+mkdir "$3"
+touch "$3/prepared"
+[ "$stage" != prepare ] || exit 21
+SH
+chmod +x wrapper/nxb
+cat > wrapper/build-ipa.sh <<'SH'
+#!/bin/sh
+set -eu
+touch packager-called
+test "$NXB_KEEP_MSL" = 0
+test "$#" -eq 2
+test "$1" = "$(cat app-path)"
+test -f "$1/prepared"
+test "$2" = "$(pwd -P)/Output Game.ipa"
+[ "$stage" != package ] || exit 22
+printf 'packaged\n' > "$2"
+SH
+for stage in prepare package success; do
+    status=0
+    PATH="$PWD/wrapper:$PATH" NXB_KEEP_MSL=0 stage="$stage" \
+        sh wrapper/build-game-ipa.sh 'Output Game.ipa' 'game folder' -k 'key file' --auto-analyze || status=$?
+    test ! -e "$(dirname "$(cat app-path)")"
+    case "$stage" in
+        prepare) test "$status" = 21; test ! -e packager-called ;;
+        package) test "$status" = 22; test -f packager-called ;;
+        success) test "$status" = 0; test "$(cat 'Output Game.ipa')" = packaged ;;
+    esac
+done

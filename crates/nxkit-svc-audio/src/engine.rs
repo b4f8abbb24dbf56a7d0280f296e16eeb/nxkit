@@ -191,7 +191,7 @@ pub(crate) fn mixer() -> &'static Arc<Mixer> {
             alloc: Mutex::new(()),
             out: Mutex::new(OutState::Unstarted),
             #[cfg(target_os = "ios")]
-            foreground: AtomicBool::new(true),
+            foreground: AtomicBool::new(false),
             force_silent: AtomicBool::new(false),
             spatial: AtomicBool::new(false),
             notifier: Mutex::new(false),
@@ -481,18 +481,18 @@ impl Mixer {
             *out = OutState::Silent;
             return;
         }
+        #[cfg(target_os = "ios")]
+        if !self.foreground.load(Ordering::Relaxed) {
+            return; // UIKit will open the device after activating the audio session.
+        }
         let m = Arc::clone(mixer());
-        match au::Output::start(
-            Box::new(move |buf| m.render(buf)),
-            width(),
+        match au::Output::start(Box::new(move |buf| m.render(buf)), width()) {
             #[cfg(target_os = "ios")]
-            self.foreground.load(Ordering::Relaxed),
-        ) {
+            Ok(o) => *out = self.start_remote_io(o),
+            #[cfg(not(target_os = "ios"))]
             Ok(o) => {
-                eprintln!(
-                    "nxkit-audio: the output unit runs at 48000 Hz, {}",
-                    o.mode()
-                );
+                let mode = o.mode();
+                eprintln!("nxkit-audio: the output unit runs at 48000 Hz, {mode}");
                 *out = OutState::Device(o);
             }
             Err(e) => {

@@ -12,6 +12,7 @@ use crate::refresh::ScreenFacts;
 use crate::{HostError, Result, loader, run, seams, stop, thread};
 
 struct Scene {
+    audio: sys::SceneAudio,
     ctx: Context,
     link: DisplayLink,
     _presenter: Presenter,
@@ -34,7 +35,14 @@ fn prepare(root: &Path, home: PathBuf) -> Result<run::Prepared> {
     run::prepare(root, &settings)
 }
 
-fn start(mtm: MainThreadMarker, layer: sys::Layer, game: run::Prepared, hz: u32) -> Result<()> {
+fn start(
+    mtm: MainThreadMarker,
+    layer: sys::Layer,
+    game: run::Prepared,
+    hz: u32,
+    on_error: sys::LaunchError,
+    audio: sys::SceneAudio,
+) -> Result<()> {
     let presenter = layer.presenter(&game.ctx)?;
     let plan = game.refresh.apply(&ScreenFacts {
         name: "UIScreen".into(),
@@ -51,9 +59,13 @@ fn start(mtm: MainThreadMarker, layer: sys::Layer, game: run::Prepared, hz: u32)
     game.ctx
         .set_foreground(true)
         .map_err(|e| HostError::App(e.to_string()))?;
-    thread::start_main(game.boot, game.layout.main_stack.end())?;
+    thread::start_main_reporting(game.boot, game.layout.main_stack.end(), move |message| {
+        stop::request(message);
+        sys::report(on_error, message);
+    })?;
     SCENE.with_borrow_mut(|scene| {
         *scene = Some(Scene {
+            audio,
             ctx: game.ctx,
             link,
             _presenter: presenter,
@@ -89,9 +101,7 @@ fn set_active(active: bool) {
         if let Err(e) = scene.ctx.set_foreground(active) {
             eprintln!("nxkit-host: {e}");
         }
-        if let Err(e) = nxkit_svc_audio::set_foreground(active) {
-            eprintln!("nxkit-audio: {e}");
-        }
+        (scene.audio)(active);
         nxkit_svc_input::set_blocked(!active);
         seams::focus_changed(active);
         if active {
@@ -100,13 +110,33 @@ fn set_active(active: bool) {
     });
 }
 
+fn set_audio_active(active: bool) {
+    if let Err(e) = nxkit_svc_audio::set_foreground(active && !stop::requested()) {
+        eprintln!("nxkit-audio: {e}");
+    }
+}
+
 // All raw UIKit arguments stay inside this FFI boundary.
 #[allow(unsafe_code)]
 mod sys {
     use super::{Context, HostError, MainThreadMarker, Path, PathBuf, Presenter, Result};
-    use std::ffi::{CStr, OsStr, c_char, c_void};
+    use std::ffi::{CStr, CString, OsStr, c_char, c_void};
     use std::os::unix::ffi::OsStrExt;
     use std::ptr::NonNull;
+
+    pub(super) type LaunchError = extern "C" fn(*const c_char);
+    pub(super) type SceneAudio = extern "C" fn(bool);
+
+    // Game.m copies this string before the callback returns, including on the guest thread.
+    pub(super) fn report(callback: LaunchError, message: &str) {
+        eprintln!("nxkit-host: {message}");
+        let text = CString::new(message);
+        callback(
+            text.as_deref()
+                .unwrap_or(c"Could not start the game.")
+                .as_ptr(),
+        );
+    }
 
     pub(super) struct Layer(NonNull<c_void>);
 
@@ -124,7 +154,11 @@ mod sys {
     }
 
     #[unsafe(no_mangle)]
-    unsafe extern "C" fn nxkit_prepare(bundle: *const c_char, home: *const c_char) -> *mut c_void {
+    unsafe extern "C" fn nxkit_prepare(
+        bundle: *const c_char,
+        home: *const c_char,
+        on_error: LaunchError,
+    ) -> *mut c_void {
         let result = (|| {
             if bundle.is_null() || home.is_null() || MainThreadMarker::new().is_some() {
                 return Err(HostError::App(
@@ -145,14 +179,20 @@ mod sys {
         match result {
             Ok(game) => transfer(game),
             Err(error) => {
-                eprintln!("nxkit-host: {error}");
+                report(on_error, &error.to_string());
                 std::ptr::null_mut()
             }
         }
     }
 
     #[unsafe(no_mangle)]
-    unsafe extern "C" fn nxkit_start(prepared: *mut c_void, layer: *mut c_void, hz: u32) -> bool {
+    unsafe extern "C" fn nxkit_start(
+        prepared: *mut c_void,
+        layer: *mut c_void,
+        hz: u32,
+        on_error: LaunchError,
+        audio: SceneAudio,
+    ) -> bool {
         let result = (|| {
             let prepared =
                 NonNull::new(prepared).ok_or_else(|| HostError::App("missing game".into()))?;
@@ -165,13 +205,18 @@ mod sys {
             if hz == 0 {
                 return Err(HostError::App("missing screen rate".into()));
             }
-            super::start(mtm, Layer(layer), *game, hz)
+            super::start(mtm, Layer(layer), *game, hz, on_error, audio)
         })();
         if let Err(error) = result {
-            eprintln!("nxkit-host: {error}");
+            report(on_error, &error.to_string());
             return false;
         }
         true
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn nxkit_set_audio_active(active: bool) {
+        super::set_audio_active(active);
     }
 
     #[unsafe(no_mangle)]

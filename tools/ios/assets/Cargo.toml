@@ -1,6 +1,6 @@
 [package]
 name = "nxkit-ios-assets"
-description = "Build the iPhoneOS guest framework and Metal assets of one prepared nxkit game"
+description = "Build the iOS device guest framework and Metal assets of one prepared nxkit game"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

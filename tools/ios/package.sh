@@ -1,6 +1,6 @@
 #!/bin/sh
 # Use the .app produced by nxb build (with --auto-analyze for a title without a
-# module). Supply the matching iPhoneOS nxkit runtime archive, NxGame.framework and
+# module). Supply the matching iOS device nxkit runtime archive, NxGame.framework and
 # Metal files made together by tools/ios/build-assets.sh.
 # Build the archive with IPHONEOS_DEPLOYMENT_TARGET=26.0 cargo rustc --release --locked
 # --target aarch64-apple-ios -p nxkit-host --lib --crate-type staticlib -- --print native-static-libs.
@@ -23,10 +23,10 @@ case "$out" in *.ipa) ;; *) fail "output must end in .ipa";; esac
 case "$outdir/" in "$mac/"*|"$device/"*) fail "place the output outside the inputs";; esac
 [ ! -e "$out" ] && [ ! -L "$out" ] || fail "output already exists: $out"
 [ -f "$mac/Contents/Info.plist" ] && [ -f "$run/game.json" ] || fail "expected an nxb app with one game"
-[ -f "$host" ] || fail "missing iPhoneOS host archive: $host"
+[ -f "$host" ] || fail "missing iOS device host archive: $host"
 framework=$device/NxGame.framework
 guest=$framework/NxGame
-[ -f "$guest" ] || fail "missing iPhoneOS guest library: $guest"
+[ -f "$guest" ] || fail "missing iOS device guest library: $guest"
 bad=$(find "$run" "$device" ! -type f ! -type d -print)
 [ -z "$bad" ] || fail "expected regular files and directories: $bad"
 command -v xcrun >/dev/null || fail "Xcode with the iPhoneOS SDK is required to link the UIKit host"

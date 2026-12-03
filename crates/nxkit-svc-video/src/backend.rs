@@ -1,4 +1,4 @@
-//! The stream decoders that the video service opens: VideoToolbox on macOS, and rav1d for AV1 where the Mac has no AV1
+//! The stream decoders that the video service opens: VideoToolbox on macOS and iOS, and rav1d for AV1 where the device has no AV1
 //! decoder in hardware.
 //!
 //! VideoToolbox decodes VP9 on this Mac after `VTRegisterSupplementalVideoDecoderIfAvailable`. Its pictures stay in
@@ -301,13 +301,13 @@ pub(crate) fn open_av1() -> Result<Box<dyn Backend>, String> {
 /// Opens a VP9 decoder for a stream that starts with `key`.
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub(crate) fn open(_key: &KeyFrame) -> Result<Box<dyn Backend>, String> {
-    Err("VP9 decoding uses VideoToolbox and is only available on macOS".to_string())
+    Err("VP9 decoding uses VideoToolbox on macOS and iOS".to_string())
 }
 
 /// Opens an AV1 decoder.
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub(crate) fn open_av1() -> Result<Box<dyn Backend>, String> {
-    Err("AV1 decoding is only available on macOS".to_string())
+    Err("AV1 decoding is available on macOS and iOS".to_string())
 }
 
 #[cfg(all(test, any(target_os = "macos", target_os = "ios")))]

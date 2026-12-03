@@ -12,12 +12,12 @@ pub type Fill = Box<dyn FnMut(&mut [f32]) + Send>;
 #[cfg(target_vendor = "apple")]
 use objc2_core_audio_types::AudioStreamBasicDescription;
 
-#[cfg(target_vendor = "apple")]
 /// The most frames of one callback. A longer request plays silence.
+#[cfg(target_vendor = "apple")]
 pub(super) const MAX_FRAMES: usize = 4096;
 
-#[cfg(target_vendor = "apple")]
 /// 48 kHz linear PCM `f32` with `ch` channels, interleaved or one buffer per channel.
+#[cfg(target_vendor = "apple")]
 pub(super) fn format(ch: u32, interleaved: bool) -> AudioStreamBasicDescription {
     let frame = if interleaved { 4 * ch } else { 4 };
     AudioStreamBasicDescription {
@@ -334,14 +334,10 @@ mod imp {
     }
 
     impl Output {
-        /// Opens the default output device at 48 kHz `f32`, joins its workgroup and starts it. `fill` writes frames of
+        /// Opens the default output at 48 kHz `f32` and starts it on macOS. UIKit controls playback on iOS. `fill` writes frames of
         /// `width` channels: 2, or 6 (5.1), which play as spatial audio where the device has it and are mixed down
         /// to stereo elsewhere.
-        pub fn start(
-            fill: Fill,
-            width: usize,
-            #[cfg(target_os = "ios")] active: bool,
-        ) -> Result<Output, String> {
+        pub fn start(fill: Fill, width: usize) -> Result<Output, String> {
             #[cfg(not(target_os = "ios"))]
             let device = default_device()?;
             #[cfg(not(target_os = "ios"))]
@@ -472,11 +468,6 @@ mod imp {
             check("start the output unit", unsafe {
                 AudioOutputUnitStart(unit)
             })?;
-            #[cfg(target_os = "ios")]
-            if active {
-                // SAFETY: the output unit is initialized and the mixer owns it for the run.
-                check("start RemoteIO", unsafe { AudioOutputUnitStart(unit) })?;
-            }
             Ok(Output {
                 ctx: std::ptr::from_ref(ctx),
                 #[cfg(target_os = "ios")]

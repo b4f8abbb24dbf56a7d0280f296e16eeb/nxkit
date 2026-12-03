@@ -18,7 +18,7 @@ These stages are in `nxb`:
 For the timings, refer to [benchmarks.md](benchmarks.md). These items are not in scope:
 
 - a replacement of `metal-tt`, `metal-pack` or `clang`
-- iPhoneOS packaging, which the [iOS packager](../tools/ios/README.md) handles after the Mac build
+- iOS packaging, which the [iOS packager](../tools/ios/README.md) handles after the Mac build
 - a change of the host file formats (`DMROMFS1`, package records, `romfs.id`, `prebuilt.tsv`)
 - network access
 
@@ -205,7 +205,7 @@ The tests in `tests/oracle.rs` compare the output with `codesign` for many Mach-
 
 `nxb build` is the one command for the full build. The first argument is a folder of packages or a `.nup` file.
 `nxb help build` shows the usage. Use `--auto-analyze` for a game without a title module.
-`--platform` takes `mac` or `mac-app` (the same app, `mac` is the default). For iPhoneOS, prepare the NVN game with `NXB_KEEP_MSL=1`, then run `tools/ios/build-ipa.sh` on the resulting app.
+`--platform` takes `mac` or `mac-app` (the same app, `mac` is the default). For iOS, prepare the NVN game with `NXB_KEEP_MSL=1`, then run `tools/ios/build-ipa.sh` on the resulting app.
 
 | input | how to give it | test condition |
 |---|---|---|

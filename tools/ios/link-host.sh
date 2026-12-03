@@ -8,7 +8,7 @@ fi
 host=$1
 out=$2
 shift 2
-[ -f "$host" ] || { echo "missing iPhoneOS host archive: $host" >&2; exit 1; }
+[ -f "$host" ] || { echo "missing iOS device host archive: $host" >&2; exit 1; }
 [ ! -e "$out" ] && [ ! -L "$out" ] || { echo "output already exists: $out" >&2; exit 1; }
 command -v xcrun >/dev/null || { echo "Xcode with the iPhoneOS SDK is required" >&2; exit 1; }
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -17,6 +17,6 @@ work=$(mktemp -d "$(dirname "$out")/.nxkit-link.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 xcrun --sdk iphoneos clang -target arm64-apple-ios26.0 -isysroot "$sdk" -fobjc-arc -O2 \
-    "$src/Game.m" "$host" "$@" -framework UIKit -framework QuartzCore -framework Foundation \
+    "$src/Game.m" "$host" "$@" -framework UIKit -framework QuartzCore -framework Foundation -framework AVFAudio \
     -Wl,-no_adhoc_codesign -o "$work/nxkit-host"
 ln "$work/nxkit-host" "$out"

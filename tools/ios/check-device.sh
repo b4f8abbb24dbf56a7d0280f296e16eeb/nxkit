@@ -9,7 +9,7 @@ framework=$(dirname "$guest")
 check_device() {
     [ "$(xcrun lipo -archs "$1")" = arm64 ] || fail "expected one arm64 slice: $1"
     build=$(xcrun vtool -arch arm64 -show-build "$1")
-    printf '%s\n' "$build" | grep -Eq '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$' || fail "expected iPhoneOS: $1"
+    printf '%s\n' "$build" | grep -Eq '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$' || fail "expected an iOS device image: $1"
     commands=$(xcrun otool -arch arm64 -l "$1")
     if printf '%s\n' "$commands" | grep -qw LC_CODE_SIGNATURE; then fail "expected an unsigned binary: $1"; fi
 }

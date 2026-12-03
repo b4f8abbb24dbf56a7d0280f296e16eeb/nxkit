@@ -26,7 +26,7 @@ pub(crate) enum Pixels {
 
 /// A decoded picture, 8-bit 4:2:0 in the NV12 layout.
 ///
-/// On macOS a picture from the decoder stays in the `CVPixelBuffer` that VideoToolbox filled, in memory that Metal can
+/// On macOS and iOS a picture from the decoder stays in the `CVPixelBuffer` that VideoToolbox filled, in memory that Metal can
 /// use. [`crate::texture::TextureCache`] turns it into textures without a copy (R20), and [`Frame::copy_nv12`] reads
 /// it for a game that wants the bytes.
 pub struct Frame {

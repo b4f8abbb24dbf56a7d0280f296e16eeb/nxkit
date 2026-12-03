@@ -1,5 +1,5 @@
-//! Process stop. Any thread asks, the main thread ends the application, and a watchdog ends the process when that
-//! does not happen.
+//! Any thread can request a stop. The macOS window closes with a watchdog as a fallback. On iOS, UIKit stays
+//! available after the guest stops.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Once, OnceLock};
@@ -24,7 +24,7 @@ pub fn requested() -> bool {
     cell().load(Ordering::Acquire)
 }
 
-/// Asks the host to stop. The reason goes to stderr. The first call arms the watchdog.
+/// Asks the host to stop and logs the reason. Outside iOS the first call also arms the watchdog.
 pub fn request(why: &str) {
     static ARM: Once = Once::new();
     ARM.call_once(|| {
@@ -42,15 +42,19 @@ pub fn request(why: &str) {
     });
 }
 
+/// Ends the calling guest thread while UIKit keeps ownership of the app lifecycle.
 #[cfg(target_os = "ios")]
-/// Ends the guest while UIKit keeps ownership of the app lifecycle.
 pub(crate) extern "C" fn guest_exit(code: u32) {
     request(&format!("guest exited with status {code}"));
     park_forever();
 }
 
-/// Stops the calling thread for good. The process ends from the main thread.
+/// Parks a guest thread after it exits. UIKit's main thread must remain available for scene events.
 pub fn park_forever() -> ! {
+    #[cfg(target_os = "ios")]
+    if objc2::MainThreadMarker::new().is_some() {
+        fatal("cannot park the UIKit main thread");
+    }
     loop {
         std::thread::sleep(Duration::from_secs(3600));
     }
@@ -87,8 +91,7 @@ pub fn fatal(message: &str) -> ! {
     #[cfg(target_os = "ios")]
     {
         eprintln!("nxkit-host: fatal: {message}");
-        request(message);
-        park_forever()
+        std::process::abort();
     }
     #[cfg(not(target_os = "ios"))]
     tool_fatal(message)
