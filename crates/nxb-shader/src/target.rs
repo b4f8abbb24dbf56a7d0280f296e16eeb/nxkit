@@ -63,6 +63,21 @@ impl TargetConv {
         )
     }
 
+    /// The compiler and convention identity stored in shader reflection.
+    pub fn compiler_stamp(&self, compiler: &str) -> String {
+        let identity = format!("dmsh_mtlcache 2\0{}\0{compiler}", self.record());
+        nxb_model::sha256(identity.as_bytes()).to_hex()
+    }
+
+    /// The library cache key before any optional frontend or test fields.
+    pub fn library_key(&self, compiler: &str, salt: &str, source: &[u8]) -> nxb_model::ContentKeyBuilder {
+        nxb_model::ContentKey::builder("nxb.metallib.v2")
+            .field_str("record", &self.record())
+            .field_str("compiler", compiler)
+            .field_str("test-salt", salt)
+            .field("msl", source)
+    }
+
     /// The flags for building the precompiled header: the compile flags without `-c` (as `dmsh_pch.make`).
     pub fn pch_flags(&self) -> Vec<&'static str> {
         self.compile_flags

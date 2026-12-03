@@ -1,7 +1,9 @@
 #!/bin/sh
 # Use the .app produced by nxb build (with --auto-analyze for a title without a
-# module). Supply the matching iPhoneOS nxkit runtime archive, guest dylib and
-# Metal files. The archive must export the two runtime calls declared in Game.m.
+# module). Supply the matching iPhoneOS nxkit runtime archive, NxGame.framework and
+# Metal files made together by tools/ios/build-assets.sh.
+# Build the archive with IPHONEOS_DEPLOYMENT_TARGET=26.0 cargo rustc --release --locked
+# --target aarch64-apple-ios -p nxkit-host --lib --crate-type staticlib -- --print native-static-libs.
 # Optional trailing arguments are the archive's native clang link dependencies.
 set -eu
 fail() { echo "ios-package: $*" >&2; exit 1; }
@@ -22,31 +24,17 @@ case "$outdir/" in "$mac/"*|"$device/"*) fail "place the output outside the inpu
 [ ! -e "$out" ] && [ ! -L "$out" ] || fail "output already exists: $out"
 [ -f "$mac/Contents/Info.plist" ] && [ -f "$run/game.json" ] || fail "expected an nxb app with one game"
 [ -f "$host" ] || fail "missing iPhoneOS host archive: $host"
-guest=$device/nxgame.dylib
+framework=$device/NxGame.framework
+guest=$framework/NxGame
 [ -f "$guest" ] || fail "missing iPhoneOS guest library: $guest"
 bad=$(find "$run" "$device" ! -type f ! -type d -print)
 [ -z "$bad" ] || fail "expected regular files and directories: $bad"
 command -v xcrun >/dev/null || fail "Xcode with the iPhoneOS SDK is required to link the UIKit host"
-sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 src=$(cd "$(dirname "$0")" && pwd -P)
 [ "$(plutil -extract CFBundleExecutable raw -o - "$mac/Contents/Info.plist")" = nxkit-host ] || fail "expected nxkit-host"
 [ "$(plutil -extract dylib raw -o - "$run/game.json")" = nxgame.dylib ] || fail "unexpected game library path"
 
-# The Mac link stage derives the guest UUID from the ordered module build IDs.
-uuid() { xcrun dwarfdump --uuid "$1" | awk '$3 == "(arm64)" {print $2}'; }
-mac_uuid=$(uuid "$run/nxgame.dylib")
-[ -n "$mac_uuid" ] && [ "$mac_uuid" = "$(uuid "$guest")" ] || fail "guest module build IDs differ"
-build=$(xcrun vtool -arch arm64 -show-build "$guest")
-printf '%s\n' "$build" | grep -Eq '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$' || fail "expected an arm64 iPhoneOS guest"
-printf '%s\n' "$build" | awk '
-    $1 == "minos" && ($2 + 0 < 26 || $2 ~ /^26([.]0)*$/) { ok = 1 }
-    END { exit !ok }
-' || fail "guest requires a later iOS version"
-header=$(xcrun otool -arch arm64 -hv "$guest")
-printf '%s\n' "$header" | grep -qw DYLIB || fail "expected a guest dylib"
-commands=$(xcrun otool -arch arm64 -l "$guest")
-printf '%s\n' "$commands" | grep -Eq '^[[:space:]]*segname __NX_HEAP$' || fail "guest has no __NX_HEAP reservation"
-if printf '%s\n' "$commands" | grep -qw LC_CODE_SIGNATURE; then fail "supply the unsigned device guest"; fi
+sh "$src/check-device.sh" guest "$guest"
 
 work=$(mktemp -d "$outdir/.nxkit-ipa.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -59,10 +47,12 @@ for key in CFBundleExecutable CFBundleIdentifier CFBundleName CFBundleDisplayNam
     value=$(plutil -extract "$key" raw -expect string -o - "$mac/Contents/Info.plist")
     plutil -insert "$key" -string "$value" "$app/Info.plist"
 done
-xcrun --sdk iphoneos clang -target arm64-apple-ios26.0 -isysroot "$sdk" -fobjc-arc -O2 \
-    "$src/Game.m" "$host" "$@" -framework UIKit -framework QuartzCore -framework Foundation \
-    -Wl,-no_adhoc_codesign -o "$app/nxkit-host"
-sh "$src/stage-game.sh" "$run" "$device" "$app/nxkit"
+sh "$src/link-host.sh" "$host" "$app/nxkit-host" "$@"
+sh "$src/check-device.sh" host "$app/nxkit-host"
+sh "$src/stage-game.sh" "$run" "$device" "$app"
+# Only the platform-specific executable moved. The shared loader resolves the manifest path from nxkit/.
+plutil -replace dylib -string '../Frameworks/NxGame.framework/NxGame' "$app/nxkit/game.json"
+plutil -convert json "$app/nxkit/game.json"
 (cd "$work" && zip -q -X -r archive.ipa Payload)
 unzip -tq "$work/archive.ipa"
 ln "$work/archive.ipa" "$out"

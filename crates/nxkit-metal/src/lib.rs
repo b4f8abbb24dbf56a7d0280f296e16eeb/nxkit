@@ -30,9 +30,9 @@
 //!
 //! The frame format comes from `nxkit-nvn`. This crate does not depend on it.
 //!
-//! The crate builds on macOS only. On other systems it is empty, so the workspace still builds there.
+//! The crate builds on macOS and iOS. On other systems it is empty, so the workspace still builds there.
 
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "ios"))]
 
 mod address;
 mod barrier;
@@ -45,6 +45,7 @@ mod convert;
 mod databuf;
 mod deswizzle;
 mod device;
+#[cfg(target_os = "macos")]
 pub mod display;
 mod drawable;
 mod encode;

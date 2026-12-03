@@ -88,14 +88,8 @@ impl Shared {
     fn lib_one(&self, src: &str) -> Result<FileDigest, String> {
         let (conv, cid, tools, pch) = (MAC, &self.compiler_id, &self.tools, self.pch.as_deref());
         let own = self.own.as_ref();
-        let mut kb = ContentKey::builder("nxb.metallib.v2")
-            .field_str("record", &conv.record())
-            .field_str("compiler", cid)
-            .field_str(
-                "test-salt",
-                &std::env::var("NXB_TEST_COMPILER_SALT").unwrap_or_default(),
-            )
-            .field("msl", src.as_bytes());
+        let salt = std::env::var("NXB_TEST_COMPILER_SALT").unwrap_or_default();
+        let mut kb = conv.library_key(cid, &salt, src.as_bytes());
         if let Some(o) = own {
             kb = kb.field_str("frontend", o.key_field(src.as_bytes()));
         }

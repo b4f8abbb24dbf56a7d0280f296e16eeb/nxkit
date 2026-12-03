@@ -6,6 +6,7 @@ use std::sync::{Arc, Once, OnceLock};
 use std::time::Duration;
 
 /// How long the application gets to stop before the watchdog ends the process.
+#[cfg(not(target_os = "ios"))]
 const GRACE: Duration = Duration::from_secs(5);
 
 fn cell() -> &'static Arc<AtomicBool> {
@@ -29,6 +30,7 @@ pub fn request(why: &str) {
     ARM.call_once(|| {
         eprintln!("nxkit-host: stopping, {why}");
         cell().store(true, Ordering::Release);
+        #[cfg(not(target_os = "ios"))]
         std::thread::spawn(|| {
             std::thread::sleep(GRACE);
             eprintln!(
@@ -38,6 +40,13 @@ pub fn request(why: &str) {
             std::process::exit(0);
         });
     });
+}
+
+#[cfg(target_os = "ios")]
+/// Ends the guest while UIKit keeps ownership of the app lifecycle.
+pub(crate) extern "C" fn guest_exit(code: u32) {
+    request(&format!("guest exited with status {code}"));
+    park_forever();
 }
 
 /// Stops the calling thread for good. The process ends from the main thread.
@@ -75,6 +84,13 @@ fn log_error_in_home(home: &std::path::Path, message: &str) {
 /// Ends the process with an error message. Used where the host cannot go on and cannot return an error (R15).
 pub fn fatal(message: &str) -> ! {
     log_error(message);
+    #[cfg(target_os = "ios")]
+    {
+        eprintln!("nxkit-host: fatal: {message}");
+        request(message);
+        park_forever()
+    }
+    #[cfg(not(target_os = "ios"))]
     tool_fatal(message)
 }
 

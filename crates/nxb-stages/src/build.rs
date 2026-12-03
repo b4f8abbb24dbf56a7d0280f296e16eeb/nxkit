@@ -174,10 +174,6 @@ pub fn build(mut cfg: BuildConfig) -> Result<BuildReport, Fatal> {
         ),
         None => None,
     };
-    let mut ident = b"dmsh_mtlcache 2\0".to_vec();
-    ident.extend_from_slice(MAC.record().as_bytes());
-    ident.push(0);
-    ident.extend_from_slice(cid.as_bytes());
     let pchp = tools
         .build_pch(
             &MAC.pch_flags(),
@@ -194,7 +190,7 @@ pub fn build(mut cfg: BuildConfig) -> Result<BuildReport, Fatal> {
     let shared = Arc::new(Shared {
         out: out.clone(),
         chain: cfg.chain.clone(),
-        ident: nxb_model::sha256(&ident).to_hex(),
+        ident: MAC.compiler_stamp(&cid),
         compiler_id: cid,
         tools,
         own,

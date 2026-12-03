@@ -7,22 +7,56 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 mac='Sample Game.app'
 run=$mac/Contents/Resources/nxkit
-mkdir -p "$run/modules" "$run/romfs" "$run/shaders" "$run/pipelines" "$run/save" device/shaders
+mkdir -p "$run/modules" "$run/romfs" "$run/shaders" "$run/pipelines" "$run/save" device/shaders device/NxGame.framework
 printf '{}' > "$run/game.json"
 printf shared > "$run/modules/main.bin"
 printf data > "$run/romfs/file"
 printf mac > "$run/nxgame.dylib"
 printf mac > "$run/shaders/entry.metallib"
-printf metadata > "$run/shaders/entry.json"
+printf mac-reflection > "$run/shaders/entry.json"
+printf ios-reflection > device/shaders/entry.json
 printf mac > "$run/pipelines/mac.mtl4archive"
-printf ios > device/nxgame.dylib
+printf shared > "$run/pipelines/shipped.list"
+printf ios > device/NxGame.framework/NxGame
+printf metadata > device/NxGame.framework/Info.plist
 printf 'MTLB\001\000\002\000\010\000\000\202' > device/shaders/entry.metallib
 printf ios > device/pipelines.mtl4archive
+# Fixture producer records the inputs and device outputs together, before staging.
+(
+    cd "$run"
+    shasum -a 256 game.json modules/main.bin romfs/file pipelines/shipped.list
+) | sed 's/  /  nxkit\//' > input-hashes
+(
+    cd device
+    shasum -a 256 shaders/entry.metallib shaders/entry.json pipelines.mtl4archive
+) | sed 's/  /  nxkit\//' >> input-hashes
+(
+    cd device
+    shasum -a 256 NxGame.framework/NxGame NxGame.framework/Info.plist
+) | sed 's/  /  Frameworks\//' >> input-hashes
+(
+    cd "$run"
+    shasum -a 256 game.json modules/main.bin nxgame.dylib shaders/entry.metallib shaders/entry.json
+) | sed 's/  /  source\//' >> input-hashes
+LC_ALL=C sort input-hashes > device/inputs.sha256
 sh "$src/stage-game.sh" "$run" device staged
-for file in game.json modules/main.bin romfs/file shaders/entry.json; do cmp "$run/$file" "staged/$file"; done
-for file in nxgame.dylib shaders/entry.metallib pipelines.mtl4archive; do cmp "device/$file" "staged/$file"; done
-test ! -e staged/pipelines
-test ! -e staged/save
+for file in game.json modules/main.bin romfs/file pipelines/shipped.list; do cmp "$run/$file" "staged/nxkit/$file"; done
+for file in NxGame Info.plist; do cmp "device/NxGame.framework/$file" "staged/Frameworks/NxGame.framework/$file"; done
+test ! -e staged/nxkit/nxgame.dylib
+for file in shaders/entry.metallib shaders/entry.json pipelines.mtl4archive; do cmp "device/$file" "staged/nxkit/$file"; done
+test ! -e staged/nxkit/pipelines/mac.mtl4archive
+test ! -e staged/nxkit/save
+printf changed >> "$run/shaders/entry.json"
+if sh "$src/stage-game.sh" "$run" device changed-source >log 2>&1; then exit 1; fi
+grep -q 'inputs.sha256' log
+printf mac-reflection > "$run/shaders/entry.json"
+printf other > "$run/romfs/file"
+if sh "$src/stage-game.sh" "$run" device changed-romfs >log 2>&1; then exit 1; fi
+grep -q 'inputs.sha256' log
+printf data > "$run/romfs/file"
+printf different >> device/shaders/entry.metallib
+if sh "$src/stage-game.sh" "$run" device mixed >log 2>&1; then exit 1; fi
+grep -q 'inputs.sha256' log
 cp "$run/shaders/entry.metallib" device/shaders/entry.metallib
 if sh "$src/stage-game.sh" "$run" device wrong-platform 2>/dev/null; then exit 1; fi
 rm device/shaders/entry.metallib
@@ -32,8 +66,17 @@ if "$src/package.sh" "$mac" missing.a device missing.ipa > log 2>&1; then exit 1
 grep -q 'missing iPhoneOS host archive' log
 test ! -e missing.ipa
 if ! command -v xcrun >/dev/null; then
+    if sh "$src/build-assets.sh" "$mac" produced >log 2>&1; then exit 1; fi
+    grep -q 'iPhoneOS SDK' log
+    test ! -e produced
+    if sh "$src/build-ipa.sh" "$mac" complete.ipa >log 2>&1; then exit 1; fi
+    grep -q 'iPhoneOS SDK' log
+    test ! -e complete.ipa
     touch fixture.a
     if "$src/package.sh" "$mac" fixture.a device missing.ipa > log 2>&1; then exit 1; fi
     grep -q 'iPhoneOS SDK is required' log
+    if sh "$src/link-host.sh" fixture.a standalone-host > log 2>&1; then exit 1; fi
+    grep -q 'iPhoneOS SDK is required' log
+    test ! -e standalone-host
     test ! -e missing.ipa
 fi
